@@ -20,7 +20,7 @@ const pgSecOrg=s=>(!s[2]||feat(s[2]))&&(ORG.pageSec||[]).includes(s[0]);
 const pgSecs=c=>PG_SECS.filter(s=>pgSecOrg(s)&&!((c.page||{}).hide||[]).includes(s[0])).map(s=>s[0]);
 const pgOn=c=>feat('cppage')&&!c.archived&&!!(c.page&&c.page.on);
 // Копировать и отправить включённую ссылку может и ответственный бухгалтер без права «Управлять страницей контрагента»
-const pgSendWhy=c=>can('cpPage')||c.resp===S.me?'':'Отправлять ссылку может ответственный бухгалтер или сотрудник с правом «Управлять страницей контрагента»';
+const pgSendWhy=c=>can('cpPage')||isMine(c.resp)?'':'Отправлять ссылку может ответственный бухгалтер или сотрудник с правом «Управлять страницей контрагента»';
 // Код страницы — из криптографически стойкого генератора и без смещения: берутся старшие 20 бит (0…1 048 575), числа от 1 000 000 отбрасываются, остатка от деления нет
 // (замечания CodeQL «небезопасная случайность» и «смещение от остатка», решение заказчика 20.11.2026)
 function pgNewCode(){const a=new Uint32Array(1);let n;do{crypto.getRandomValues(a);n=a[0]>>>12}while(n>=1e6);return String(n).padStart(6,'0')}
@@ -240,7 +240,7 @@ function pubFiles(c,has,fee){const out=[],hid=new Set(c.pgHide||[]),add=(cat,n,r
     else if(o.kind==='in')o.files.forEach(n=>add('in',n,`Перевод ${som(o.total??o.amount)} от ${pubDW(o.date)}`,o.date))});
   if(feat('projects')){SERVICES.forEach(x=>{if(x.cp!==c.id||x.del)return;[...(x.files||[]),...(x.pays||[]).filter(y=>!y.del).flatMap(y=>y.files||[])].forEach(n=>add('prj',n,`Услуга «${x.name}»`,x.date))});
     PROJECTS.forEach(x=>{if(x.cp!==c.id||x.del)return;[...(x.files||[]),...(x.pays||[]).filter(y=>!y.del).flatMap(y=>y.files||[])].forEach(n=>add('prj',n,`Проект «${x.name}»`,x.from))})}
-  if(fee)FEEPAYS.forEach(x=>{if(x.cp===c.id&&!x.del)(x.files||[]).forEach(n=>add('fee',n,`Оплата ${som(x.amount)} от ${pubDW(x.date)}`,x.date))});
+  if(fee)FEEPAYS.forEach(x=>{if(x.cp===c.id&&!x.del)(x.files||[]).forEach(n=>add('fee',n,`${x.back?'Возврат':'Оплата'} ${som(x.amount)} от ${pubDW(x.date)}`,x.date))});
   FILES.forEach(f=>{if(f.cp===c.id)add('oth',f.name,'',f.at,f.note||'',f.fold||'')});
   return out.sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:0)}
 const pubFIc=n=>/^(JPE?G|PNG|WEBP|GIF|HEIC|BMP)$/.test(fext(n))?'image':/^(XLSX?|CSV)$/.test(fext(n))?'table':/^(ZIP|RAR|7Z)$/.test(fext(n))?'folder':'file';
@@ -284,11 +284,11 @@ function pubBody(c){const secs=pgSecs(c),has=k=>secs.includes(k),e0=EM[c.resp],e
     const st=fd>0?`<span class="${lt?'red ':''}strong">${som(fd)}</span>`:`<span class="green">${till?`оплачены по ${MONTHS[+till.slice(5,7)-1]}`:'долга нет'}</span>`;
     const mrow=m=>{const ch=feeCharge(c,m),p=feeGot(c,m),w=pgClaimWait(c,'fee',m),stx=p>=ch?'оплачено':w?'бухгалтер проверяет':p>0?'оплачено частично':'не оплачено',bad=!w&&feeLeftAt(c,m).over>0;if(feeOffM(c,m))return `<div class="pub-row"><div class="pub-r1"><span>${esc(pubMon(m))}</span><span class="grow"></span><span class="hint">без обслуживания</span></div></div>`;
       return `<div class="pub-row"><div class="pub-r1"><span>${esc(pubMon(m))}</span><span class="grow"></span><b class="tnum">${som(ch)}</b><span class="${p>=ch?'green':bad?'red':'hint'}">${stx}</span></div>${p>0&&p<ch?`<div class="pub-r2"><span>оплачено <b class="tnum">${som(p)}</b> из <b class="tnum">${som(ch)}</b></span></div>`:''}</div>`};
-    const open=ms.filter(m=>feeGot(c,m)<feeCharge(c,m)),done=ms.filter(m=>feeGot(c,m)>=feeCharge(c,m));
+    const backs=FEEPAYS.filter(f=>f.cp===c.id&&!f.del&&f.back).sort((a,b)=>a.date<b.date?1:-1),open=ms.filter(m=>feeGot(c,m)<feeCharge(c,m)),done=ms.filter(m=>feeGot(c,m)>=feeCharge(c,m));
     const acc=aFee?pubPay('fee',aFee,c)+paidBtn('fee',fd,wFee):'';
     const fs=String(fd).replace('.',','),feeKv=fd>0?`<div class="kv pub-calc"><div><span class="k">К оплате</span><span class="v tnum strong pub-due">${som(fd)}${aFee?`<button type="button" class="icon-btn sm" data-pub-copy="${esc(fs)}" data-pub-ok="Сумма скопирована" aria-label="Скопировать сумму" title="Скопировать сумму">${ic('copy','sm')}</button>`:''}</span></div></div>`:'';
     P.push(poRow('fee','Услуги бухгалтера',st,`${ct?`<div class="pub-r2 pub-fee1"><span>Стоимость <b class="tnum">${som(ct.amount)}</b> ${ct.per==='Y'?'в год':'в месяц'}</span><span>оплата до ${c.feeDay}-го числа</span></div>`:''}
-      ${open.length?`<div class="pub-list">${open.map(mrow).join('')}</div>`:''}${feeKv}${fd>0?acc:aFee?pubDet('acc-fee','Куда переводить',acc):''}${done.length?pubDet('feehist','История оплат',`<div class="pub-list">${done.map(mrow).join('')}${pubMore(done.length)}</div>`):''}`))}
+      ${open.length?`<div class="pub-list">${open.map(mrow).join('')}</div>`:''}${feeKv}${fd>0?acc:aFee?pubDet('acc-fee','Куда переводить',acc):''}${done.length||backs.length?pubDet('feehist','История оплат',`<div class="pub-list">${backs.map(f=>`<div class="pub-row"><div class="pub-r1"><span>Возвращено</span><span class="hint">${pubDW(f.date)}</span><span class="grow"></span><b class="tnum">−${som(f.amount)}</b></div></div>`).join('')}${done.map(mrow).join('')}${pubMore(done.length)}</div>`):''}`))}
   if(P.length)H.pay=pubSec('pay','Оплата','',`<div class="pub-pos">${P.join('')}</div>`,{fold:false});
   // «Отчёты»: по умолчанию «По месяцам» (там деньги и «Оплатить»), «По видам» и «По срокам» — в меню «⋯»; плашки-фильтры — строкой; несданные в срок — спокойно, без красного
   if(has('reports')){const ys=[...new Set([cy,...all.map(r=>r.due.slice(0,4))])].sort().reverse(),y=ys.includes(PUB.y)?PUB.y:cy;

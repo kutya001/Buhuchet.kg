@@ -100,7 +100,7 @@ function tOv(t,cp){const b=dueBen(t,cp);if(!b)return t;const o=b.dueOverride[t.i
   return Object.assign({},t,{day:ovDay(o.day!=null?o.day:t.day),after:o.after!=null?o.after:t.after,ovBen:b.name},o.ym?{ym:o.ym}:{},o.pay?{pay:{day:ovDay(o.pay.day),after:o.pay.after!=null?o.pay.after:t.after}}:{})}
 function tEff(t,a,cp){if(!t)return t;t=tOv(t,cp);if(!a)return t;if(a.per==='D'&&t.perDays)return Object.assign({},t,{per:'D',days:a.days||30,shift:false,ovBen:null});if(!perOwn(t))return a.dueDay?Object.assign({},t,{day:a.dueDay,ovBen:null}):t;if(!a.per)return t;return Object.assign({},t,{per:a.per,day:a.day,after:a.per==='Y'?0:a.mo,ym:a.per==='Y'?a.mo:t.ym})}
 const assignOfT=(cp,id)=>cp.assign.find(a=>a.t===id&&!a.to)||cp.assign.filter(a=>a.t===id).slice(-1)[0];
-const tFor=r=>tEff(T[r.t],assignOfT(CPM[r.cp],r.t),CPM[r.cp]);
+const tFor=r=>tEff(T[r.t],assignOfT(CPM[r.cp],r.t),typeof cpAtRep==='function'?cpAtRep(r,true):CPM[r.cp]);
 // Срок не по правилу каталога: уточнённый отчёт, «Разовый отчёт», отчёт разового вида или срок, изменённый вручную, — правка правила срока его не трогает (ТЗ; решение заказчика 30.10.2026, продукт п. Д-18)
 const dueFixed=r=>!!(r.ver||r.adhoc||r.ev||r.dueManual||(T[r.t]&&T[r.t].oneOff));
 const regsOf=cp=>[cp.regime,cp.regime2].filter(Boolean);

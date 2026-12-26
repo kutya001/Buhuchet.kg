@@ -13,24 +13,24 @@ function renderHome(body,tab){
   const ovRep=vr.filter(r=>r.overdue),ovPay=vr.filter(r=>r.payOverdue);
   const wkSub=vr.filter(r=>live(r)&&!tR(r).payOnly&&OPEN.has(r.status)&&r.due>=w0&&r.due<=w1),wkPay=vr.filter(r=>live(r)&&feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&r.sum>0&&r.payDue>=w0&&r.payDue<=w1);
   const waiting=repWaitList();
-  const myTasks=feat('tasks')?allTasks().filter(t=>t.exec===S.me&&taskOpen(t)&&t.date<=TODAY):[];
+  const myTasks=feat('tasks')?allTasks().filter(t=>isMine(t.exec)&&taskOpen(t)&&t.date<=TODAY):[];
   const d=D(TODAY);
   // 17.11.2026 («Меньше текста», ТЗ п. 9): без «Вы видите всю организацию» и дат недели (они в плашке); у сотрудника — метка «Только мои»
   let h=`<div class="hello"><span>Сегодня <b>${d.getUTCDate()} ${MONTHS_G[d.getUTCMonth()]}, ${DOW[d.getUTCDay()]}</b></span>${seeAll('reports')?'':`<span class="tag" title="Вы видите только своих контрагентов и свои отчёты">Только мои</span>`}${isWeekend()?`<span class="faint">выходной ${tipI(`Показана ближайшая рабочая неделя: ${fmtD(w0).slice(0,5)}–${fmtD(w1).slice(0,5)}`)}</span>`:''}</div>`;
   // Организация без контрагентов: та же сводка с нулями и одна строка-подсказка
   if(!CPS.length)h+=`<div class="note fe-note">${ic('building')}<span class="grow">Добавьте контрагентов, чтобы здесь появились сроки и суммы.</span>${can('createCp')||can('cpImport')?`<button class="btn cta sm" data-goto="cps.all">${ic('plus','sm')}Перейти к контрагентам</button>`:''}</div>`;
   // п. 1: «Должники по обслуживанию» — плашкой в общем ряду вместо отдельного блока внизу «Главной»; нажатие — список «Должники»
-  const deb=feat('fee')&&can('fee')?visCps().filter(c=>c.feeDebt>0):null;
+  const deb=feat('fee')&&can('fee')?visCps(true).filter(c=>c.feeDebt>0):null;
   h+=`<div class="plates">
    ${plate({id:'ovr',icon:'alert',color:ovRep.length?'red':'green',label:'Просрочено отчётов',value:ovRep.length,sub:ovRep.length?'срок прошёл, отчёт не сдан':'всё сдано в срок'})}
    ${feat('taxpay')?plate({id:'ovp',icon:'wallet',color:ovPay.length?'red':'green',label:'Просрочено оплат',value:ovPay.length,sub:ovPay.length?som(ovPay.reduce((a,r)=>a+r.sum-r.paid,0))+' не оплачено':'долгов в бюджет нет'}):''}
    ${plate({id:'wks',icon:'send',color:'yellow',label:'Сдать на этой неделе',value:wkSub.length,sub:'до '+fmtD(w1)})}
    ${feat('taxpay')?plate({id:'wkp',icon:'coins',color:'yellow',label:'Оплатить на этой неделе',value:wkPay.length,sub:som(wkPay.reduce((a,r)=>a+r.sum-r.paid,0))}):''}
    ${repConfOn()?plate({id:'wait',icon:'hourglass',color:'blue',label:'Ожидают подтверждения',value:waiting.length,sub:can('repConfirm')?'сданы, ждут вашего подтверждения':'сданы, ждут старшего бухгалтера'}):''}
-   ${feat('tasks')&&can('tasksConfirm')?(()=>{const pd=allTasks().filter(t=>taskPend(t)&&t.exec!==S.me);return plate({id:'tpend',icon:'hourglass',color:pd.length?'purple':'green',label:'Ждут подтверждения',value:pd.length,sub:pd.length?'выполненные задачи сотрудников':'подтверждать нечего'})})():''}
+   ${feat('tasks')&&can('tasksConfirm')?(()=>{const pd=allTasks().filter(t=>taskPend(t)&&!isMine(t.exec));return plate({id:'tpend',icon:'hourglass',color:pd.length?'purple':'green',label:'Ждут подтверждения',value:pd.length,sub:pd.length?'выполненные задачи сотрудников':'подтверждать нечего'})})():''}
    ${kMissOk()?(()=>{const k=kMissCnt();return plate({id:'kmiss',icon:'gauge',color:k.n?(k.over?'red':'yellow'):'green',label:'Не заполнены показатели',value:k.n,sub:k.n?(k.over?'контрагентов, есть просроченные месяцы':'контрагентов, срок ещё не прошёл'):'всё внесено'})})():''}
    ${feat('tasks')?plate({id:'tsk',icon:'task',color:'purple',label:'Мои задачи на сегодня',value:myTasks.length,sub:myTasks.filter(t=>t.date<TODAY).length?myTasks.filter(t=>t.date<TODAY).length+' просрочено':'включая просроченные'}):''}
-   ${deb?plate({id:'deb',icon:'wallet',color:deb.length?'orange':'green',label:'Должники по обслуживанию',value:fmtM(deb.reduce((a,c)=>a+c.feeDebt,0),false),unit:'сом',sub:deb.length?`${deb.length} ${plural(deb.length,'контрагент','контрагента','контрагентов')} с долгом за обслуживание`:'долгов за обслуживание нет',wide:true}):''}
+   ${deb?plate({id:'deb',icon:'wallet',color:deb.length?'orange':'green',label:'Должники по обслуживанию',value:fmtM(deb.reduce((a,c)=>a+c.feeDebt,0),false),unit:'сом',sub:deb.length?`${deb.length} ${plural(deb.length,'контрагент','контрагента','контрагентов')} с долгом за обслуживание${deb.some(c=>c.archived)?`, в архиве ${deb.filter(c=>c.archived).length}`:''}`:'долгов за обслуживание нет',wide:true}):''}
   </div>`;
   // Доработки 29.11.2026 и замечания к v173: календарь первым; под ним две половины — «Ждут моих действий» и «Статистика» (реагирует на выбранный в календаре день или период)
   h+=`<div class="box home-cal"><h3>Календарь<span class="grow"></span></h3><div id="home-cal"></div></div>`;
@@ -60,10 +60,10 @@ function renderHome(body,tab){
 function homeActList(){const out=[];
   // Предложения ИИ и принятые тексты клиентам (доработки 25.12.2026, П6 и П11)
   aiWaitList().forEach(p=>out.push({k:'a'+p.id,icon:AI_KIND[p.kind].i,color:'yellow',t1:p.title,t2:aiWaitTxt(p),d:p.at.slice(0,10)}));
-  visReports().filter(r=>r.resp===S.me&&r.status==='Требует исправления'&&!r.superseded).forEach(r=>out.push({k:'r'+r.id,icon:'refresh',color:'red',t1:`${repTitle(r)} · ${CPM[r.cp].name}`,t2:'Отчёт вернули на исправление',d:r.due}));
-  if(feat('tasks')){allTasks().filter(t=>t.exec===S.me&&t.status==='На доработке').forEach(t=>out.push({k:'t'+t.id,icon:'refresh',color:'red',t1:t.title,t2:'Задачу вернули на доработку'+(t.rework?': '+t.rework:''),d:t.date}));
+  visReports().filter(r=>isMine(r.resp)&&r.status==='Требует исправления'&&!r.superseded).forEach(r=>out.push({k:'r'+r.id,icon:'refresh',color:'red',t1:`${repTitle(r)} · ${CPM[r.cp].name}`,t2:'Отчёт вернули на исправление',d:r.due}));
+  if(feat('tasks')){allTasks().filter(t=>isMine(t.exec)&&t.status==='На доработке').forEach(t=>out.push({k:'t'+t.id,icon:'refresh',color:'red',t1:t.title,t2:'Задачу вернули на доработку'+(t.rework?': '+t.rework:''),d:t.date}));
     allTasks().filter(t=>taskPend(t)&&!taskConfWhy(t)).forEach(t=>out.push({k:'t'+t.id,icon:'hourglass',color:'purple',t1:t.title,t2:`Ждёт вашего подтверждения · выполнил ${empName(t.exec)||'—'}`,d:t.doneAt||t.date}));
-    if(typeof TSER!=='undefined')TSER.filter(s=>s.state==='Остановлена'&&(s.by===S.me||s.tpl.exec===S.me)).forEach(s=>out.push({k:'s'+s.id,icon:'repeat',color:'orange',t1:s.tpl.title,t2:'Повтор остановлен'+(s.why?': '+s.why:''),d:s._ua||''}))}
+    if(typeof TSER!=='undefined')TSER.filter(s=>s.state==='Остановлена'&&(s.by===S.me||isMine(s.tpl.exec))).forEach(s=>out.push({k:'s'+s.id,icon:'repeat',color:'orange',t1:s.tpl.title,t2:'Повтор остановлен'+(s.why?': '+s.why:''),d:s._ua||''}))}
   if(repConfOn()&&can('repConfirm'))repWaitList().filter(r=>!(typeof tgConfOwn==='function'&&tgConfOwn(r))&&!CPM[r.cp].archived).forEach(r=>out.push({k:'r'+r.id,icon:'hourglass',color:'blue',t1:`${repTitle(r)} · ${CPM[r.cp].name}`,t2:`Сдан, ждёт вашего подтверждения · ${empName(r.resp)||'—'}`,d:r.subAt||r.due}));
   return out}
 function homeActHtml(){const l=homeActList();if(!l.length)return '';const all=!!S.homeActAll,show=all?l:l.slice(0,5);

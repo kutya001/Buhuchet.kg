@@ -23,7 +23,8 @@ function daysHtml(r){if(isDone(r))return '<span class="faint">—</span>';const 
 // Ставка отчёта из назначения: у ЕН — строки ЕНС («ЕНС-04 · 4 % безнал + 6 % нал»; коротко, в столбце — «ЕНС-04 · 4 / 6 %»)
 const rateOf=(r,short)=>aRateTxt(assignOfT(CPM[r.cp],r.t),T[r.t],short,r.pkey);
 function reportCols(o={}){const tp=feat('taxpay');const cols=[
- {key:'cp',label:'Контрагент',type:'text',w:220,val:r=>CPM[r.cp].name,html:r=>`<span class="strong">${esc(CPM[r.cp].name)}</span>`},
+ {key:'cp',label:'Контрагент',type:'text',w:220,val:r=>CPM[r.cp].name,html:r=>`${depIc(depRep(r))}<span class="strong">${esc(CPM[r.cp].name)}</span>`},
+ ...(depWho(S.me).length?[{key:'dep',label:'Замещаю',type:'enum',w:150,val:r=>depRep(r)?empName(depRep(r)):''}]:[]),
  {key:'inn',label:'ИНН',type:'text',w:150,val:r=>CPM[r.cp].inn,cls:'mono',hide:true},
  {key:'ugns',label:'УГНС',type:'enum',w:200,val:r=>ugnsLabel(repUgns(r)),hide:true},
  {key:'type',label:'Вид отчёта',type:'enum',w:140,val:r=>T[r.t].short,html:r=>`<span title="${esc(repTitle(r,true))}">${esc(T[r.t].short)}</span>${r.pl?` <span class="tag" title="Место учёта">${esc(plArea(repUgns(r)))}</span>`:''}${r.ver?` <span class="tag blue">уточн. ${r.ver}</span>`:''}${isMobile()?' '+actPill(actOf(r),1):''}`},
@@ -55,8 +56,8 @@ function reportCols(o={}){const tp=feat('taxpay');const cols=[
  {key:'confd',label:'Дата подтверждения',type:'date',w:130,val:r=>repMark(r)===REP_MK.ok&&r.confAt?r.confAt.slice(0,10):null,hide:true}]:[]),
  {key:'ver',label:'Версия',type:'enum',w:110,val:r=>r.ver?'Уточнённый '+r.ver:'Первичный',hide:true},
  {key:'rfiles',label:'Файлов',type:'int',w:90,num:true,val:r=>r.files.length,hide:true},
- {key:'form',label:'Форма собственности',type:'enum',w:120,val:r=>CPM[r.cp].form,hide:true},
- {key:'regime',label:'Режим',type:'enum',w:150,val:r=>CPM[r.cp].regime||'',hide:true},
+ {key:'form',label:'Форма собственности',type:'enum',w:120,val:r=>cpAtRep(r).form,hide:true},
+ {key:'regime',label:'Режим',type:'enum',w:150,val:r=>cpAtRep(r).regime||'',hide:true},
  // Аудит полей (доработки 20.12.2026, П5)
  {key:'cpresp',label:'Ответственный за контрагента',type:'enum',w:200,val:r=>CPM[r.cp].resp?empName(CPM[r.cp].resp):'',hide:true},
  {key:'cpsvc',label:'Статус обслуживания контрагента',type:'enum',w:210,val:r=>CPM[r.cp].status||'',hide:true},
@@ -114,9 +115,11 @@ function renderReports(body,tab,fresh){
       ${repConfOn()?plate({id:'waiting',icon:'hourglass',color:'blue',label:'Ожидают подтверждения',value:c.waiting,sub:'сданы, ждут старшего бухгалтера',on:tab==='waiting'}):''}
       ${plate({id:'subm',icon:'ok',color:'green',label:'Сдано в этом месяце',value:subm,sub:ymLabel(month)})}
       ${plate({id:'sum',icon:'coins',color:'purple',label:'К уплате за '+MONTHS[+month.slice(5)-1],value:fmtM(toPay.reduce((a,r)=>a+r.sum,0),false),unit:'сом',sub:`оплачено ${fmtM(toPay.reduce((a,r)=>a+r.paid,0),false)}`})}
+      ${depWho(S.me).length?plate({id:'dep',icon:'users',color:'blue',label:'Замещаю',value:vr.filter(r=>depRep(r)&&OPEN.has(r.status)).length,sub:'отчёты к сдаче',on:tab==='all'&&!!(GS['rep-all']&&GS['rep-all'].filters&&GS['rep-all'].filters.dep)}):''}
     </div><div id="rg"></div>`;
     body.querySelector('.plates').onclick=e=>{const b=e.target.closest('[data-plate]');if(!b)return;const id=b.dataset.plate;
       // Плашка «На этой неделе» — фильтр вкладки «В этом месяце» по сроку сдачи или оплаты на этой неделе; повторное нажатие снимает его
+      if(id==='dep'){const w=depWho(S.me).map(x=>empName(x)),g=GS['rep-all']&&GS['rep-all'].filters;go('reports','all',tab==='all'&&g&&g.dep?{}:{dep:{type:'enum',vals:w},status:{type:'enum',vals:[...OPEN]}});return}
       if(id==='week'){S.repWk=!(tab==='week'&&S.repWk);if(tab==='week')renderPage();else go('reports','week');return}
       if(['overdue','waiting'].includes(id))go('reports',id);
       if(id==='subm')go('reports','all',{status:{type:'enum',vals:['Сдан']},sub:{type:'date',from:month+'-01',to:lastDay(month)}});
@@ -193,6 +196,6 @@ function reportActions(r){
   return it;
 }
 function repBackItem(r,st){const bk=scBack('rep',st,r);return {label:bk===REP_MK.wait?'Снять подтверждение':st==='Не требуется'?'Снять «Не требуется»':`Откатить в «${bk&&!bk.no?bk:'—'}»`,icon:'history',disabled:!can('rollback')||!bk||!!bk.no,reason:!can('rollback')?'Нужно право «Откат статусов»':bk&&bk.no?bk.no:'',run:()=>rollbackDlg('rep',r.id,bk)}}
-const canRecv=r=>feat('taxpay')&&can('money')&&tR(r).sum&&r.sum>0&&r.paid<r.sum&&r.status!=='Не требуется'&&!r.superseded&&!CPM[r.cp].archived;
+const canRecv=r=>feat('taxpay')&&can('money')&&tR(r).sum&&r.sum>0&&r.paid<r.sum&&r.status!=='Не требуется'&&!r.superseded&&(!CPM[r.cp].archived||taxLeft(r)>0);
 function recvDlg(r){const amt=Math.max(0,r.sum-Math.max(r.paid,r.recv||0));inDlg(CPM[r.cp],null,{r:r.id,amt:amt||r.sum-r.paid})}
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-recv]');if(!b)return;e.stopPropagation();e.preventDefault();recvDlg(REPORTS.find(r=>r.id===+b.dataset.recv))},true);

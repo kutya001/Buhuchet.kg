@@ -29,7 +29,7 @@ function subPack(orgId){const s=subOf(orgId);if(!s)return 0;let n=s.pack||0;if(s
 function subExtraGb(orgId){const s=subOf(orgId);if(!s)return 0;let n=s.extraGb||0;if(s.next&&s.next.from<=TODAY&&s.next.extraGb!=null)n=s.next.extraGb;
   const w=subWait(orgId);if(w&&w.open&&(w.what==='mem'||w.what==='renew')&&(w.from||'now')==='now'&&w.extraGb>n)n=w.extraGb;return n}
 // Активные контрагенты — все, кроме «В архиве»: «Приостановлен» и разовые место занимают (блок 1, пункт 3)
-function subActive(orgId){const o=subOrgObj(orgId);if(!o)return 0;return o===ORG||o.self?CPS.filter(c=>!c.archived).length:o.contractors||0}
+function subActive(orgId){const o=subOrgObj(orgId);if(!o)return 0;return o===ORG||o.self?CPS.filter(c=>!c.archived&&!(typeof reregHold==='function'&&reregHold(c))).length:o.contractors||0}
 // Места в пакете: {pack, used, free}; в демо-версии для сайта — без ограничения
 function subSeats(orgId){const used=subActive(orgId);if(SUBS_DEMO)return {pack:Infinity,used,free:Infinity};const pack=subPack(orgId);return {pack,used,free:Math.max(0,pack-used)}}
 const subFree=orgId=>subSeats(orgId).free;

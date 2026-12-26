@@ -215,6 +215,8 @@ export const NEWS_NOT_YET: ReadonlySet<string> = new Set([
   'v147',
   'v148',
   'v149',
+  // Версия 223 — двумя сборками: новость выходит со второй (docs/deviations.md п. О-244).
+  'v223',
 ]);
 
 /**

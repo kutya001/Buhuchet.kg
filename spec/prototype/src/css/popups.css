@@ -281,3 +281,28 @@ details.no-anim[open]>*{animation:none!important}
 .pl-row{padding:2px 0}.pl-row+.pl-row{border-top:1px dashed var(--border);margin-top:4px;padding-top:6px}
 .pl-row .linkbtn{font-size:12px}
 .pl-types{display:flex;flex-direction:column;gap:2px}
+/* v223: контакты и договоры списком, замещение, передача дел */
+.cpl h3,.dep-box h3{display:flex;align-items:center;gap:8px}
+.cpl-li,.dep-li{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
+.cpl-li .grow,.dep-li .grow{min-width:0}
+.cpl-s{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center}
+.cpl-s a,.cpl-s .linkbtn{overflow-wrap:anywhere}
+.cpl .note{margin-bottom:8px}
+.dep-tag{white-space:nowrap}
+.ho-r{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px solid var(--border)}
+.ho-r:last-child{border-bottom:0}
+.ho-r .grow{min-width:0}
+.ho-r .fld{flex:0 0 220px;margin:0}
+.ho-pick{max-height:46vh;overflow:auto}
+.ho-to{gap:8px;margin-top:10px;flex-wrap:wrap}
+@media (max-width:767px){.dep-li{flex-wrap:wrap}.dep-li .grow{flex-basis:100%}.ho-r{flex-direction:column;align-items:stretch;gap:6px}.ho-r .fld{flex-basis:auto}.ho-r .linkbtn{min-height:36px}}
+.since{gap:8px;flex-wrap:wrap}
+.cps-imp h3{margin-bottom:4px}
+.cps-pl{align-items:flex-start;margin-bottom:10px}
+.cps-b{display:flex;gap:6px;flex-wrap:wrap;flex-shrink:0}
+@media (max-width:767px){.cps-pl{flex-wrap:wrap}.cps-pl>.grow{flex:1 1 calc(100% - 40px)}.cps-b{width:100%}}
+.rr-box{margin-bottom:12px}
+.rr-box h3{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.dep-ic{display:inline-flex;vertical-align:-3px;margin-right:5px;color:var(--blue)}
+.box>h3{flex-wrap:wrap}
+@media (max-width:767px){[data-step="2"] .rr-box,[data-step="3"] .rr-box{display:none}}

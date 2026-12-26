@@ -30,7 +30,7 @@ let BELL_SEQ=0;const bellOnce=k=>`${k}:${Date.now().toString(36)}${(++BELL_SEQ).
 
 // Кому о событии контрагента: тому, кому ушло в Telegram (ответственный; без него или без его Telegram — первый владелец с Telegram),
 // и ответственному, даже если у него нет Telegram; нет ни того, ни другого — первому владельцу (по умолчанию)
-function bellCpTo(c){const r=EM[c.resp],resp=r&&r.active!==false?r.id:null,tg=typeof pgTgStaff==='function'?pgTgStaff(c):null,
+function bellCpTo(c){const r=EM[depNow(c.resp)],resp=r&&r.active!==false?r.id:null,tg=typeof pgTgStaff==='function'?pgTgStaff(c):null,
   own=EMP.find(e=>e.role==='owner'&&e.active!==false);return [...new Set([resp,tg&&tg.id,!resp&&!tg&&own?own.id:null].filter(Boolean))]}
 function bellCp(c,o){if(c)bellPutAll(bellCpTo(c),{cp:c.id,...o})}
 
@@ -39,10 +39,10 @@ function bellCp(c,o){if(c)bellPutAll(bellCpTo(c),{cp:c.id,...o})}
 const BELL_TASK={new:'Новая задача',conf:'Ждёт подтверждения',ok:'Задача подтверждена',rework:'Задача на доработке',cancel:'Задача отменена',
   start:'Задача взята в работу',done:'Задача выполнена'};
 function bellTo(to,k){const u=EM[to];return !!u&&to!==S.me&&u.active!==false&&tgNotifyOn(u,k)}
-function bellTask(t,ev,to,why){if(!t||!bellTo(to,'tasks'))return;
+function bellTask(t,ev,to,why){to=t&&to===t.exec?depNow(to):to;if(!t||!bellTo(to,'tasks'))return;
   bellPut(to,{kind:'tasks',ev:'task_'+ev,cp:t.cp||null,open:{k:'task',id:t.id},text:`${BELL_TASK[ev]}: ${t.title}${why?`. Причина: ${why}`:''}`,key:bellOnce(`task_${ev}:${t.id}`)})}
-function bellFix(r){if(!r||!bellTo(r.resp,'regtasks'))return;
-  bellPut(r.resp,{kind:'reports',ev:'report_fix',cp:r.cp,open:{k:'report',id:r.id},text:`На исправление: ${tgRepName(r)}${r.fixWhy?`. Причина: ${r.fixWhy}`:''}`,key:bellOnce(`report_fix:${r.id}`)})}
+function bellFix(r){const to=r&&depNow(r.resp);if(!r||!bellTo(to,'regtasks'))return;
+  bellPut(to,{kind:'reports',ev:'report_fix',cp:r.cp,open:{k:'report',id:r.id},text:`На исправление: ${tgRepName(r)}${r.fixWhy?`. Причина: ${r.fixWhy}`:''}`,key:bellOnce(`report_fix:${r.id}`)})}
 
 // Строки по расписанию — у того, кто сейчас вошёл: в продукте их кладёт задача напоминаний в час напоминаний, в макете — при первом
 // открытии за день (время строки — час напоминаний, если он уже наступил). Одна строка в день, как одно утреннее сообщение Telegram.
@@ -81,7 +81,7 @@ function bellSees(x){const o=x.open||{},adm=isAdmin();if(adm!==(x.uid==='admin')
   if(o.k==='ai_prop')return AI_PROPS.some(p=>p.id===o.id&&p.uid===S.me);if(o.k==='ai_adm')return adm;if(o.k==='ai_act')return aiMine();
   if(o.k==='cp_sent')return feat('cppage');
   if(o.k==='cp_fee')return feat('fee')&&can('fee');
-  if(o.k==='employee')return can('staffView');
+  if(o.k==='employee')return can('staffView');if(o.k==='profile'||o.k==='cps')return true;
   // Подписка (доработки 20.11.2026, блок 4, пункт 3; блок 6, пункт 3): напоминания и итоги проверки — владельцам, чеки — администраторам
   if(o.k==='sub')return !adm&&me()&&me().role==='owner';
   if(o.k==='sub_check')return adm;

@@ -62,6 +62,7 @@ function tsMake(s,d){const n=Object.assign({id:'t'+(TID++),by:s.by,status:'К в
 function tsRun(){if(typeof TSER==='undefined'||!TSER.length||!feat('tasks'))return 0;let made=0;
   TSER.forEach(s=>{if(s.state!=='Действует')return;const why=tsStopWhy(s);if(why)return tsHalt(s,why,'system');
     const c=s.tpl.cp&&CPM[s.tpl.cp];if(c&&cpStatus(c)==='Приостановлен')return;
+    if(s.tpl.proj){const pj=PROJECTS.find(x=>x.id===s.tpl.proj);if(pj&&pj.status==='Приостановлен')return}
     const l=tsTasks(s),last=l.length?l[l.length-1].date:null;if(last&&last>=TODAY)return;
     const e=s.rule.end||{};if(e.k==='count'&&l.length>=e.count)return tsFin(s);
     let d=tsNext(s,last?maxIso(addDays(last,1),TODAY):maxIso(s.start,TODAY));

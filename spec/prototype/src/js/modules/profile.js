@@ -34,6 +34,7 @@ function profileDlg(){
     ${isAdmin()?'':`<div class="box"><h3>Мои реквизиты для переводов<span class="grow"></span><button class="btn sm" id="pf-addw">${ic('plus','sm')}Добавить</button></h3>${ws.length?`<div class="tbl-wrap"><table class="mini m-cards"><thead><tr><th>Вид</th><th>Банк или кошелёк</th><th>Номер</th><th>Получатель</th><th></th><th></th></tr></thead><tbody>${ws.map((w,i)=>`<tr><td>${w.kind==='phone'?ic('phone','sm'):ic('wallet','sm')} ${esc(rqKindL(w))}</td><td>${esc(rqProv(w))}</td><td class="mono">${esc(rqNum(w))}</td><td>${esc(w.name||'—')}</td><td>${w.main?pill('Основной',{Основной:['green','star']}):`<button class="linkbtn" data-main="${i}">Сделать основным</button>`}</td><td class="num" style="white-space:nowrap"><button class="icon-btn sm" data-edw="${i}" title="Изменить" aria-label="Изменить реквизит">${ic('edit','sm')}</button><button class="icon-btn sm" data-delw="${i}" title="Удалить" aria-label="Удалить реквизит">${ic('trash','sm')}</button></td></tr>`).join('')}</tbody></table></div>`:`<div class="note">${ic('info')}<span>Реквизитов нет. Без них кнопка «Напомнить в WhatsApp» не сможет подставить, куда переводить деньги.</span></div>`}<div class="hint">Счёт или кошелёк — или перевод по номеру телефона, привязанному к нескольким банкам и кошелькам. Видны вам, владельцу и главному бухгалтеру. Провайдер выбирается из справочника платформы.</div></div>`}
     ${aiMyBox()}
     ${isAdmin()?'':notifyBox(u)}
+    ${isAdmin()?'':depBox(u,true)}
     <div class="box"><h3>Личные настройки</h3><div class="form">${fld('Тема',sel('pf-theme',[['light','Светлая'],['dark','Тёмная']],effTheme()),{id:'pf-theme'})}</div>
       <div class="row" style="margin-top:10px"><span class="grow"><b>Знакомые элементы в показах</b><div class="hint">Показы «Базы знаний» пропускают то, что вам уже объяснили</div></span><button class="btn sm" id="pf-known">${ic('refresh','sm')}Показывать всё заново</button></div></div>
     <div class="box"><h3>Смена пароля</h3><div class="form">${fld('Текущий пароль',pwInp('pf-p0','','autocomplete="current-password"'),{id:'pf-p0'})}<div></div>${fld('Новый пароль',pwInp('pf-p1','','autocomplete="new-password"'),{id:'pf-p1',hint:'Не короче 8 символов'})}${fld('Повторите',pwInp('pf-p2','','autocomplete="new-password"'),{id:'pf-p2'})}</div><div class="row"><button class="btn sm" id="pf-pass">Сменить пароль</button></div></div>`,
@@ -44,7 +45,7 @@ function profileDlg(){
       if(q('#pf-aigo'))q('#pf-aigo').onclick=()=>aiMyDlg();
       if(q('#pf-kb'))q('#pf-kb').onclick=()=>{m.close();go('kb','level')};
       if(q('#pf-short'))q('#pf-short').onclick=()=>shortDlg(u,()=>m.draw());
-      bindNotify(el,u,m);q('#pf-known').onclick=()=>tKnownReset(()=>m.draw());
+      depMount(el,u);bindNotify(el,u,m);q('#pf-known').onclick=()=>tKnownReset(()=>m.draw());
       q('#pf-theme').onchange=e=>{ckHit('theme');setTheme(e.target.value,$('#theme'))};
       if(q('#pf-untg'))q('#pf-untg').onclick=()=>{tgSecSend(u,'unlink');u.tgPrev=u.tg;u.tg=null;log('emp',u.id,'Telegram отвязан');m.draw();toast('Telegram отвязан')};
       // Поток Т (13.11.2026): «Проверить бота» — сообщение с таблицей и кнопкой; «Сообщения простым текстом» — запасной вид для старого приложения Telegram

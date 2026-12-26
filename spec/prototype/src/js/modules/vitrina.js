@@ -50,7 +50,7 @@ const DM_RUN={
    x.sum+=r.sum;x.paid+=r.paid||0;x.rest+=Math.max(0,r.sum-(r.paid||0))});return Object.values(by).sort((a,b)=>b.rest-a.rest||COLL.compare(a.cp,b.cp))},
  'service-fee':(D,p)=>D.self?revenueData(+p.year).filter(r=>!noSvc(r.c)&&(r.feeCh||r.fee)).map(r=>({_cp:r.c.id,cp:r.c.name,charged:r.feeCh,paid:r.fee,debt:Math.max(0,r.feeCh-r.fee)})).sort((a,b)=>b.debt-a.debt||COLL.compare(a.cp,b.cp)):[],
  debtors:(D,p)=>D.self?CPS.filter(c=>!noSvc(c)&&c.feePaid).map(c=>{const ms=feeMonths(c).filter(m=>feeLeftAt(c,m,p.date).over>0);
-   return {_cp:c.id,cp:c.name,debt:ms.reduce((a,m)=>a+feeLeftAt(c,m,p.date).over,0),months:ms.length,resp:empName(c.resp)}}).filter(x=>x.debt>0).sort((a,b)=>b.debt-a.debt):[],
+   return {_cp:c.id,cp:c.name+(c.archived?' (в архиве)':''),debt:ms.reduce((a,m)=>a+feeLeftAt(c,m,p.date).over,0),months:ms.length,resp:empName(c.resp)}}).filter(x=>x.debt>0).sort((a,b)=>b.debt-a.debt):[],
  'money-operations':(D,p)=>D.self?OPS.filter(o=>!o.del&&dmIn(o.date,p.date_from,p.date_to)).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:0)
    .map(o=>({_cp:o.cp,date:o.date,cp:dmCpN(D,o.cp),kind:(OPK[o.kind]||[o.kind])[0],amount:o.amount,note:o.note||''})):[],
  revenue:(D,p)=>D.self?revenueData(+p.year).filter(r=>r.total>0).map(r=>({_cp:r.c.id,cp:r.c.name,fee:r.fee,proj:r.proj,svc:r.svc,total:r.total})).sort((a,b)=>b.total-a.total):[],
@@ -73,7 +73,7 @@ const DM_RUN={
 // Расчёт шаблона: номер организации — из сеанса (у администратора — выбранная организация, расчёт от лица её владельца); «Свои контрагенты» — строки только своих контрагентов по столбцу «Контрагент»
 function dmRun(t,p,orgId){const f=DM_RUN[t.run||t.code];if(!f||t.state==='Сломан')return null;const t0=performance.now();let rows;
   if(t.kind==='adm')rows=f(null,p);else{const D=dmCtx(orgId);rows=isAdmin()&&D.self?asOrg(()=>f(D,p)):f(D,p)}
-  if(!isAdmin()&&t.kind==='org'&&t.cpCol&&SCOPE_GROUPS.includes(t.mod)&&!seeAll(t.mod))rows=rows.filter(r=>r._cp!=null&&CPM[r._cp]&&CPM[r._cp].resp===S.me);
+  if(!isAdmin()&&t.kind==='org'&&t.cpCol&&SCOPE_GROUPS.includes(t.mod)&&!seeAll(t.mod))rows=rows.filter(r=>r._cp!=null&&CPM[r._cp]&&isMine(CPM[r._cp].resp));
   rows.forEach((r,i)=>r._i=i);return {rows,ms:Math.max(1,Math.round(performance.now()-t0))}}
 
 /* Параметры шаблона: последние значения запоминаются для пользователя (блок 4, пункт 1) */

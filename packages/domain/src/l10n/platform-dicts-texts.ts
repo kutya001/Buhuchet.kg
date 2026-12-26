@@ -195,6 +195,34 @@ const SYSTEM_TEXTS = {
     ru: 'Telegram: новому владельцу о смене владельца',
     section: S,
   },
+  'pdicts.tpl.label.tg_contr_end': {
+    ru: 'Telegram: договор заканчивается: ответственному',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_handover': { ru: 'Telegram: переданы дела: получателю', section: S },
+  'pdicts.tpl.label.tg_dep_on': { ru: 'Telegram: замещение назначено: обоим', section: S },
+  'pdicts.tpl.label.tg_dep_off': { ru: 'Telegram: замещение закончено раньше: обоим', section: S },
+  'pdicts.tpl.label.tg_dep_ask': {
+    ru: 'Telegram: предложен заместитель: кто подтверждает',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_dep_rej': { ru: 'Telegram: заместитель отклонён: сотруднику', section: S },
+  'pdicts.tpl.label.tg_plan_done': {
+    ru: 'Telegram: изменение с месяца вступило в силу: ответственному',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_plan_bad': {
+    ru: 'Telegram: изменение с месяца не применилось: ответственному',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_plan_soon': {
+    ru: 'Telegram: скоро изменение с месяца: ответственному',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_rereg_page': {
+    ru: 'Telegram: перерегистрация: контрагенту в чат',
+    section: S,
+  },
   'pdicts.tpl.label.tg_lead': { ru: 'Telegram: новая заявка с сайта', section: S },
   'pdicts.tpl.label.tg_lead_rep': { ru: 'Telegram: повторная заявка с сайта', section: S },
   'pdicts.tpl.label.tg_btn_copy_code': { ru: 'Telegram: кнопка «Скопировать код»', section: S },

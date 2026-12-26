@@ -16,7 +16,7 @@ const pgTgBusy=c=>pgTgN(c,'on')+pgTgN(c,'wait');
 // Раздел «Telegram» есть, пока включена страница, раздел включён в учётной политике и не скрыт у контрагента
 const pgTgOn=c=>pgOn(c)&&pgSecs(c).includes('tg');
 // Кому бот пишет о запросе: ответственному с Telegram, иначе первому владельцу с Telegram (как о закрытой странице)
-const pgTgStaff=c=>{const r=EM[c.resp];return r&&r.active!==false&&r.tg?r:EMP.find(e=>e.role==='owner'&&e.active!==false&&e.tg)||null};
+const pgTgStaff=c=>{const r=EM[depNow(c.resp)];return r&&r.active!==false&&r.tg?r:EMP.find(e=>e.role==='owner'&&e.active!==false&&e.tg)||null};
 const pgTgClientLog=(c,what)=>{HIST.push({at:nowStamp(),who:'client',ent:'cp',id:c.id,cp:c.id,what});dbSoon()};
 const pgTgToClient=(c,x)=>tgSvc({short:c.name},PG_TG_KIND,{chat:x.name});
 

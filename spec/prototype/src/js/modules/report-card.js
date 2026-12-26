@@ -22,7 +22,7 @@ function openReport(r){
     body:`${stLine('r'+r.id,'',[
         t.payOnly?(feat('taxpay')&&r.payDue&&r.payStatus!=='Оплачено'&&r.status!=='Не требуется'&&r.payStatus!=='Не требуется'?dueBit(r.payDue,r.payOverdue,'','оплата до'):''):OPEN.has(r.status)&&sS?`<b class="rc-st ${sS.cls||''}">${esc(stl(r.status))}</b>${dueBit(r.due,r.overdue,r.dueManual?(r.due!==dueLaw(r)?`вручную, по закону ${fmtD(dueLaw(r)).slice(0,5)}`:''):r.due!==r.dueBase?`перенос с ${fmtD(r.dueBase).slice(0,5)}`:'')}${rb(sS)}`:r.subDate&&!OPEN.has(r.status)?`${ic(r.status==='Сдан'?'check':'send','sm')}<span>${r.status==='Сдан'?'Сдан':'сдан'} ${fmtD(r.subDate)}</span>`:dueBit(r.due,r.overdue,r.dueManual?(r.due!==dueLaw(r)?`вручную, по закону ${fmtD(dueLaw(r)).slice(0,5)}`:''):r.due!==r.dueBase?`перенос с ${fmtD(r.dueBase).slice(0,5)}`:''),
         sC&&r.status==='Сдан'?`${ic(sC.done?'check':'hourglass','sm')}<span class="${sC.done?'green':''}">${sC.st}</span>${rb(sC)}`:'',
-        `${ic('user','sm')}<span>${esc(empName(r.resp)||'—')}</span>${can('assign')&&!r.superseded?`<button type="button" class="linkbtn" id="rc-resp">сменить</button>`:''}`])}${sums}${repOpsBox(r)}${subPayNote(r,false)}${r.naWhy&&r.status==='Не требуется'?`<div class="note">${ic('info')}<span>${esc(r.naWhy)}</span></div>`:''}${r.status==='Требует исправления'?repConfBox(r):''}
+        `${ic('user','sm')}<span>${esc(empName(r.resp)||'—')}${depTag(depRep(r))}</span>${can('assign')&&!r.superseded?`<button type="button" class="linkbtn" id="rc-resp">сменить</button>`:''}`])}${sums}${repOpsBox(r)}${subPayNote(r,false)}${r.naWhy&&r.status==='Не требуется'?`<div class="note">${ic('info')}<span>${esc(r.naWhy)}</span></div>`:''}${r.status==='Требует исправления'?repConfBox(r):''}${repInfoHtml(r)}
     <div class="box"><div class="kv">
       ${r.pl?(p=>`<div><span class="k">Место учёта${tipI('Отчёт обособленного подразделения: сдаётся в УГНС этого района отдельно от основного места (НК КР ст. 100 ч. 6, ст. 114)')}</span><span class="v">${esc(ugnsLabel(repUgns(r)))}${p&&p.name?` · ${esc(p.name)}`:''}</span></div>`)(plOf(r)):''}
       ${r.p&&r.p.d?dTermKv(r):''}
@@ -53,7 +53,7 @@ function openReport(r){
    Денежные шаги — кнопки в плитках сумм карточки, сдача и подтверждение — в строке под заголовком (замечание заказчика к v195).
    Одна функция для карточки (repStepBtn) и для быстрых кнопок списка (repQA): кнопка в списке видна, только когда действие можно сделать сейчас */
 const RL_DUP=new Set(['Открыть карточку','Отметить сданным','Подтвердить','На исправление','Указать сумму','Принять деньги','Отметить оплаченным']);
-function repSteps(r){const t=tR(r),c=CPM[r.cp],act=actOf(r),tp=feat('taxpay'),na=r.status==='Не требуется',off=r.superseded||na||!!(c&&c.archived);const S=[];
+function repSteps(r){const t=tR(r),c=CPM[r.cp],act=actOf(r),tp=feat('taxpay'),na=r.status==='Не требуется',off=r.superseded||na;const S=[];
   const nos=r.sum==null,s0=r.sum===0,mo=can('money')?'':'Нет права на учёт денег';
   if(t.sum&&act!=='sub')S.push({k:'sum',n:'Сумма',done:!nos,st:nos?'<span class="faint">не указана</span>':!off&&can('changeSum')?`<button type="button" class="linkbtn tnum" data-qa="sum:${r.id}" title="Изменить сумму к уплате">${som(r.sum)}</button>`:`<span class="tnum">${som(r.sum)}</span>`,
     b:nos&&!off?{l:'Указать сумму',q:'Указать',i:'coins',why:can('changeSum')?'':'Нет права менять сумму'}:null});

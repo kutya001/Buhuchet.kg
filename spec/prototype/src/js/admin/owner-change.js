@@ -8,8 +8,8 @@ const ocMember=(o,login)=>OTHER_USERS.find(u=>u.org===o.id&&u.login===login)||nu
 const ocRoleNames=o=>[...new Set([...(ocTem().roles||[]).filter(r=>r.id!=='owner').map(r=>r.name),...orgUsers(o).map(u=>u.role)])].filter(n=>n!==OWNER_ROLE);
 const ocTgOf=u=>u.tg===null?null:u.tg||'@'+u.login;
 const ocWho=u=>`${u.fio} (${u.login})`;
-// Что числится за человеком и перейдёт при «Отключить» — по правилам «Передать контрагентов»
-function ocHeld(o,u){const d=ocData(o);return {cps:d.cps.filter(c=>c.resp===u.login&&!c.archived).length,reps:d.reps.filter(r=>r.resp===u.login&&OC_OPEN.has(r.status)).length,
+// Что числится за человеком и перейдёт при «Отключить» — по правилам «Передать дела»
+function ocHeld(o,u){const d=ocData(o);return {cps:d.cps.filter(c=>c.resp===u.login).length,reps:d.reps.filter(r=>r.resp===u.login&&OC_OPEN.has(r.status)).length,
   tasks:d.tasks.filter(t=>t.exec===u.login).length,series:u.tser||0,money:u.taxLeft||0}}
 const ocAiOf=(o,u)=>AI_CONNS.filter(c=>c.uid===u.login&&c.org===o.id&&aiLive(c));
 const ocIssued=(o,u)=>({tok:DM_TOK.filter(k=>k.org===o.id&&k.by===u.login&&dmLive(k)),lnk:DM_LNK.filter(k=>k.org===o.id&&k.by===u.login&&dlLive(k))});

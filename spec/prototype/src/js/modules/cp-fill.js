@@ -28,7 +28,7 @@ function fillDate(t){t=String(t).trim();let m=t.match(/^(\d{1,2})\.(\d{1,2})\.(\
 function cpFillDlg(cs0,done){
   // Порядок строк — как в списке «Контрагенты» на момент открытия
   const G=(typeof ACTIVE!=='undefined'?ACTIVE:[]).find(x=>x.cfg&&String(x.cfg.id).startsWith('cps-')&&x.host&&x.host.isConnected),ord=G&&G.rows?new Map(G.rows.map((r,i)=>[r.id,i])):null;
-  const cs=cs0.filter(c=>seeAll('cps')||c.resp===S.me).sort((a,b)=>ord?(ord.has(a.id)?ord.get(a.id):1e9)-(ord.has(b.id)?ord.get(b.id):1e9):0);
+  const cs=cs0.filter(c=>seeAll('cps')||isMine(c.resp)).sort((a,b)=>ord?(ord.has(a.id)?ord.get(a.id):1e9)-(ord.has(b.id)?ord.get(b.id):1e9):0);
   const ALL=FILL_COLS(),miss=d=>d.perm.filter(p=>!can(p)).map(permNm).join('», «');
   const st={on:new Set(ALL.filter(d=>['fee','from'].includes(d.k)&&!miss(d)).map(d=>d.k)),v:{},why:'',pre:false,step:1};
   const early=cs.some(c=>feeEarly(c)&&!c.feeFromStart);

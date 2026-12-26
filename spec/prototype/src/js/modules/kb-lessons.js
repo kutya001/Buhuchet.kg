@@ -33,6 +33,8 @@ const CKG=[
  {id:'staff',perm:'staff',items:[
   {id:'roles',star:1,done:()=>hasLog('role'),go:G('staff','roles','#mbody')},
   {id:'emps',star:1,done:()=>EMP.length>1,go:G('staff','list','#add-btn','#fab',()=>empAddDlg())},
+  {id:'handover',learn:1,perm:'staff',at:['staff.list'],go:G('staff','list','#mbody .gscroll, #mbody .gcards')},
+  {id:'deputy',learn:1,perm:'staff',at:['staff.list'],go:G('staff','list','#mbody .gscroll, #mbody .gcards')},
   {id:'empcard',learn:1,hit:'empcard',go:G('staff','list','#mbody .gscroll, #mbody .gcards')}]},
  {id:'cps',items:[
   {id:'cp1',star:1,perm:'createCp',done:()=>CPS.length>0,go:G('cps','all','#add-btn','#fab',()=>addCpDlg())},
@@ -42,7 +44,13 @@ const CKG=[
   {id:'flags',learn:1,hit:'cp.main',go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
   {id:'oneoff',perm:'createCp',done:()=>CPS.some(c=>c.kind==='oneoff'),go:G('cps','all','#add-btn','#fab',()=>addCpDlg('oneoff'))},
   {id:'pause',learn:1,at:['cps.all'],go:G('cps','all','#mbody')},
+  // Уроки v223 (десять препятствий)
+  {id:'pausepast',learn:1,perm:'cpPause',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
+  {id:'tokind',learn:1,perm:'createCp',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
   {id:'archive',learn:1,at:['cps.all'],go:G('cps','all','#mbody')},
+  {id:'arcdebt',learn:1,perm:'tariff',feat:()=>feat('fee'),at:['cps.all'],go:G('cps','all','#mbody .plate[data-plate="arcd"], #mbody .plate[data-plate="arc"]')},
+  {id:'regplan',learn:1,perm:'createCp',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
+  {id:'rereg',learn:1,perm:'cpArchive',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
   {id:'balance',learn:1,staff:1,hit:'cp.hist',go:G('cps','mine','#mbody .gscroll, #mbody .gcards')},
   {id:'cppage',perm:'cpPage',feat:()=>feat('cppage'),done:()=>CPS.some(c=>c.page&&c.page.on),go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
   {id:'cpbulk',learn:1,perm:'cpBulk',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
@@ -69,9 +77,11 @@ const CKG=[
   {id:'pay',star:1,perm:'money',done:()=>OPS.some(o=>o.kind==='pay'),go:G('reports','all','#mbody .gscroll, #mbody .gcards')},
   {id:'bonus',learn:1,feat:()=>feat('accounts')&&feat('finops'),at:['fin.wo'],go:G('fin','wo','#mbody')},
   {id:'journal',learn:1,feat:()=>feat('finops'),at:['fin.journal'],go:G('fin','journal','#mbody')},
+  {id:'opmove',learn:1,feat:()=>feat('finops'),at:['fin.journal'],go:G('fin','journal','#mbody .gscroll, #mbody .gcards')},
   {id:'svc',perm:'projects',feat:()=>feat('finops'),done:()=>SERVICES.length>0,go:G('fin','proj','#add-btn','#fab',()=>serviceDlg())}]},
  {id:'fee',perm:'fee',feat:()=>feat('fee'),items:[
   {id:'debtors',learn:1,at:['cps.debtors'],go:G('cps','debtors','#mbody')},
+  {id:'feeback',learn:1,at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
   {id:'feepay',done:()=>FEEPAYS.length>0,go:G('cps','debtors','#mbody .gscroll, #mbody .gcards')},
   {id:'feepause',learn:1,hit:'cp.fee',go:G('cps','all','#mbody .gscroll, #mbody .gcards')},
   {id:'feemon',learn:1,perm:'tariff',at:['cps.all'],go:G('cps','all','#mbody .gscroll, #mbody .gcards')}]},
