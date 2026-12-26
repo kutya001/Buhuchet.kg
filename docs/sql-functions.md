@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 282; с повышенными правами (SECURITY DEFINER): 255, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 121 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 173 (их проверяют тесты методов API, которые функцию используют).
+Функций: 283; с повышенными правами (SECURITY DEFINER): 256, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 122 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 174 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -92,7 +92,7 @@
 | `app.subscription_new_org` | admin: подписки | 0167_subscription_access | definer | да | `packages/db/src/subscriptions/subscription-new-org.test.ts` |
 | `app.subscription_payments_guard` | admin: подписки | 0165_package_2011 | invoker | — | `packages/db/src/subscriptions/subscriptions.test.ts` |
 | `app.subscriptions_launch` | admin: подписки | 0165_package_2011 | definer | нет | `packages/db/src/auth/request-access.test.ts`, `packages/db/src/subscriptions/subscription-new-org.test.ts`, `packages/db/src/subscriptions/subscriptions-launch-release.test.ts` |
-| `app.ai_access` | ai | 0214_ai_actions | definer | нет | `packages/db/src/package-0612.test.ts` |
+| `app.ai_access` | ai | 0218_acting_for | definer | нет | `packages/db/src/package-0612.test.ts` |
 | `app.ai_cleanup` | ai | 0214_ai_actions | definer | нет | `packages/db/src/package-2512.test.ts` |
 | `app.ai_client_get` | ai | 0213_ai_connect | definer | нет | нет |
 | `app.ai_client_save` | ai | 0213_ai_connect | definer | нет | нет |
@@ -129,7 +129,7 @@
 | `app.password_setup_peek` | auth | 0149_lead_telegram_functions | definer | нет | нет |
 | `app.password_setup_revoke` | auth | 0149_lead_telegram_functions | definer | нет | `packages/db/src/telegram/lead-telegram.test.ts` |
 | `app.password_unset` | auth | 0149_lead_telegram_functions | definer | да | `packages/db/src/telegram/lead-telegram.test.ts` |
-| `app.request_access` | auth | 0195_request_access | definer | нет | `packages/db/src/auth/request-access.test.ts` |
+| `app.request_access` | auth | 0218_acting_for | definer | нет | `packages/db/src/auth/request-access.test.ts` |
 | `app.session_log_sync` | auth | 0216_owner_change | definer | нет | нет |
 | `app.contractor_page_grants_cleanup` | contractor-page | 0059_contractor_page_guards | definer | нет | нет |
 | `app.contractor_page_message` | contractor-page | 0208_site_stage2 | definer | да | нет |
@@ -250,6 +250,7 @@
 | `app.site_review_notice` | site | 0207_site_stage1 | definer | да | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_spam_phone` | site | 0208_site_stage2 | definer | да | нет |
 | `app.site_view_add` | site | 0208_site_stage2 | definer | нет — просмотр сайта без входа: только видимый сайт, предел по адресу | нет |
+| `app.acting_for` | staff | 0218_acting_for | definer | нет | нет |
 | `app.employee_substitutions_overlap` | staff | 0217_everyday_changes | definer | нет | `packages/db/src/package-2612.test.ts` |
 | `app.task_series_job_guard` | tasks | 0179_tasks_series_requests_guards | invoker | — | нет |
 | `app.bell_cleanup` | telegram | 0157_package_1611 | definer | да | `packages/api/src/jobs/repeat-slots.test.ts`, `packages/db/src/package-1611.test.ts` |

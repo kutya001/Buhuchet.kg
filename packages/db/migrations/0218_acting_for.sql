@@ -1,0 +1,131 @@
+-- Версия 223, П4: заместитель на время отпуска. Только функции: таблицы и данные не меняются, блокировок нет.
+-- Общий слой API узнаёт, кого сотрудник замещает сегодня, тем же одним обращением к базе: в ответе
+-- app.request_access и app.ai_access к областям роли добавлен ключ "acting" — сотрудники, чьи дела он ведёт
+-- сегодня. Состав столбцов прежний: прежний код незнакомый ключ пропускает, новый код без него считает, что
+-- никого, — порядок «миграция или выкладка сайта» не важен.
+-- Откат — новой миграцией: тела app.request_access из 0195 и app.ai_access из 0214, DROP FUNCTION app.acting_for.
+--
+-- Кого замещает сотрудник сегодня по Бишкеку. Роль приложения её не зовёт: права на вызов нет ни у кого,
+-- кроме владельца (её зовут только две функции ниже).
+CREATE FUNCTION app.acting_for(p_employee uuid) RETURNS jsonb
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT coalesce(jsonb_agg(d.absent_employee_id), '[]'::jsonb)
+    FROM public.employee_substitutions d
+    JOIN public.employees me ON me.id = d.substitute_employee_id AND me.org_id = d.org_id AND me.active
+    WHERE d.substitute_employee_id = p_employee AND d.status = 'active'
+      AND (now() AT TIME ZONE 'Asia/Bishkek')::date BETWEEN d.from_date AND d.to_date
+  $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.acting_for(uuid) FROM PUBLIC;--> statement-breakpoint
+-- Тело — из 0195, добавлен ключ "acting".
+CREATE OR REPLACE FUNCTION app.request_access(
+    p_token_hash text, p_ttl_days integer, p_touch_minutes integer, p_max_hours integer, p_today date)
+  RETURNS TABLE (
+    session_id uuid,
+    user_id uuid,
+    org_id uuid,
+    login text,
+    is_platform_admin boolean,
+    must_change_password boolean,
+    user_blocked boolean,
+    employee_id uuid,
+    employee_active boolean,
+    org_status text,
+    org_name text,
+    touched boolean,
+    full_name text,
+    short_name text,
+    phone text,
+    role_id uuid,
+    role_name text,
+    is_owner boolean,
+    permissions text[],
+    scopes jsonb,
+    sub_closed boolean
+  )
+  LANGUAGE sql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+    SELECT a.session_id, a.user_id, a.org_id, a.login, a.is_platform_admin, a.must_change_password,
+           a.user_blocked, a.employee_id, a.employee_active, a.org_status, a.org_name, a.touched,
+           e.full_name, e.short_name, e.phone, r.id, r.name, r.is_owner,
+           CASE WHEN r.id IS NULL THEN NULL ELSE ARRAY(
+             SELECT rp.permission_id::text FROM public.role_permissions rp
+             WHERE rp.role_id = r.id ORDER BY rp.permission_id) END,
+           CASE WHEN r.id IS NULL THEN NULL ELSE (
+             SELECT coalesce(jsonb_object_agg(rs.perm_group, rs.scope), '{}'::jsonb)
+             FROM public.role_scopes rs WHERE rs.role_id = r.id)
+             || jsonb_build_object('acting', app.acting_for(e.id)) END,
+           CASE WHEN e.id IS NULL OR o.id IS NULL OR o.is_demo THEN false
+             ELSE NOT (coalesce(sub.paid_until >= p_today, false) OR EXISTS (
+               SELECT 1 FROM public.subscription_payments w
+               WHERE w.org_id = o.id AND w.status = 'pending' AND w.opens_access)) END
+    FROM app.auth_session(p_token_hash, p_ttl_days, p_touch_minutes, p_max_hours) a
+    LEFT JOIN public.employees e ON e.id = a.employee_id AND e.org_id = a.org_id
+    LEFT JOIN public.roles r ON r.id = e.role_id AND r.org_id = a.org_id
+    LEFT JOIN public.organizations o ON o.id = a.org_id
+    LEFT JOIN public.org_subscriptions sub ON sub.org_id = a.org_id
+  $$;--> statement-breakpoint
+-- Тело — из 0214, добавлен ключ "acting".
+CREATE OR REPLACE FUNCTION app.ai_access(
+    p_hash text, p_resource text, p_today date, p_idle_days integer, p_idle_days_admin integer)
+  RETURNS TABLE (
+    connection_id uuid, connection_name text, user_id uuid, org_id uuid, login text,
+    is_platform_admin boolean, employee_id uuid, org_name text, full_name text, short_name text,
+    phone text, role_id uuid, role_name text, is_owner boolean, permissions text[], scopes jsonb,
+    sub_closed boolean, ai_enabled boolean, ai_access jsonb, ai_fast boolean, features jsonb,
+    platform_on boolean, platform_access jsonb, platform_fast boolean,
+    ai_acts jsonb, ai_day_limit integer
+  )
+  LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    c public.ai_connections%ROWTYPE;
+  BEGIN
+    SELECT x.* INTO c FROM public.ai_tokens t JOIN public.ai_connections x ON x.id = t.connection_id
+      WHERE t.hash = p_hash AND t.kind = 'access' AND t.expires_at > now() AND t.resource = p_resource
+        AND x.closed_at IS NULL;
+    IF NOT FOUND THEN
+      RETURN;
+    END IF;
+    IF c.last_at < now() - make_interval(days =>
+        CASE WHEN c.org_id IS NULL THEN p_idle_days_admin ELSE p_idle_days END) THEN
+      PERFORM app.ai_close(c.id, 'idle', NULL);
+      RETURN;
+    END IF;
+    -- «Последний запрос» — с точностью до минуты: строка подключения не переписывается каждым запросом.
+    IF c.last_at < now() - interval '1 minute' THEN
+      UPDATE public.ai_connections x SET last_at = now() WHERE x.id = c.id AND x.closed_at IS NULL;
+    END IF;
+    RETURN QUERY
+    SELECT c.id, c.name, u.id, c.org_id, u.login::text, u.is_platform_admin, e.id, o.name,
+           e.full_name, e.short_name, e.phone, r.id, r.name, r.is_owner,
+           CASE WHEN r.id IS NULL THEN NULL ELSE ARRAY(
+             SELECT rp.permission_id::text FROM public.role_permissions rp
+             WHERE rp.role_id = r.id ORDER BY rp.permission_id) END,
+           CASE WHEN r.id IS NULL THEN NULL ELSE (
+             SELECT coalesce(jsonb_object_agg(rs.perm_group, rs.scope), '{}'::jsonb)
+             FROM public.role_scopes rs WHERE rs.role_id = r.id)
+             || jsonb_build_object('acting', app.acting_for(e.id)) END,
+           CASE WHEN o.id IS NULL OR o.is_demo THEN false
+             ELSE NOT (coalesce(sub.paid_until >= p_today, false) OR EXISTS (
+               SELECT 1 FROM public.subscription_payments w
+               WHERE w.org_id = o.id AND w.status = 'pending' AND w.opens_access)) END,
+           coalesce(s.ai_enabled, false), coalesce(s.ai_access, '{}'::jsonb),
+           coalesce(s.ai_fast AND e.ai_fast, false), coalesce(s.features, '{}'::jsonb),
+           p.enabled, p.access, p.fast,
+           coalesce(s.ai_acts, '{}'::jsonb), coalesce(s.ai_day_limit, 200)
+    FROM public.users u
+    CROSS JOIN public.ai_platform p
+    LEFT JOIN public.employees e ON e.user_id = u.id AND e.org_id = c.org_id
+    LEFT JOIN public.roles r ON r.id = e.role_id AND r.org_id = c.org_id
+    LEFT JOIN public.organizations o ON o.id = c.org_id
+    LEFT JOIN public.org_settings s ON s.org_id = c.org_id
+    LEFT JOIN public.org_subscriptions sub ON sub.org_id = c.org_id
+    WHERE u.id = c.user_id AND NOT u.blocked AND NOT u.must_change_password
+      AND CASE WHEN c.org_id IS NULL THEN u.is_platform_admin
+        ELSE e.active AND o.status = 'active' AND r.id IS NOT NULL END;
+  END
+  $$;

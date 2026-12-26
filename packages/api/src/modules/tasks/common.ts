@@ -56,6 +56,7 @@ export function viewerOf(subject: AccessSubject): TaskViewer {
 export function actorOf(subject: AccessSubject): TaskActor {
   return {
     employeeId: subject.employeeId,
+    actingFor: subject.actingFor,
     isOwner: subject.isOwner,
     canConfirm: hasPermission(subject, 'tasksConfirm'),
     canRollback: hasPermission(subject, 'rollback'),

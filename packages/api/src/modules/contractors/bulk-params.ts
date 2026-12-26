@@ -43,6 +43,7 @@ import {
   type CpParamsPlan,
   type CpParamValues,
   type IsoDate,
+  isMineOf,
 } from '@buhuchet/domain';
 import { CpBulkParamsRequest, CpBulkParamsResult } from '@buhuchet/shared';
 import { createHash } from 'node:crypto';
@@ -228,7 +229,9 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
               s.reason === 'start_report' &&
               !(
                 hasPermission(subject, 'repView') &&
-                (own === null || x.responsibleId === own || x.startReportResponsible === own)
+                (own === null ||
+                  isMineOf(subject, x.responsibleId) ||
+                  isMineOf(subject, x.startReportResponsible))
               )
             ) {
               const { report: _hidden, ...rest } = out;

@@ -1,5 +1,5 @@
 import { aiRegularContractors } from '@buhuchet/db';
-import { AI_PAGE_SIZE, type Translate } from '@buhuchet/domain';
+import { AI_PAGE_SIZE, type Translate, isMineOf } from '@buhuchet/domain';
 import { z } from 'zod';
 import { scopeSqlOf } from '../../contractors/common';
 import { inCallerContext, proposalStop } from '../proposals';
@@ -23,7 +23,7 @@ export const checkBaseTool = defineAiTool({
     const { subject } = caller.access!;
     const list = await inCallerContext(deps, caller, async (tx) => {
       const seen = await aiRegularContractors(tx, scopeSqlOf(subject), subject.employeeId);
-      const mine = seen.filter((cp) => cp.responsibleEmployeeId === subject.employeeId);
+      const mine = seen.filter((cp) => isMineOf(subject, cp.responsibleEmployeeId));
       const all = mine.length ? mine : seen;
       const picks = await picksOf(tx, all);
       const picker = await cpPicker(

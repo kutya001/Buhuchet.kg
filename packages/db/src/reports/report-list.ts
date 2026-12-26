@@ -78,6 +78,7 @@ import {
 import { dateLiteral, dictLiteral, monthLiteral, textLiteral } from '../sql-text';
 import type { AuditRecord } from '../staff/staff';
 import { readStatusHistory, type StatusHistoryItem } from '../status';
+import { actingId, actingName, mineSql } from '../staff/substitutions';
 
 /*
  * Список «Отчеты для сдачи» на сервере (ТЗ «Отчеты для сдачи» → список; прототип modules/reports.js,
@@ -267,6 +268,16 @@ function fromReports(tx: Tx, fields: object, texts: SQL, money: SQL) {
 
 /** Месяц срока сдачи `YYYY-MM`. */
 const DUE_MONTH = sql`to_char(${reports.dueDate}, 'YYYY-MM')`;
+
+/**
+ * Кого замещает вошедший по этому отчёту (прототип `depRep`): ответственного за отчёт, а если отчёт не его
+ * собственный — ответственного контрагента.
+ */
+const ownReport = sql`exists (select 1 from ${employees} own_e where own_e.id = ${reports.responsibleEmployeeId} and own_e.user_id = app.current_user_id())`;
+const actingOf = (of: typeof actingId) =>
+  sql`(case when ${ownReport} then null else coalesce(${of(reports.responsibleEmployeeId)}, ${of(contractors.responsibleEmployeeId)}) end)`;
+const ACTING_ID = actingOf(actingId);
+const ACTING_NAME = actingOf(actingName);
 
 const statusIn = (statuses: Iterable<string>) =>
   sql`${reports.status} in (${sql.join([...statuses].map(textLiteral), sql`, `)})`;
@@ -660,6 +671,13 @@ export function reportListColumns(
       display: CP_RESPONSIBLE_NAME,
       sort: { value: CP_RESPONSIBLE_NAME, text: true },
     },
+    // «Замещаю» — чьи это дела у заместителя (доработки 26.12.2026, П4).
+    acting: {
+      type: 'enum',
+      label: 'staff.dep.col',
+      value: ACTING_ID,
+      display: ACTING_NAME,
+    },
     cpService: {
       type: 'enum',
       label: 'report.col.cp_service',
@@ -748,8 +766,8 @@ export interface ReportListOptions {
 export function reportScope(ownEmployeeId: string | null): SQL | undefined {
   return ownEmployeeId
     ? or(
-        eq(contractors.responsibleEmployeeId, ownEmployeeId),
-        eq(reports.responsibleEmployeeId, ownEmployeeId),
+        mineSql(contractors.responsibleEmployeeId, ownEmployeeId),
+        mineSql(reports.responsibleEmployeeId, ownEmployeeId),
       )
     : undefined;
 }
@@ -861,7 +879,7 @@ export type ReportWeekView = 'month' | 'plate' | 'week';
 
 /** «Ожидают подтверждения» в области сотрудника (прототип repWaitList). */
 function waitingCondition(w: ReportWaitingView): SQL {
-  const own = w.own ? eq(reports.responsibleEmployeeId, w.own) : undefined;
+  const own = w.own ? mineSql(reports.responsibleEmployeeId, w.own) : undefined;
   return and(waitingOf(w.confirm), own)!;
 }
 
@@ -900,7 +918,7 @@ function calCondition(
   return and(
     ne(reports.status, 'not_required'),
     ne(contractors.serviceStatus, 'paused'),
-    mine !== null ? eq(reports.responsibleEmployeeId, mine) : undefined,
+    mine ? mineSql(reports.responsibleEmployeeId, mine) : mine === '' ? sql`false` : undefined,
     c.emp ? eq(reports.responsibleEmployeeId, c.emp) : undefined,
     c.cp ? eq(reports.contractorId, c.cp) : undefined,
     c.rt ? eq(reports.reportTypeCode, c.rt) : undefined,
@@ -1114,6 +1132,8 @@ export interface ReportRow {
   regime: string | null;
   /** Аудит полей (доработки 20.12.2026, П5): ответственный и статус обслуживания контрагента. */
   cpResponsible: string | null;
+  /** Кого сегодня замещает вошедший по этому отчёту (П4). */
+  acting: string | null;
   cpService: ServiceStatus;
   /** «Как создан»: по назначению вида или разовым отчётом без назначения. */
   createdHow: 'auto' | 'manual';
@@ -1209,6 +1229,7 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     ownershipForm: ownershipForms.name,
     regime: regime.name,
     cpResponsible: CP_RESPONSIBLE_NAME,
+    acting: ACTING_NAME,
     cpService: contractors.serviceStatus,
     createdHow: CREATED_HOW,
     fixReason: FIX_REASON,
@@ -1319,6 +1340,7 @@ function toRow(r: RowData): ReportRow {
     ownershipForm: r.ownershipForm as string,
     regime: r.regime as string | null,
     cpResponsible: (r.cpResponsible as string | null) ?? null,
+    acting: (r.acting as string | null) ?? null,
     cpService: r.cpService as ServiceStatus,
     createdHow: r.createdHow === 'auto' ? 'auto' : 'manual',
     fixReason: (r.fixReason as string | null) || null,
@@ -1508,6 +1530,8 @@ export interface ReportSummary {
   /** Число у вкладки «В этом месяце» (прототип v186 `c.month`, `inMonth`). */
   thisMonth: number;
   waiting: number;
+  /** Несданные отчёты тех, кого вошедший сегодня замещает (П4). */
+  acting: number;
   /** «Сдано в этом месяце»: сданные со сдачей, дата сдачи — в текущем месяце. */
   submittedMonth: number;
   /** «К уплате за <месяц>»: суммы больше нуля со сроком оплаты в текущем месяце, тыйыны. */
@@ -1550,6 +1574,7 @@ export async function reportSummary(
     .select({
       ...tabs,
       weekPlate: count(weekCondition(o.today, o.taxpay)),
+      acting: count(sql`${OPEN} and ${ACTING_ID} is not null`),
       submitted: count(
         sql`${reports.status} = 'submitted' and ${reports.act} <> 'pay' and ${reports.submittedOn} between ${from} and ${to}`,
       ),
@@ -1579,6 +1604,7 @@ export async function reportSummary(
     week: n('weekPlate'),
     thisMonth: quick.week.all,
     waiting: quick.waiting.all,
+    acting: n('acting'),
     submittedMonth: n('submitted'),
     toPayMonth: n('toPay'),
     paidMonth: n('paidMonth'),

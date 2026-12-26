@@ -37,6 +37,7 @@ import {
   type AccessSubject,
   type IsoDate,
   type Translate,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   type AiLineRef,
@@ -707,8 +708,11 @@ export async function updateContractorIn(
     reportResponsibleId: string | null,
   ) {
     if (!hasPermission(subject, 'repView')) return false;
-    const own = ownReportsEmployeeOf(subject);
-    return own === null || row.responsibleEmployeeId === own || reportResponsibleId === own;
+    return (
+      ownReportsEmployeeOf(subject) === null ||
+      isMineOf(subject, row.responsibleEmployeeId) ||
+      isMineOf(subject, reportResponsibleId)
+    );
   }
 }
 

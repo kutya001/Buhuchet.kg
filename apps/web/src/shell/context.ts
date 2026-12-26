@@ -27,6 +27,8 @@ export interface ShellState {
   userId: string | null;
   /** Вошедший сотрудник; у администратора платформы — null. */
   employeeId: string | null;
+  /** Кого он сегодня замещает и по какой день (версия 223, П4). */
+  acting: readonly { id: string; name: string; to: string }[];
   /**
    * Вошедший для формы роли: своя роль, действующие права и область (права своей роли меняет
    * владелец, больше своего не выдают); у администратора — null.
@@ -46,6 +48,8 @@ const NO_ACCESS: ShellAccess = {
   feature: () => false,
 };
 
+const NOBODY: ShellState['acting'] = [];
+
 export const ShellContext = createContext<ShellState>({
   search: '',
   clearSearch: () => {},
@@ -54,6 +58,7 @@ export const ShellContext = createContext<ShellState>({
   access: NO_ACCESS,
   userId: null,
   employeeId: null,
+  acting: NOBODY,
   editor: null,
   openProfile: () => {},
   openAiAccess: () => {},

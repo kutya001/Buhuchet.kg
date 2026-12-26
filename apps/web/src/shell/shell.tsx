@@ -528,6 +528,7 @@ function ShellPage({
       access,
       userId: me.user.id,
       employeeId: me.employee?.id ?? null,
+      acting: me.employee?.actingFor ?? NOBODY,
       editor: roleEditorOf(me),
       openProfile: () => setProfileOpen(true),
       openAiAccess: () => setAiMine((v) => ({ tab: 'acc', n: v.n + 1, open: true })),

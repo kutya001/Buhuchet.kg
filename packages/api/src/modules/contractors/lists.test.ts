@@ -45,8 +45,12 @@ describe.skipIf(!databaseAvailable())('Контакты и договоры ко
       .returning();
     return row!;
   };
-  const call = (method: string, path: string, cookie: string, body?: unknown) =>
-    apiRequest(f.app, method, `/api/contractors/${path}`, cookie, body);
+  const call = (
+    method: 'POST' | 'PUT' | 'DELETE' | 'GET',
+    path: string,
+    cookie: string,
+    body?: unknown,
+  ) => apiRequest(f.app, method, `/api/contractors/${path}`, cookie, body);
   const ok = async (res: Response) => {
     expect(res.status, await res.clone().text()).toBe(200);
     return ContractorLists.parse(await res.json());

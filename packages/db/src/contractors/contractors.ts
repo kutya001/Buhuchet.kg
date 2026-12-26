@@ -89,6 +89,7 @@ import { dateLiteral, textLiteral } from '../sql-text';
 import { ALL_PHONES, CONTACT_EMAIL, contractEndsSoon, CONTRACT_ENDS } from './contractor-lists';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
 import { moveContractorTasks } from '../tasks/tasks';
+import { actingId, actingName, mineSql } from '../staff/substitutions';
 
 /**
  * Модуль «Контрагенты»: контрагенты организации из контекста `withOrgContext` (RLS) с дополнительными
@@ -295,9 +296,14 @@ const updater = alias(employees, 'cp_updater');
 
 /**
  * Область «Свои контрагенты»: только закреплённые за сотрудником; null — «Все контрагенты» (вся
- * организация, её отсекает RLS).
+ * организация, её отсекает RLS). Вместе с контрагентами того, кого сотрудник сегодня замещает (версия 223, П4).
  */
 export function contractorScope(ownEmployeeId: string | null): SQL | undefined {
+  return ownEmployeeId ? mineSql(contractors.responsibleEmployeeId, ownEmployeeId) : undefined;
+}
+
+/** Область «Свои контрагенты» группы «Проекты»: заместителю проекты не переходят (версия 223, П4). */
+export function projectContractorScope(ownEmployeeId: string | null): SQL | undefined {
   return ownEmployeeId ? eq(contractors.responsibleEmployeeId, ownEmployeeId) : undefined;
 }
 
@@ -814,6 +820,13 @@ export function contractorListColumns(
       label: 'cp.col.contract',
       value: contractText(t),
     },
+    // «Замещаю» — чьи это дела у заместителя (доработки 26.12.2026, П4).
+    acting: {
+      type: 'enum',
+      label: 'staff.dep.col',
+      value: actingId(contractors.responsibleEmployeeId),
+      display: actingName(contractors.responsibleEmployeeId),
+    },
     // Договоры и контакты списком (доработки 26.12.2026, П10; прототип v223 cpCols `ctill`, `cend`, `cmail`).
     contractEnds: { type: 'date', label: 'cp.col.contract_ends', value: CONTRACT_ENDS },
     contractSoon: {
@@ -982,7 +995,7 @@ export interface ContractorListOptions {
  */
 function listScope(query: Pick<ListQuery, 'filters'>, o: ContractorListOptions): SQL | undefined {
   const parts: (SQL | undefined)[] = [o.scope];
-  if (o.tab === 'mine') parts.push(eq(contractors.responsibleEmployeeId, o.employeeId));
+  if (o.tab === 'mine') parts.push(mineSql(contractors.responsibleEmployeeId, o.employeeId));
   if (o.tab === 'debtors') parts.push(o.fee ? sql`${FEE_DEBT_VALUE} > 0` : sql`false`);
   // Архивный с долгом виден на вкладке «Должники» (версия 223, П1).
   if (!o.archived && o.tab !== 'debtors' && !Object.hasOwn(query.filters, 'service'))
@@ -1109,7 +1122,7 @@ export async function contractorTabCounts(
   const [mine] = await tx
     .select({ n: count() })
     .from(contractors)
-    .where(and(live, eq(contractors.responsibleEmployeeId, employeeId)));
+    .where(and(live, mineSql(contractors.responsibleEmployeeId, employeeId)));
   let debtors: number | null = null;
   if (fee) {
     const fd = await feeDebtTable(tx, fee.today);
@@ -1149,6 +1162,8 @@ export interface ContractorSummary {
   noFee: number | null;
   /** «Договор заканчивается» (П10): действующий договор — в ближайшие 30 дней или уже закончился. */
   contractSoon: number;
+  /** Контрагенты того, кого вошедший сегодня замещает (П4). */
+  acting: number;
   paused: number;
   oneoff: number;
   archived: number;
@@ -1176,6 +1191,7 @@ export async function contractorSummary(
       kpiMissing: n(sql`${live} and ${idIn(o.kpiMissing ?? [])}`),
       regimeWarn: n(sql`${live} and ${idIn(o.regimeWarn ?? [])}`),
       contractSoon: n(contractEndsSoon(o.today)),
+      acting: n(sql`${live} and ${actingId(contractors.responsibleEmployeeId)} is not null`),
       paused: n(sql`${contractors.serviceStatus} = 'paused'`),
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
@@ -1204,6 +1220,7 @@ export async function contractorSummary(
     regimeWarn: r.regimeWarn,
     kpiMissing: o.kpiMissing ? r.kpiMissing : null,
     contractSoon: r.contractSoon,
+    acting: r.acting,
     paused: r.paused,
     oneoff: r.oneoff,
     archived: r.archived,

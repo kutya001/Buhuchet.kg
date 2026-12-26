@@ -24,6 +24,7 @@ import {
   type CpFillChange,
   type CpFillCol,
   type CpFillValues,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   CpBulkFillCurrent,
@@ -256,7 +257,9 @@ export function bulkFillHandler(deps: ApiDeps): RouteHandler<typeof bulkFillRout
             const x = byId.get(e.id)!;
             const seen =
               hasPermission(subject, 'repView') &&
-              (own === null || x.responsibleId === own || x.startReportResponsible === own);
+              (own === null ||
+                isMineOf(subject, x.responsibleId) ||
+                isMineOf(subject, x.startReportResponsible));
             if (!seen) return { id: e.id, col: e.col, code: 'start_limit' as const, date: e.date };
           }
           return e;

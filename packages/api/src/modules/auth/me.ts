@@ -1,5 +1,6 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
+  actingPeople,
   currentOrganization,
   employeePhotoToken,
   loadEmployeeAccess,
@@ -52,6 +53,7 @@ function meBody(
   phone: string | null = null,
   subscription: MeResponse['subscription'] = null,
   photo: string | null = null,
+  acting: { id: string; name: string; to: string }[] = [],
 ): MeResponse {
   const features = settings?.features ?? null;
   return {
@@ -70,6 +72,7 @@ function meBody(
       roleName: access.roleName,
       isOwner: access.subject.isOwner,
       photo,
+      ...(acting.length ? { actingFor: acting } : {}),
     },
     organization,
     telegram: telegram && {
@@ -124,7 +127,7 @@ export async function loadMe(
   if (!user.orgId) return meBody(user, null, null, telegram, previous, null);
   const orgId = user.orgId;
   const today = subscriptionToday(deps);
-  const { access, organization, settings, phone, photo, usage } = await withOrgContext(
+  const { access, organization, settings, phone, photo, usage, acting } = await withOrgContext(
     deps.db,
     { orgId, userId: user.userId },
     async (tx) => {
@@ -140,6 +143,9 @@ export async function loadMe(
         photo: access ? await employeePhotoToken(tx, access.subject.employeeId) : null,
         // Подписка: полоса «Продлите подписку» и «Доступ закрыт» (блок 4); память не считается.
         usage: await orgUsage(tx, today, { bytes: false }),
+        acting: access?.subject.actingFor?.length
+          ? await actingPeople(tx, access.subject.employeeId)
+          : [],
       };
     },
   );
@@ -158,6 +164,7 @@ export async function loadMe(
     phone,
     subscription,
     photo,
+    acting,
   );
 }
 

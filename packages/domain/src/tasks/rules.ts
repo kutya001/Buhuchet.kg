@@ -6,6 +6,7 @@
  * заказчика 17.11.2026). Одни и те же правила у кнопок экрана и у сервера.
  */
 import type { IsoDate } from '../common/dates';
+import { isMineOf } from '../roles/access';
 import { ROLLBACK_REASON_MAX, scaleBack } from '../common/status';
 
 /**
@@ -82,6 +83,8 @@ export function monthStart(date: IsoDate): IsoDate {
 /** Кто действует: сотрудник, владелец ли он, его права «Подтверждать задачи» и «Откат статусов». */
 export interface TaskActor {
   employeeId: string;
+  /** Кого сотрудник замещает сегодня: их задачи он выполняет как исполнитель (версия 223, П4). */
+  actingFor?: readonly string[];
   isOwner: boolean;
   canConfirm: boolean;
   canRollback: boolean;
@@ -143,11 +146,12 @@ export const TASK_MESSAGES: Readonly<Record<TaskRefusal, string>> = {
 
 /**
  * Кто подтверждает (прототип `taskConfWhy`; ТЗ «Кто подтверждает»): постановщик или сотрудник с правом
- * «Подтверждать задачи»; исполнитель свою задачу — никогда, даже если сам её поставил и право есть.
+ * «Подтверждать задачи»; исполнитель свою задачу — никогда, даже если сам её поставил и право есть; и
+ * заместитель исполнителя — тоже: он сам её и выполняет (версия 223, П4).
  */
 export function taskConfirmRefusal(task: TaskFacts, actor: TaskActor): TaskRefusal | null {
   if (!taskPending(task.status)) return 'task_not_pending';
-  if (task.executorId === actor.employeeId) return 'task_confirm_own';
+  if (isMineOf(actor, task.executorId)) return 'task_confirm_own';
   if (task.authorId !== actor.employeeId && !actor.canConfirm) return 'task_confirm_right';
   return null;
 }
@@ -175,7 +179,7 @@ export function taskActionRefusal(
   task: TaskFacts,
   actor: TaskActor,
 ): TaskRefusal | null {
-  const mine = task.executorId === actor.employeeId;
+  const mine = isMineOf(actor, task.executorId);
   const boss = taskIsBoss(task, actor);
   const open = taskOpen(task.status);
   switch (action) {

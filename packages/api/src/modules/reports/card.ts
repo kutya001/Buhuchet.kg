@@ -38,6 +38,7 @@ import {
   type SocfundDict,
   type SocfundTariffId,
   type Translate,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   ManualReportCreate,
@@ -257,7 +258,7 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
     const filesOn = settings.features.files;
     // «Повторять эту сумму» меняет назначение контрагента: галочка — только у своего контрагента.
     const own = ownReportsEmployeeOf(subject);
-    const ownContractor = !own || contractor?.responsibleEmployeeId === own;
+    const ownContractor = !own || isMineOf(subject, contractor?.responsibleEmployeeId);
     const history = view.history.map((h) => ({ ...h, at: h.at.toISOString() }));
     const body: ReportCard = {
       ...reportRowBody(card),

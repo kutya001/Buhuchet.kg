@@ -1,5 +1,5 @@
 import { getTask, taskOrgSettings } from '@buhuchet/db';
-import { taskOpen } from '@buhuchet/domain';
+import { taskOpen, isMineOf } from '@buhuchet/domain';
 import type { FileSource } from '../files/sources';
 import { taskAccessOf } from './common';
 
@@ -19,7 +19,7 @@ export const taskFileSource: FileSource = {
       contractor: task.contractor
         ? { id: task.contractor.id, responsibleEmployeeId: task.contractor.responsibleEmployeeId }
         : null,
-      editable: task.executor.id === subject.employeeId && taskOpen(task.status),
+      editable: isMineOf(subject, task.executor.id) && taskOpen(task.status),
       history: () => ({
         entity: 'task',
         entityId: task.id,

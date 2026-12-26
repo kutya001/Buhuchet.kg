@@ -47,6 +47,7 @@ import {
   type AccessSubject,
   type Feature,
   type IsoDate,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   FileLink,
@@ -833,7 +834,7 @@ async function uploadStateOf(
   const manage = pageManageRefusal(
     {
       canManage: hasPermission(subject, 'cpPage'),
-      isResponsible: cp.responsible?.id === subject.employeeId,
+      isResponsible: isMineOf(subject, cp.responsible?.id),
     },
     archived,
   );

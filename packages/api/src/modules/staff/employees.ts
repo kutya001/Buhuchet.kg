@@ -12,12 +12,13 @@ import {
   type EmployeeBalanceView,
   type EmployeeKbLevels,
   type EmployeeRecord,
-  type Tx,
-} from '@buhuchet/db';
+  type Tx, openSubstitutions, type SubstitutionRow } from '@buhuchet/db';
 import {
   hasPermission,
   RecordNotFoundError,
   staffManageable,
+  substitutionStage,
+  type IsoDate,
   telegramName,
   type RoleSaveEditor,
   type StaffAction,
@@ -127,6 +128,26 @@ export async function employeeBodies(
   });
 }
 
+/** Строка под именем (версия 223, П4; прототип `depLine`): в отпуске, замещает или предлагает заместителя. */
+function withStandIn(
+  rows: Employee[],
+  open: readonly SubstitutionRow[],
+  today: IsoDate,
+): Employee[] {
+  const now = open.filter((x) => substitutionStage(x, today) === 'now');
+  return rows.map((e) => {
+    const away = now.find((x) => x.absent.id === e.id);
+    if (away) {
+      return { ...e, standIn: { kind: 'away', to: away.to, name: away.substitute.shortName } };
+    }
+    const names = now.filter((x) => x.substitute.id === e.id).map((x) => x.absent.shortName);
+    if (names.length) return { ...e, standIn: { kind: 'acting', names } };
+    return open.some((x) => x.absent.id === e.id && x.status === 'proposed')
+      ? { ...e, standIn: { kind: 'proposed' } }
+      : e;
+  });
+}
+
 /** Один сотрудник для ответа API (`employeeBodies`). */
 export async function employeeOut(tx: Tx, actor: StaffActor, e: EmployeeRecord): Promise<Employee> {
   const [body] = await employeeBodies(tx, actor, [e]);
@@ -220,7 +241,14 @@ export function listEmployeesHandler(
         await balanceFor(c, tx),
         todayOf(deps),
       );
-      return { page, items: await employeeBodies(tx, actor, page.rows) };
+      return {
+        page,
+        items: withStandIn(
+          await employeeBodies(tx, actor, page.rows),
+          await openSubstitutions(tx, todayOf(deps)),
+          todayOf(deps),
+        ),
+      };
     });
     return c.json(
       {

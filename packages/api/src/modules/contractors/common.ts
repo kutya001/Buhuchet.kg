@@ -41,6 +41,7 @@ import {
   type GkedDicts,
   type GkedSubject,
   type Translate,
+  isMineOf,
 } from '@buhuchet/domain';
 import { ApiError, type Contractor, type ContractorGkedNotes } from '@buhuchet/shared';
 import { sql, type SQL } from 'drizzle-orm';
@@ -384,6 +385,10 @@ export function duplicateFail(
 /** Сотрудник области «Свои контрагенты» или null — вся организация. */
 export const ownEmployeeOf = (subject: AccessSubject): string | null =>
   scopeOf(subject, 'cps') === 'own' ? subject.employeeId : null;
+
+/** Контрагент ответственного `responsibleId` — в области сотрудника (вместе с замещением, версия 223, П4). */
+export const ownsContractor = (subject: AccessSubject, responsibleId: string | null): boolean =>
+  ownEmployeeOf(subject) === null || isMineOf(subject, responsibleId);
 
 /** Ответственный — сотрудник организации и не заблокирован. */
 export async function checkResponsible(tx: Tx, employeeId: string): Promise<void> {

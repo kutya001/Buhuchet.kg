@@ -18,7 +18,16 @@ export interface AccessSubject {
   isOwner: boolean;
   permissions: ReadonlySet<PermissionId>;
   scopes: Readonly<Partial<Record<ScopeGroupId, Scope>>>;
+  /** Кого сотрудник замещает сегодня (версия 223, П4): их дела для него — свои. Нет поля — никого. */
+  actingFor?: readonly string[];
 }
+
+/** Ведёт ли субъект дела сотрудника: он сам или тот, кого он сегодня замещает (прототип isMine). */
+export const isMineOf = (
+  subject: Pick<AccessSubject, 'employeeId' | 'actingFor'>,
+  employeeId: string | null | undefined,
+): boolean =>
+  !!employeeId && (employeeId === subject.employeeId || !!subject.actingFor?.includes(employeeId));
 
 /**
  * Есть ли право. Владелец имеет все права; права «только у владельца» у других не действуют, даже
@@ -59,7 +68,8 @@ export function scopeGroupView(group: ScopeGroupId): PermissionId {
 
 /**
  * Видит ли субъект данные контрагента в группе прав: нужно право просмотра группы, а при области
- * «Свои контрагенты» — чтобы субъект был ответственным за контрагента.
+ * «Свои контрагенты» — чтобы субъект был ответственным за контрагента или замещал ответственного. Проекты
+ * заместителю не переходят (правило П4): в группе `projects` — только свои.
  */
 export function canSeeContractor(
   subject: AccessSubject,
@@ -67,7 +77,8 @@ export function canSeeContractor(
   contractor: { responsibleEmployeeId: string | null },
 ): boolean {
   if (!hasPermission(subject, SCOPE_GROUP_VIEW[group])) return false;
-  return (
-    scopeOf(subject, group) === 'all' || contractor.responsibleEmployeeId === subject.employeeId
-  );
+  if (scopeOf(subject, group) === 'all') return true;
+  return group === 'projects'
+    ? contractor.responsibleEmployeeId === subject.employeeId
+    : isMineOf(subject, contractor.responsibleEmployeeId);
 }

@@ -94,6 +94,7 @@ import {
   taxOffices,
   taxRegimes,
 } from '../schema';
+import { mineSql } from '../staff/substitutions';
 
 /**
  * Модуль «Отчеты для сдачи»: назначения отчётов контрагентам и отчёты к сдаче организации из контекста
@@ -685,8 +686,8 @@ export async function calendarForecast(
         eq(reportTypes.oneOff, false),
         o.ownEmployeeId
           ? or(
-              eq(contractors.responsibleEmployeeId, o.ownEmployeeId),
-              eq(assignments.responsibleEmployeeId, o.ownEmployeeId),
+              mineSql(contractors.responsibleEmployeeId, o.ownEmployeeId),
+              mineSql(assignments.responsibleEmployeeId, o.ownEmployeeId),
             )
           : undefined,
       ),

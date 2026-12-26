@@ -24,6 +24,7 @@ import { eq, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
 import { timeoutSetting, type QueryKind } from '../context';
 import { employees, organizations, rolePermissions, roleScopes, roles } from '../schema';
+import { actingFor } from '../staff/substitutions';
 
 /**
  * Вход и сеансы до выбора организации — через функции app.auth_* (миграции 0009 и 0013): роль
@@ -441,6 +442,7 @@ export async function loadEmployeeAccess(
       isOwner: row.isOwner,
       permissions: new Set(perms.map((p) => p.id).filter(isPermissionId) as PermissionId[]),
       scopes,
+      actingFor: await actingFor(tx, row.id),
     },
     fullName: row.fullName,
     shortName: row.shortName,
@@ -473,7 +475,8 @@ export interface EmployeeAccessRow {
   role_name: string | null;
   is_owner: boolean | null;
   permissions: string[] | null;
-  scopes: Record<string, string> | null;
+  /** Области роли и ключ `acting` — кого сотрудник замещает сегодня (миграция 0218). */
+  scopes: Record<string, unknown> | null;
 }
 
 export function employeeAccessOf(row: EmployeeAccessRow): EmployeeAccess | null {
@@ -486,12 +489,14 @@ export function employeeAccessOf(row: EmployeeAccessRow): EmployeeAccess | null 
       scopes[group as ScopeGroupId] = scope as Scope;
     }
   }
+  const acting = row.scopes?.acting;
   return {
     subject: {
       employeeId: row.employee_id,
       isOwner: row.is_owner === true,
       permissions: new Set((row.permissions ?? []).filter(isPermissionId) as PermissionId[]),
       scopes,
+      actingFor: Array.isArray(acting) ? (acting as string[]) : [],
     },
     fullName: row.full_name,
     shortName: row.short_name,

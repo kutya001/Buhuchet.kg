@@ -2,7 +2,7 @@ import { type IsoDate, type SubstitutionStatus } from '@buhuchet/domain';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, desc, eq, gte, inArray, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
-import { employees, employeeSubstitutions } from '../schema';
+import { employees, employeeSubstitutions, rolePermissions, roles, users } from '../schema';
 
 /*
  * Замещение на время отпуска (доработки 26.12.2026, П4; прототип core/session.js `depFor`, `depWho`, modules/
@@ -27,10 +27,35 @@ export const mineSql = (column: SQL | { getSQL(): SQL }, employeeId: string): SQ
 export const actingSql = (column: SQL | { getSQL(): SQL }, employeeId: string): SQL =>
   sql`coalesce(${column} in ${absentOf(employeeId)}, false)`;
 
+/**
+ * Столбец «Замещаю»: ответственный `column`, если вошедший сегодня его замещает, — номер или имя; иначе пусто
+ * (прототип `isDep`, `empName`).
+ */
+export const actingId = (column: SQL | { getSQL(): SQL }): SQL => actingField(column, sql`dep.absent_employee_id::text`);
+export const actingName = (column: SQL | { getSQL(): SQL }): SQL =>
+  actingField(column, sql`dep_who.short_name`);
+const actingField = (column: SQL | { getSQL(): SQL }, field: SQL): SQL =>
+  sql`(select ${field} from ${s} dep join ${employees} dep_me on dep_me.id = dep.substitute_employee_id and dep_me.active and dep_me.user_id = app.current_user_id() join ${employees} dep_who on dep_who.id = dep.absent_employee_id where dep.absent_employee_id = ${column} and dep.status = 'active' and ${TODAY} between dep.from_date and dep.to_date)`;
+
 /** Кого сотрудник замещает сегодня — для проверки одной записи (`AccessSubject.actingFor`). */
 export async function actingFor(tx: Tx, employeeId: string): Promise<string[]> {
   const rows = await tx.execute<{ absent_employee_id: string }>(absentOf(employeeId));
   return rows.map((r) => r.absent_employee_id);
+}
+
+/** Кого сотрудник замещает сегодня, с именем и последним днём — для меток экрана («замещаю … до ДД.ММ»). */
+export async function actingPeople(
+  tx: Tx,
+  employeeId: string,
+): Promise<{ id: string; name: string; to: IsoDate }[]> {
+  return tx
+    .select({ id: s.absentEmployeeId, name: employees.shortName, to: s.toDate })
+    .from(s)
+    .innerJoin(employees, eq(employees.id, s.absentEmployeeId))
+    .where(
+      sql`${s.status} = 'active' and ${s.substituteEmployeeId} = ${employeeId} and ${TODAY} between ${s.fromDate} and ${s.toDate}`,
+    )
+    .orderBy(asc(s.toDate), asc(employees.shortName));
 }
 
 /**
@@ -44,6 +69,18 @@ export async function substitutesOn(tx: Tx, day: IsoDate): Promise<ReadonlyMap<s
     .innerJoin(employees, and(eq(employees.id, s.substituteEmployeeId), employees.active))
     .where(and(eq(s.status, 'active'), lte(s.fromDate, day), gte(s.toDate, day)));
   return new Map(rows.map((r) => [r.absent, r.substitute]));
+}
+
+/** Кому сегодня писать о делах сотрудника: заместителю, если он назначен, иначе ему самому. */
+export async function standInNow(tx: Tx, employeeId: string): Promise<string> {
+  const [row] = await tx
+    .select({ id: s.substituteEmployeeId })
+    .from(s)
+    .innerJoin(employees, and(eq(employees.id, s.substituteEmployeeId), employees.active))
+    .where(
+      sql`${s.status} = 'active' and ${s.absentEmployeeId} = ${employeeId} and ${TODAY} between ${s.fromDate} and ${s.toDate}`,
+    );
+  return row?.id ?? employeeId;
 }
 
 export interface SubstitutionRow {
@@ -200,4 +237,23 @@ export async function expiredSubstitutions(tx: Tx, today: IsoDate): Promise<Subs
     .where(and(inArray(s.status, ['proposed', 'active']), lt(s.toDate, today)))
     .orderBy(asc(s.toDate), asc(s.id))
     .for('update', { of: s, skipLocked: true });
+}
+
+/** Кто подтверждает предложения: действующие владельцы и сотрудники с правом «Сотрудники и роли». */
+export async function substitutionApprovers(tx: Tx): Promise<string[]> {
+  const rows = await tx
+    .select({ userId: employees.userId })
+    .from(employees)
+    .innerJoin(users, and(eq(users.id, employees.userId), eq(users.blocked, false)))
+    .innerJoin(roles, eq(roles.id, employees.roleId))
+    .where(
+      and(
+        employees.active,
+        or(
+          roles.isOwner,
+          sql`exists (select 1 from ${rolePermissions} p where p.role_id = ${roles.id} and p.permission_id = 'staff')`,
+        ),
+      ),
+    );
+  return rows.map((r) => r.userId);
 }

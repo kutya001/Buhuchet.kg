@@ -9,6 +9,7 @@ import {
   normalizeLogin,
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
+  SUBSTITUTION_STATUSES,
   type UiTextKey,
 } from '@buhuchet/domain';
 import { z } from 'zod';
@@ -66,6 +67,17 @@ export const Employee = z.object({
   lastLoginAt: z.iso.datetime().nullable(),
   audit: RecordAudit,
   version: RecordVersion,
+  /**
+   * Строка под именем в списке (версия 223, П4): в отпуске, замещает других или предлагает заместителя;
+   * в карточке — нет.
+   */
+  standIn: z
+    .union([
+      z.object({ kind: z.literal('away'), to: z.iso.date(), name: z.string() }),
+      z.object({ kind: z.literal('acting'), names: z.array(z.string()) }),
+      z.object({ kind: z.literal('proposed') }),
+    ])
+    .optional(),
   /** Уровень знаний — в списке и только с правом «Видеть уровни сотрудников»; иначе null. */
   kb: KbLevelBadge.nullable(),
   /**
@@ -278,3 +290,51 @@ export type EditEmployeeForm = z.output<typeof EditEmployeeForm>;
 export const DisplayNameForm = employeeFields.pick({ shortName: true });
 export type DisplayNameFormInput = z.input<typeof DisplayNameForm>;
 export type DisplayNameForm = z.output<typeof DisplayNameForm>;
+
+/** Замещение на время отпуска (версия 223, П4): кто кого и по какой день включительно. */
+export const Substitution = z.object({
+  id: Uuid,
+  absent: z.object({ id: Uuid, shortName: z.string() }),
+  substitute: z.object({ id: Uuid, shortName: z.string() }),
+  from: z.iso.date(),
+  to: z.iso.date(),
+  status: z.enum(SUBSTITUTION_STATUSES),
+  note: z.string(),
+  /** Почему закончено или отклонено. */
+  endReason: z.string(),
+  version: RecordVersion,
+});
+export type Substitution = z.infer<typeof Substitution>;
+
+/** Блок «Замещение»: все замещения сотрудника и кого можно выбрать заместителем. */
+export const Substitutions = z.object({
+  rows: z.array(Substitution),
+  candidates: z.array(z.object({ id: Uuid, shortName: z.string() })),
+});
+export type Substitutions = z.infer<typeof Substitutions>;
+
+const SubstitutionNote = z.string().trim().max(200).default('');
+
+/** Назначить заместителя; `propose` — предложение самого сотрудника из «Мой профиль». */
+export const CreateSubstitutionRequest = z.object({
+  substituteId: Uuid,
+  from: z.iso.date(),
+  to: z.iso.date(),
+  note: SubstitutionNote,
+  propose: z.boolean().default(false),
+});
+export type CreateSubstitutionRequest = z.input<typeof CreateSubstitutionRequest>;
+
+export const ChangeSubstitutionRequest = z.object({
+  from: z.iso.date(),
+  to: z.iso.date(),
+  note: SubstitutionNote,
+  version: RecordVersion,
+});
+export type ChangeSubstitutionRequest = z.input<typeof ChangeSubstitutionRequest>;
+
+export const SubstitutionVersionRequest = z.object({ version: RecordVersion });
+export const DeclineSubstitutionRequest = z.object({
+  version: RecordVersion,
+  reason: z.string().trim().min(1).max(200),
+});

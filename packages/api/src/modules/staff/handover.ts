@@ -35,6 +35,7 @@ import { apiFail } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { noticeStaff } from '../telegram/staff-notice';
 import { error, refuse, staffActor } from './employees';
+import { endSubstitutionsOfBlocked } from './substitutions';
 
 /*
  * «Передать дела» (версия 223, П3; прототип modules/handover.js): что числится за сотрудником и вся
@@ -220,6 +221,7 @@ export function handoverHandler(deps: ApiDeps): RouteHandler<typeof handoverRout
           patch: { active: false },
         });
         await endUserSessions(tx, from.userId);
+        await endSubstitutionsOfBlocked(deps, tx, from, userId!);
       }
       await tellRecipients(deps, tx, {
         from: name(id),

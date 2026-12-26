@@ -26,6 +26,7 @@ import {
   type MonthPayRefusal,
   type Translate,
   type YearMonth,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   ContractorMonthPay,
@@ -55,7 +56,7 @@ import { monthPayRows } from './month-pay-rows';
  */
 
 /**
- * Реквизит ответственного видят только он сам и роли с правом «Деньги» по всем контрагентам — владелец
+ * Реквизит ответственного видят только он сам, его заместитель в дни замещения (версия 223, П4) и роли с правом «Деньги» по всем контрагентам — владелец
  * и главный бухгалтер (решение 27.10.2026, docs/deviations.md п. В-1; то же правило, что у «Напомнить
  * в WhatsApp» о налоге, п. В-25). Счёт организации видит каждый сотрудник.
  */
@@ -65,7 +66,7 @@ function requisiteHidden(
   subject: AccessSubject,
 ): boolean {
   if (cp.paysTo === 'org' || !cp.responsible) return false;
-  if (cp.responsible.id === subject.employeeId) return false;
+  if (isMineOf(subject, cp.responsible.id)) return false;
   return !(hasPermission(subject, 'money') && hasPermission(subject, 'viewAll'));
 }
 

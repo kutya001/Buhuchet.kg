@@ -14,6 +14,7 @@ import {
   tasks,
   users,
 } from '../schema';
+import { standInNow } from '../staff/substitutions';
 
 /*
  * Колокольчик уведомлений (доработки 16.11.2026, блок 3; поток Т; стык «Положить уведомление» —
@@ -394,5 +395,7 @@ export async function contractorBellStaff(
     .innerJoin(roles, eq(roles.id, employees.roleId))
     .where(and(eq(roles.isOwner, true), eq(employees.active, true)))
     .orderBy(asc(employees.createdAt), asc(employees.id));
-  return { responsibleId: cp.responsibleId, ownerIds: owners.map((o) => o.id) };
+  // О делах отсутствующего пишут заместителю (версия 223, П4).
+  const responsibleId = cp.responsibleId && (await standInNow(tx, cp.responsibleId));
+  return { responsibleId, ownerIds: owners.map((o) => o.id) };
 }

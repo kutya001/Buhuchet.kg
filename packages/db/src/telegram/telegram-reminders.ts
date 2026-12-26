@@ -36,6 +36,7 @@ import {
 import { staffWeekDay } from './telegram-notices';
 import { getNotifySettings, notifySettingsOf } from './telegram-outbox';
 import { titleWithPlace } from '../reports/place-title';
+import { substitutesOn } from '../staff/substitutions';
 
 /*
  * Данные для напоминаний за день одной организации (задача 2.25, docs/decisions.md, п. Б-5) — в
@@ -198,10 +199,11 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
   const submittedDay = sql<
     string | null
   >`coalesce((${reports.submittedAt} at time zone 'Asia/Bishkek')::date, ${reports.submittedOn})::text`;
-  const [weekDay, employeeRows, nameRows, reportRows, taskRows] = await Promise.all([
+  const [weekDay, employeeRows, nameRows, standIns, reportRows, taskRows] = await Promise.all([
     staffWeekDay(tx),
     reminderEmployees(tx),
     tx.select({ id: employees.id, shortName: employees.shortName }).from(employees),
+    substitutesOn(tx, today),
     tx
       .select({
         id: reports.id,
@@ -271,6 +273,8 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
         ),
       ),
   ]);
+  // Дела отсутствующего сегодня ведёт заместитель: напоминания — ему (версия 223, П4).
+  const doer = (id: string) => standIns.get(id) ?? id;
   return {
     orgName: settings.name,
     features: settings.features,
@@ -284,7 +288,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
     reports: reportRows.map((r) => ({
       id: r.id,
       contractorName: r.contractorName,
-      contractorResponsibleId: r.contractorResponsibleId,
+      contractorResponsibleId: r.contractorResponsibleId && doer(r.contractorResponsibleId),
       typeShort: r.typeShort,
       period: r.period,
       periodStart: r.periodStart,
@@ -297,7 +301,7 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
       payDue: r.payDue,
       amount: r.amount,
       paid: r.paid,
-      responsibleId: r.responsibleId,
+      responsibleId: r.responsibleId && doer(r.responsibleId),
       // Дни напоминаний вида в организации; не задавали — из учётной политики.
       remindDays: r.remindDays ?? settings.remindDays ?? [],
       waitingSince:
@@ -307,7 +311,10 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
       submittedOn: r.submittedOn,
       submittedById: r.submittedById,
     })),
-    tasks: taskRows.map((t) => ({ ...t, doneOn: t.doneOn?.slice(0, 10) ?? null })),
+    tasks: taskRows.map((t) => ({
+      ...t,
+      executorId: doer(t.executorId),
+      doneOn: t.doneOn?.slice(0, 10) ?? null })),
   };
 }
 

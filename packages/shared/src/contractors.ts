@@ -603,6 +603,8 @@ export const ContractorSummary = z.object({
   kpiMissing: z.number().int().nonnegative().nullable(),
   /** «Договор заканчивается» (доработки 26.12.2026, П10): плашка видна, когда больше 0. */
   contractSoon: z.number().int().nonnegative(),
+  /** Контрагенты того, кого сотрудник сегодня замещает (версия 223, П4). */
+  acting: z.number().int().nonnegative(),
   paused: z.number().int().nonnegative(),
   oneoff: z.number().int().nonnegative(),
   archived: z.number().int().nonnegative(),

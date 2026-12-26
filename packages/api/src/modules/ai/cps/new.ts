@@ -24,6 +24,7 @@ import {
   seatsShort,
   START_DATE_MIN,
   type Translate,
+  type AccessSubject,
 } from '@buhuchet/domain';
 import {
   AiContractorDraft,
@@ -33,7 +34,13 @@ import {
 } from '@buhuchet/shared';
 import { z } from 'zod';
 import { apiFail } from '../../../errors';
-import { currentSeats, duplicateFail, feeVisible, ownEmployeeOf } from '../../contractors/common';
+import {
+  currentSeats,
+  duplicateFail,
+  feeVisible,
+  ownEmployeeOf,
+  ownsContractor,
+} from '../../contractors/common';
 import { contractorWriter, createContractorIn } from '../../contractors/save';
 import {
   inCallerContext,
@@ -116,9 +123,9 @@ const requestOf = (
 });
 
 /** «Такой ИНН уже есть»: чужой контрагент при «Своих» — без названия. */
-async function dupOf(tx: Tx, inn: string, own: string | null) {
+async function dupOf(tx: Tx, inn: string, subject: AccessSubject) {
   const found = inn ? await findContractorByInn(tx, inn) : null;
-  return found && { ...found, seen: own === null || found.responsibleEmployeeId === own };
+  return found && { ...found, seen: ownsContractor(subject, found.responsibleEmployeeId) };
 }
 const dupWhy = (d: { name: string; archived: boolean; seen: boolean }, t: Tr) =>
   !d.seen
@@ -195,7 +202,7 @@ export const cpNewKind: AiProposalKind = {
     const out: AiLineCheck[] = [];
     for (const l of lines) {
       const { draft, many, request } = lineOf(l);
-      const dup = await dupOf(tx, request?.inn ?? draft.inn, own);
+      const dup = await dupOf(tx, request?.inn ?? draft.inn, subject);
       if (dup || full) {
         out.push({ why: dup ? dupWhy(dup, t) : full });
         continue;
@@ -240,7 +247,7 @@ export const cpNewKind: AiProposalKind = {
     });
     if (no) {
       // Текст отказа — со значениями («занято 5 из 5»), чужого контрагента с этим ИНН не называем.
-      const dup = no.code === 'inn_duplicate' && (await dupOf(tx, body.inn, own));
+      const dup = no.code === 'inn_duplicate' && (await dupOf(tx, body.inn, subject));
       apiFail(409, 'ai_line_refused', dup ? dupWhy(dup, t) : no.message);
     }
     await closeNewLine(tx, line, created!);
@@ -462,7 +469,7 @@ export const proposeNewContractorsTool = defineAiTool({
       const { drafts, notes } = await readRows(tx, rows, ctx);
       const own = ownEmployeeOf(subject);
       const dups = [];
-      for (const d of drafts) dups.push(await dupOf(tx, d.inn, own));
+      for (const d of drafts) dups.push(await dupOf(tx, d.inn, subject));
       if (drafts.length === 1 && dups[0]) return { one: dups[0], inn: drafts[0]!.inn };
 
       const fee = await feeVisible(tx, caller.orgId!, subject);
