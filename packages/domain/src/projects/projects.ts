@@ -87,7 +87,7 @@ export const PROJECT_MESSAGES: Readonly<Record<ProjectRefusal, string>> = {
   project_work_invalid: 'У работы нет названия, исполнителя или неверный срок',
   project_status_invalid: 'Такой смены статуса у проекта нет',
   project_cancelled: 'Проект отменён',
-  project_pause_reason: 'Напишите, почему проект приостановлен',
+  project_pause_reason: 'Укажите причину',
   project_contractor_paid: 'Сначала перенесите оплату другому контрагенту или удалите её',
   project_work_add_forbidden:
     'Добавлять и отмечать работы может ответственный проекта или сотрудник с правом «Вести проекты и разовые услуги»',

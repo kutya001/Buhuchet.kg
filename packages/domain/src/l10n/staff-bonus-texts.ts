@@ -121,6 +121,10 @@ export const STAFF_BONUS_TEXTS = {
   'fin.svc.bonus.line': { ru: '{name} — {amount}', section: S },
   // Карточка разовой услуги
   'fin.svc.bonus.box': { ru: 'Бонусы сотрудникам · {amount}', section: S },
+  'fin.svc.bonus.on_reduced': {
+    ru: 'Начислены {date}, когда услуга оплачена полностью, и копятся как остаток бонусов. Из-за возврата уменьшены до {amount}. Списание — Сотрудники → «Бонусы».',
+    section: S,
+  },
   'fin.svc.bonus.on': {
     ru: 'Начислены {date}, когда услуга оплачена полностью, и копятся как остаток бонусов. Списание — Сотрудники → «Бонусы».',
     section: S,

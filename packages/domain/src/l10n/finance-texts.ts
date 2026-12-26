@@ -560,7 +560,16 @@ export const FINANCE_TEXTS = {
   },
   'fin.svc.files': { ru: 'Файлы: акт, договор, чек', section: S },
   'fin.svc.reason_ph': { ru: 'Например: стоимость согласовали заново', section: S },
-  'fin.svc.reason_hint': { ru: 'Обязательна, если меняются стоимость или дата', section: S },
+  'fin.svc.reason_hint': {
+    ru: 'Обязательна, если меняются контрагент, стоимость или дата',
+    section: S,
+  },
+  // Смена контрагента у услуги без оплат (версия 223, П9; прототип `serviceDlg`, `ownCpLock`).
+  'fin.svc.cp_hint': {
+    ru: 'Записали не тому — выберите другого: файлы перейдут вместе с услугой',
+    section: S,
+  },
+  'fin.svc.hist.ch.contractor': { ru: 'контрагент {from} → {to}', section: S },
   'fin.svc.add': { ru: 'Добавить услугу', section: S },
   'fin.svc.added': { ru: 'Разовая услуга добавлена', section: S },
   'fin.svc.saved': { ru: 'Услуга сохранена', section: S },

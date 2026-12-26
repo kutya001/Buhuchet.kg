@@ -45,6 +45,8 @@ export const ProjectRow = z.object({
   name: z.string(),
   contractor: Named,
   status: ProjectStatusCode,
+  /** Статус до паузы — в него вернёт «Продолжить» (версия 223, П9); проект не на паузе — null. */
+  pausedFrom: z.enum(PROJECT_NEW_STATUSES).nullable(),
   startsOn: IsoDate,
   endsOn: IsoDate,
   lead: Named,
@@ -79,6 +81,8 @@ export const ProjectSummary = z.object({
   mine: z.number().int().nonnegative(),
   inProgress: z.number().int().nonnegative(),
   planned: z.number().int().nonnegative(),
+  /** «Приостановлены» (версия 223, П9): плашка видна, когда такие есть. */
+  paused: z.number().int().nonnegative(),
   overdue: z.number().int().nonnegative(),
   left: Tyiyn.nullable(),
   any: z.boolean(),

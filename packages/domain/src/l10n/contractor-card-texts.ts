@@ -714,6 +714,9 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.hist.asg.bulk': { ru: '{text} · массовое назначение', section: H },
   // Окно «Изменить параметры» у выбранных (доработки 03.12.2026, часть Б, П2; прототип v189).
   'cp.hist.bulk': { ru: '{text} · массовое изменение', section: H },
+  // Пометка передачи дел у контрагента, отчёта, задачи и проекта (версия 223, П3).
+  'hist.handover': { ru: '{text} (передача дел)', section: H },
+  'cp.hist.asg.responsible': { ru: 'Ответственный за отчёт {name}: {from} → {to}', section: H },
   'cp.hist.first_month': { ru: 'Первый неполный месяц: {from} → {to}', section: H },
   'cp.hist.fee_day': { ru: 'День оплаты обслуживания: {from} → {to}', section: H },
   'cp.hist.asg.update_past': {

@@ -177,6 +177,8 @@ function ServiceModal({
   const id = useId();
   const canUpload = access.feature('files') && access.can('filesUpload');
   const [cp, setCp] = useState(preset?.id ?? '');
+  // «Изменить»: контрагента меняют, пока у услуги нет оплат и возвратов (версия 223, П9).
+  const canMove = !!edit && !edit.payments.length;
   const [name, setName] = useState(edit?.name ?? '');
   const [date, setDate] = useState<string>(edit?.date ?? form?.today ?? todayBishkek());
   const [amount, setAmount] = useState(edit ? formatSom(edit.amount, 'auto') : '');
@@ -204,10 +206,18 @@ function ServiceModal({
     const n = parseSom(amount);
     // Прототип serviceDlg: все отказы сразу — у своих полей.
     const found: Errors = {};
-    if (!edit && !preset && !cp) found.contractor = t('err.service_contractor_invalid');
+    if ((canMove || !preset) && !cp) found.contractor = t('err.service_contractor_invalid');
     for (const p of serviceProblems(
       { name, date: date as IsoDate | '', amount: n },
-      edit ? { paid: edit.paid, amount: edit.amount, date: edit.date, reason } : undefined,
+      edit
+        ? {
+            paid: edit.paid,
+            amount: edit.amount,
+            date: edit.date,
+            reason,
+            contractorChanged: canMove && cp !== edit.contractor.id,
+          }
+        : undefined,
     ))
       found[p.field] = problemText(t, p);
     const bad = pickedMoneyFilesProblem(t, errorText, picked);
@@ -229,7 +239,12 @@ function ServiceModal({
     };
     setBusy(true);
     const res = edit
-      ? await editService(edit.id, { version: edit.version, ...fields, reason: reason.trim() })
+      ? await editService(edit.id, {
+          version: edit.version,
+          ...(canMove && cp !== edit.contractor.id ? { contractorId: cp } : {}),
+          ...fields,
+          reason: reason.trim(),
+        })
       : await createService({
           contractorId: preset?.id ?? cp,
           ...fields,
@@ -259,6 +274,15 @@ function ServiceModal({
     fail(res.error);
   };
 
+  // Свой контрагент виден в списке, даже если он в архиве или вне списка окна (прототип `ownCps`).
+  const listed = form?.contractors ?? [];
+  const contractorOptions = [
+    ...(edit && !listed.some((c) => c.id === edit.contractor.id)
+      ? [{ id: edit.contractor.id, name: edit.contractor.name, inn: '', oneOff: false }]
+      : []),
+    ...listed,
+  ].map((c) => ({ ...c, label: c.oneOff ? t('fin.svc.cp_oneoff', { name: c.name }) : c.name }));
+
   // Прототип: действующие сотрудники и те, кто уже в бонусах услуги.
   const bonusEmployees = [
     ...(form?.performers ?? []),
@@ -268,6 +292,7 @@ function ServiceModal({
   ];
 
   const dirty =
+    cp !== (preset?.id ?? '') ||
     name !== (edit?.name ?? '') ||
     amount !== (edit ? formatSom(edit.amount, 'auto') : '') ||
     description !== (edit?.description ?? '') ||
@@ -307,27 +332,36 @@ function ServiceModal({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {form ? (
           <FormGrid>
-            {preset ? null : (
+            {edit && !canMove ? (
+              <Field
+                id={`${id}-cp`}
+                label={t('fin.svc.cp')}
+                full
+                hint={t('err.service_contractor_paid')}
+              >
+                <div id={`${id}-cp`} className="pt-1.5" data-svc-cp-locked="">
+                  {edit.contractor.name}
+                </div>
+              </Field>
+            ) : preset && !edit ? null : (
               <Field
                 id={`${id}-cp`}
                 label={t('fin.svc.cp')}
                 required
                 full
+                hint={edit ? t('fin.svc.cp_hint') : undefined}
                 error={errors.contractor}
               >
                 {(control) => (
                   <ContractorSelect
                     {...control}
                     data-svc-cp=""
-                    contractors={form.contractors.map((c) => ({
-                      ...c,
-                      label: c.oneOff ? t('fin.svc.cp_oneoff', { name: c.name }) : c.name,
-                    }))}
+                    contractors={contractorOptions}
                     value={cp}
-                    empty={t('fin.svc.cp_pick')}
+                    empty={edit ? undefined : t('fin.svc.cp_pick')}
                     onChange={(v) => {
                       setCp(v);
-                      clear('contractor');
+                      setErrors((x) => ({ ...x, contractor: undefined, reason: undefined }));
                     }}
                   />
                 )}

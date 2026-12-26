@@ -397,6 +397,15 @@ describe('история разовой услуги', () => {
       changes: [{ field: 'name', from: 'Учёт', to: 'Восстановление учёта' }],
     });
     expect(contractorHistoryText(t, named, {})).toBe('Услуга изменена');
+    // Другой контрагент (версия 223, П9).
+    const other = svc({
+      action: 'update',
+      reason: 'не тому записали',
+      changes: [{ field: 'contractor', from: 'ОсОО «Альфа»', to: 'ИП Асанов' }],
+    });
+    expect(contractorHistoryText(t, other, {})).toBe(
+      'Изменено: контрагент ОсОО «Альфа» → ИП Асанов. Причина: не тому записали',
+    );
   });
 
   it('бонусы сотрудникам: в записи о создании и отдельной записью при изменении', () => {

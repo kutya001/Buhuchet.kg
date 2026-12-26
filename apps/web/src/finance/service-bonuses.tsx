@@ -196,6 +196,8 @@ export function ServiceBonusBox({
   paid: number;
   amount: number;
 }) {
+  const got = Math.min(amount, Math.max(0, paid));
+  const reduced = bonuses.lines.reduce((sum, b) => sum + Math.round((b.amount * got) / amount), 0);
   return (
     <Box title={t('fin.svc.bonus.box', { amount: formatSomWithUnit(bonuses.total) })}>
       <div data-svc-bonus-box="" className="flex flex-col gap-2">
@@ -210,7 +212,11 @@ export function ServiceBonusBox({
           {deleted
             ? t('fin.svc.bonus.deleted')
             : bonuses.on
-              ? t('fin.svc.bonus.on', { date: formatDateRu(bonuses.on) })
+              ? // Возврат по услуге уменьшает бонус пропорционально (версия 223, П8).
+                t(reduced < bonuses.total ? 'fin.svc.bonus.on_reduced' : 'fin.svc.bonus.on', {
+                  date: formatDateRu(bonuses.on),
+                  amount: formatSomWithUnit(reduced),
+                })
               : t('fin.svc.bonus.wait', {
                   paid: formatSomWithUnit(paid),
                   amount: formatSomWithUnit(amount),

@@ -424,7 +424,11 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
     expect(paused.statusHistory.at(-1)).toMatchObject({ to: 'paused', reason: 'Ждём документы' });
     // «Активные» проект не теряют, «Срок прошёл» — уже без него.
     const now = await summary(owner);
-    expect([now.active, now.overdue]).toEqual([before.active, before.overdue - 1]);
+    expect([now.active, now.overdue, now.paused]).toEqual([
+      before.active,
+      before.overdue - 1,
+      before.paused + 1,
+    ]);
     for (const to of ['done', 'planned', 'paused'])
       expect(
         await refused(await status(owner, id, { to, reason: 'Х', version: paused.version }), 409),
@@ -507,6 +511,13 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
       contractor: { id: cpChief },
       contractorLocked: false,
     });
+    // В истории — кто был и кто стал, и сколько задач перешло.
+    expect((await card(owner, id)).history[0]?.changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'contractor' }),
+        { field: 'tasksMoved', from: 0, to: 1 },
+      ]),
+    );
     const moved = await f.t.admin.db
       .select({ id: schema.files.id, cp: schema.files.contractorId })
       .from(schema.files)

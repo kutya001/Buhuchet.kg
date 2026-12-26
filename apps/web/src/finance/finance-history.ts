@@ -452,6 +452,10 @@ export function serviceHistoryText(
   const bonuses = payment ? undefined : e.changes.find((c) => c.field === 'bonuses');
   if (bonuses && e.changes.length === 1) return serviceBonusesText(t, bonusLines(bonuses.to));
   const parts: string[] = [];
+  // Другой контрагент (версия 223, П9; прототип `serviceDlg`: `ch.unshift('контрагент …')`).
+  const contractor = payment ? undefined : e.changes.find((c) => c.field === 'contractor');
+  if (typeof contractor?.from === 'string' && typeof contractor.to === 'string')
+    parts.push(t('fin.svc.hist.ch.contractor', { from: contractor.from, to: contractor.to }));
   const amount = e.changes.find((c) => c.field === 'amount');
   if (amount)
     parts.push(
@@ -471,7 +475,7 @@ export function serviceHistoryText(
         to: (typeof note.to === 'string' && note.to) || '—',
       }),
     );
-  // Услуга без смены стоимости и даты — «Услуга изменена» (прототип serviceDlg).
+  // Услуга без смены контрагента, стоимости и даты — «Услуга изменена» (прототип serviceDlg).
   if (!payment && !parts.length) return t('fin.svc.hist.edited');
   if (!parts.length) return t('fin.edit.same');
   return withReason(t, parts, e.reason);

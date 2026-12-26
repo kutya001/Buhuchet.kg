@@ -36,6 +36,8 @@ export const PROJECTS_TEXTS = {
   'proj.plan_none': { ru: 'не задана', section: S },
   'proj.plate.run': { ru: 'В работе', section: S },
   'proj.plate.plan': { ru: 'Планируются', section: S },
+  // Плашка — когда приостановленные проекты есть (версия 223, П9).
+  'proj.plate.hold': { ru: 'Приостановлены', section: S },
   'proj.plate.over': { ru: 'Срок прошёл', section: S },
   'proj.plate.over_sub': { ru: 'проект ещё в работе', section: S },
   'proj.plate.over_none': { ru: 'все в срок', section: S },
@@ -63,10 +65,25 @@ export const PROJECTS_TEXTS = {
   'proj.act.task': { ru: 'Задача по проекту', section: S },
   'proj.act.start': { ru: 'В работу', section: S },
   'proj.act.finish': { ru: 'Завершить', section: S },
+  'proj.act.pause': { ru: 'Приостановить', section: S },
+  'proj.act.resume': { ru: 'Продолжить', section: S },
+  'proj.act.resume_sub': { ru: 'Вернётся в «{status}»', section: S },
   'proj.act.cancel': { ru: 'Отменить проект', section: S },
   'proj.act.rollback': { ru: 'Откатить в «{status}»', section: S },
   'proj.act.rollback_right': { ru: 'Нужно право «Откат статусов»', section: S },
   'proj.act.cp': { ru: 'Карточка контрагента', section: S },
+  // «Приостановить проект» (версия 223, П9; прототип `projHoldDlg`, `projResume`).
+  'proj.pause.title': { ru: 'Приостановить проект', section: S },
+  'proj.pause.sub': { ru: '{project} · {contractor}', section: S },
+  'proj.pause.reason': { ru: 'Причина', section: S },
+  'proj.pause.reason_ph': { ru: 'Например: клиент собирает документы', section: S },
+  'proj.pause.note': {
+    ru: 'Пока проект приостановлен, срок не считается прошедшим и повторы задач новых задач не ставят. Оплаты, работы и открытые задачи остаются. «Продолжить» вернёт статус «{status}».',
+    section: S,
+  },
+  'proj.pause.toast': { ru: 'Проект приостановлен', section: S },
+  'proj.resume.toast': { ru: 'Проект продолжен: {status}', section: S },
+  'proj.card.paused': { ru: 'Приостановлен с {date}:', section: S },
   'proj.cancel.title': { ru: 'Отменить проект?', section: S },
   'proj.cancel.text': {
     ru: 'Проект «{name}» станет «Отменён». Вернуть его можно откатом (право «Откат статусов»).',
@@ -92,6 +109,10 @@ export const PROJECTS_TEXTS = {
   'proj.board.no_move': { ru: 'Из «{from}» в «{to}» проект перевести нельзя', section: S },
   'proj.board.no_move_back': {
     ru: 'Из «{from}» в «{to}» проект перевести нельзя: откат — в меню проекта',
+    section: S,
+  },
+  'proj.board.resume_first': {
+    ru: 'Сначала «Продолжить»: проект вернётся в «{was}»',
     section: S,
   },
   'proj.board.pick_employee': { ru: 'Выберите столбец сотрудника', section: S },
@@ -149,6 +170,16 @@ export const PROJECTS_TEXTS = {
   'proj.card.actions': { ru: 'Действия', section: S },
   'proj.hist.created': { ru: 'Проект «{name}» создан', section: S },
   'proj.hist.updated': { ru: 'Проект изменён', section: S },
+  'proj.hist.members': { ru: 'Ответственные: {from} → {to}', section: S },
+  'proj.hist.members_works': {
+    ru: 'Ответственные: {from} → {to}, невыполненных работ передано: {n}',
+    section: S,
+  },
+  'proj.hist.contractor': { ru: 'Контрагент: {from} → {to}', section: S },
+  'proj.hist.contractor_tasks': {
+    ru: 'Контрагент: {from} → {to}. Вместе перешли задачи: {n}',
+    section: S,
+  },
   'proj.hist.work_done': { ru: 'Сделано: {name}', section: S },
   'proj.hist.work_undone': { ru: 'Снова в работе: {name}', section: S },
   'proj.hist.work_add': { ru: 'Добавлена работа: {name} ({exec})', section: S },
@@ -159,6 +190,14 @@ export const PROJECTS_TEXTS = {
   'proj.dlg.name': { ru: 'Название проекта', section: S },
   'proj.dlg.name_ph': { ru: 'Например: восстановление учёта 2024–2025', section: S },
   'proj.dlg.cp': { ru: 'Контрагент', section: S },
+  'proj.dlg.cp_hint': {
+    ru: 'Записали не тому — выберите другого: задачи и файлы проекта перейдут вместе с ним',
+    section: S,
+  },
+  'proj.dlg.cp_locked': {
+    ru: 'Сначала перенесите оплату другому контрагенту или удалите её',
+    section: S,
+  },
   'proj.dlg.cp_pick': { ru: '— выберите —', section: S },
   'proj.dlg.from': { ru: 'Срок с', section: S },
   'proj.dlg.to': { ru: 'Срок по', section: S },

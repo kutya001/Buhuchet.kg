@@ -1,5 +1,6 @@
 import {
   projectCancelable,
+  projectStatusAllowed,
   scaleBack,
   scaleNext,
   type ProjectStatus,
@@ -18,10 +19,10 @@ import { boardSumText } from '../lists/board-sum';
 export const PROJECT_BOARD_BY = ['status', 'cp', 'lead'];
 
 /** Порядок столбцов статуса (прототип `order.status`). */
-const PROJECT_BOARD_ORDER = { status: ['planned', 'in_progress', 'done', 'cancelled'] };
+const PROJECT_BOARD_ORDER = { status: ['planned', 'in_progress', 'paused', 'done', 'cancelled'] };
 
 /** Столбцы статуса, которые видны и пустыми (прототип `show.status`). */
-const PROJECT_BOARD_STATUS_SHOWN = ['planned', 'in_progress', 'done'] as const;
+const PROJECT_BOARD_STATUS_SHOWN = ['planned', 'in_progress', 'paused', 'done'] as const;
 
 /**
  * Доска списка проектов: `leads` — главные по видимым проектам (их столбцы видны и пустыми, когда
@@ -48,22 +49,28 @@ export function projectKanban<Row>(
   };
 }
 
-/** Что делает перенос проекта: шаг статуса, вопрос об отмене, смена главного, ничего или отказ. */
+/** Что делает перенос проекта: шаг статуса, окно паузы, «Продолжить», вопрос об отмене, смена главного, ничего или отказ. */
 export type ProjectMove =
   | { kind: 'status'; to: ProjectStatus }
   | { kind: 'cancel' }
+  | { kind: 'pause' }
+  | { kind: 'resume'; to: ProjectStatus }
   | { kind: 'lead'; employeeId: string }
   | { kind: 'none' }
   | { kind: 'refusal'; key: UiTextKey };
 
+/** Статус, в который проект вернёт «Продолжить» (прототип: `p.hold && p.hold.was || 'В работе'`). */
+export const pausedFromOf = (p: { pausedFrom?: ProjectStatus | null }): ProjectStatus =>
+  p.pausedFrom ?? 'in_progress';
+
 /**
  * Перенос проекта в столбец `to` доски по столбцу списка `key` (прототип `projKanban.drop`): с правом
  * «Вести проекты и разовые услуги»; по статусу — шаг вперёд по шкале сразу, «Отменён» у активного —
- * после вопроса, остальное — отказ (откат — только из меню проекта); по главному — у незавершённого
+ * после вопроса, «Приостановлен» — окно с причиной, остальное — отказ (откат — только из меню проекта); по главному — у незавершённого
  * проекта, в столбец сотрудника.
  */
 export function projectMove(
-  p: { status: ProjectStatus; lead: { id: string } },
+  p: { status: ProjectStatus; pausedFrom?: ProjectStatus | null; lead: { id: string } },
   canEdit: boolean,
   key: string,
   to: string,
@@ -74,6 +81,12 @@ export function projectMove(
     if (scaleNext('project', p.status).includes(to))
       return { kind: 'status', to: to as ProjectStatus };
     if (to === 'cancelled' && projectCancelable(p.status)) return { kind: 'cancel' };
+    // Пауза (версия 223, П9): в «Приостановлен» — окно с причиной, из него — только в прежний статус.
+    if (p.status === 'paused')
+      return to === pausedFromOf(p)
+        ? { kind: 'resume', to: pausedFromOf(p) }
+        : { kind: 'refusal', key: 'proj.board.resume_first' };
+    if (to === 'paused' && projectStatusAllowed(p.status, 'paused', null)) return { kind: 'pause' };
     return {
       kind: 'refusal',
       key: scaleBack('project', p.status) === to ? 'proj.board.no_move_back' : 'proj.board.no_move',

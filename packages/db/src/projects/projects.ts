@@ -262,6 +262,8 @@ export interface ProjectRow {
   name: string;
   contractor: { id: string; name: string };
   status: ProjectStatus;
+  /** Статус до паузы (версия 223, П9); не на паузе — null. */
+  pausedFrom: ProjectNewStatus | null;
   startsOn: IsoDate;
   endsOn: IsoDate;
   lead: { id: string; name: string };
@@ -288,6 +290,7 @@ function rowFields(today: IsoDate) {
     contractorId: projects.contractorId,
     contractorName: contractors.name,
     status: projects.status,
+    pausedFrom: projects.pausedFrom,
     startsOn: projects.startsOn,
     endsOn: projects.endsOn,
     leadId: projects.leadEmployeeId,
@@ -321,6 +324,7 @@ function toRow(r: RowData, money: boolean): ProjectRow {
     name: r.name as string,
     contractor: { id: r.contractorId as string, name: r.contractorName as string },
     status: r.status as ProjectStatus,
+    pausedFrom: (r.pausedFrom as ProjectNewStatus | null) ?? null,
     startsOn: r.startsOn as IsoDate,
     endsOn: r.endsOn as IsoDate,
     lead: { id: r.leadId as string, name: (r.leadName as string | null) ?? '' },
@@ -405,6 +409,8 @@ export interface ProjectSummary {
   mine: number;
   inProgress: number;
   planned: number;
+  /** На паузе (версия 223, П9). */
+  paused: number;
   /** «Срок прошёл»: «В работе» с окончанием раньше сегодня. */
   overdue: number;
   /** «Осталось получить» по активным проектам с планом; null — денег не видно. */
@@ -428,6 +434,7 @@ export async function projectSummary(
       mine: sql<number>`count(*) filter (where ${ACTIVE} and ${mine})::int`,
       inProgress: sql<number>`count(*) filter (where ${projects.status} = 'in_progress')::int`,
       planned: sql<number>`count(*) filter (where ${projects.status} = 'planned')::int`,
+      paused: sql<number>`count(*) filter (where ${projects.status} = 'paused')::int`,
       overdue: sql<number>`count(*) filter (where ${overdue(today)})::int`,
       left: sql<number>`coalesce(sum(coalesce(${LEFT}, 0)) filter (where ${ACTIVE}), 0)`,
     })
@@ -440,6 +447,7 @@ export async function projectSummary(
     mine: row?.mine ?? 0,
     inProgress: row?.inProgress ?? 0,
     planned: row?.planned ?? 0,
+    paused: row?.paused ?? 0,
     overdue: row?.overdue ?? 0,
     left: money ? Number(row?.left ?? 0) : null,
     any: !!any,
@@ -769,7 +777,14 @@ export async function updateProject(
       changes.push({ field, from: from as never, to: to as never });
   };
   diff('name', project.name, name);
-  if (target) diff('contractor', contractor.name, target.name);
+  if (target) {
+    diff('contractor', contractor.name, target.name);
+    const [moving] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(eq(tasks.projectId, project.id));
+    if (moving?.n) diff('tasksMoved', 0, moving.n);
+  }
   diff('startsOn', project.startsOn, input.startsOn);
   diff('endsOn', project.endsOn, input.endsOn);
   diff('description', project.description, description);

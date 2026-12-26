@@ -1,6 +1,12 @@
 'use client';
 
-import { projectCancelable, scaleBack, scaleNext, type ProjectStatus } from '@buhuchet/domain';
+import {
+  projectCancelable,
+  projectStatusAllowed,
+  scaleBack,
+  scaleNext,
+  type ProjectStatus,
+} from '@buhuchet/domain';
 import { ProjectCard } from '@buhuchet/shared';
 import { formatSomWithUnit } from '@buhuchet/domain';
 import {
@@ -21,10 +27,11 @@ import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusName, statusPillView } from '../status/status-view';
 import { useTaskActions } from '../tasks/task-actions';
 import { taskQuery } from '../tasks/tasks-data';
-import { leadChangeBody, leadChangeRefusal, projectMove } from './project-board';
+import { leadChangeBody, leadChangeRefusal, pausedFromOf, projectMove } from './project-board';
 import { ProjectCardDialog } from './project-card';
 import { closeProjectCard, openProjectCard, useProjectCardRequest } from './project-card-store';
 import { ProjectDialog, type ProjectContractorPreset } from './project-dialog';
+import { ProjectPauseDialog } from './project-pause-dialog';
 import {
   payAction,
   ProjectPaymentSlot,
@@ -45,6 +52,9 @@ export interface ProjectRef {
   name: string;
   status: ProjectStatus;
   version: number;
+  /** Статус до паузы: у строки списка — `pausedFrom`, у карточки — `paused.from`. */
+  pausedFrom?: ProjectStatus | null;
+  paused?: { from: ProjectStatus } | null;
   contractor: { id: string; name: string };
   lead: { id: string };
   /** Деньги проекта: у карточки — `money`, у строки списка — `plan` и `paid` (null — не видны). */
@@ -60,6 +70,10 @@ const moneyOf = (p: ProjectRef): { plan: number | null; paid: number } | null =>
     : p.paid === undefined || p.paid === null
       ? null
       : { plan: p.plan ?? null, paid: p.paid };
+
+/** Куда вернёт «Продолжить» (строка списка или карточка). */
+const resumeTo = (p: ProjectRef): ProjectStatus =>
+  pausedFromOf({ pausedFrom: p.paused?.from ?? p.pausedFrom ?? null });
 
 /** Окно проекта: контрагент из его карточки или изменяемый проект. */
 interface FormSlot {
@@ -107,6 +121,7 @@ export function useProjectActions(): {
   const [askCancel, setAskCancel] = useState<ProjectRef | null>(null);
   const [askStep, setAskStep] = useState<{ p: ProjectRef; to: ProjectStatus } | null>(null);
   const [back, setBack] = useState<DialogSlot<{ p: ProjectRef; to: ProjectStatus }> | null>(null);
+  const [pause, setPause] = useState<DialogSlot<ProjectRef> | null>(null);
   const [backBusy, setBackBusy] = useState(false);
   const [backError, setBackError] = useState<string | undefined>();
   const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
@@ -143,6 +158,8 @@ export function useProjectActions(): {
     const next = ProjectCard.safeParse(res.data);
     if (next.success) client.setQueryData(projectCardQuery(p.id).queryKey, next.data);
     if (reason !== undefined) toast(t('status.rollback_done'), { icon: 'history' });
+    else if (p.status === 'paused' && to !== 'cancelled')
+      toast(t('proj.resume.toast', { status: statusName(t, 'project', to) }), { icon: 'play' });
     else
       toast(t('proj.status.toast', { status: statusName(t, 'project', to) }), {
         icon: 'briefcase',
@@ -197,10 +214,16 @@ export function useProjectActions(): {
     const m = projectMove(p, keep, key, to.key);
     if (m.kind === 'none') return;
     if (m.kind === 'refusal')
-      return void toast(t(m.key, { from: statusName(t, 'project', p.status), to: to.label }), {
-        bad: true,
-      });
-    if (m.kind === 'status') return void move(p, m.to);
+      return void toast(
+        t(m.key, {
+          from: statusName(t, 'project', p.status),
+          to: to.label,
+          was: statusName(t, 'project', resumeTo(p)),
+        }),
+        { bad: true },
+      );
+    if (m.kind === 'status' || m.kind === 'resume') return void move(p, m.to);
+    if (m.kind === 'pause') return setPause(openSlot(p));
     if (m.kind === 'cancel') return setAskCancel(p);
     void setLead(p, to);
   };
@@ -266,6 +289,22 @@ export function useProjectActions(): {
           label: t(to === 'done' ? 'proj.act.finish' : 'proj.act.start'),
           icon: statusPillView(t, 'project', to).icon,
           run: () => void move(p, to),
+        });
+      // Пауза и «Продолжить» (версия 223, П9; прототип `projActions`).
+      if (p.status === 'paused')
+        items.push({
+          id: 'resume',
+          label: t('proj.act.resume'),
+          sub: t('proj.act.resume_sub', { status: statusName(t, 'project', resumeTo(p)) }),
+          icon: 'play',
+          run: () => void move(p, resumeTo(p)),
+        });
+      else if (projectStatusAllowed(p.status, 'paused', null))
+        items.push({
+          id: 'pause',
+          label: t('proj.act.pause'),
+          icon: 'pause',
+          run: () => setPause(openSlot(p)),
         });
       if (projectCancelable(p.status))
         items.push({
@@ -388,6 +427,18 @@ export function useProjectActions(): {
         ok={t(askStep?.to === 'done' ? 'proj.act.finish' : 'proj.act.start')}
         onConfirm={() => askStep && void move(askStep.p, askStep.to)}
       />
+      {pause ? (
+        <ProjectPauseDialog
+          key={`pause-${pause.n}`}
+          project={pause.data}
+          open={pause.open}
+          onClose={() => setPause(closeSlot)}
+          onDone={(card) => {
+            refresh();
+            if (card) client.setQueryData(projectCardQuery(card.id).queryKey, card);
+          }}
+        />
+      ) : null}
       {back ? (
         <RollbackDialog
           key={`back-${back.n}`}

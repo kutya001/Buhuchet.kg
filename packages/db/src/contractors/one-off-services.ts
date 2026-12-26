@@ -483,7 +483,7 @@ async function moveServiceFiles(tx: Tx, serviceId: string, contractorId: string)
 
 /**
  * «Сохранить» в окне «Изменить разовую услугу» (прототип `serviceDlg` с `s0`): стоимость не меньше уже
- * полученного; причина — если меняются стоимость или дата, тогда же отметка «Изменена». История: было
+ * полученного; причина — если меняются контрагент, стоимость или дата, тогда же отметка «Изменена». История: было
  * → стало по каждому полю, причина. Бонусы сотрудникам — отдельной записью истории (прототип: «Бонусы
  * сотрудникам: …» или «Бонусы сотрудникам убраны»); правка не уводит уже списанный бонус в минус.
  */
@@ -505,7 +505,13 @@ export async function editOneOffService(
   throwProblems(
     serviceProblems(
       { name: input.name, date: input.date, amount: input.amount },
-      { paid, amount: amount0, date: service.serviceDate, reason: input.reason },
+      {
+        paid,
+        amount: amount0,
+        date: service.serviceDate,
+        reason: input.reason,
+        contractorChanged: !!target,
+      },
     ),
   );
   const text = cleanText(input.name, input.description);
@@ -525,10 +531,13 @@ export async function editOneOffService(
     });
   if (text.description !== service.description)
     changes.push({ field: 'description', from: service.description, to: text.description });
-  const money = serviceChangesMoney(
-    { amount: amount0, date: service.serviceDate },
-    { amount: input.amount, date: input.date },
-  );
+  // Нужна причина и отметка «Изменена»: сменились контрагент, стоимость или дата.
+  const money =
+    !!target ||
+    serviceChangesMoney(
+      { amount: amount0, date: service.serviceDate },
+      { amount: input.amount, date: input.date },
+    );
   // Блок бонусов не передан, а стоимость меняется: прежние бонусы сверяются с новой стоимостью.
   if (!input.bonuses && input.amount !== amount0)
     await checkServiceBonusCost(tx, service.id, { cost: input.amount, wasCost: amount0 });
@@ -548,7 +557,7 @@ export async function editOneOffService(
     })
     .where(eq(oneOffServices.id, service.id));
   if (target) await moveServiceFiles(tx, service.id, target.id);
-  // Прототип: без смены стоимости и даты — «Услуга изменена» без причины. Сменился контрагент — запись у обоих.
+  // Прототип: без смены контрагента, стоимости и даты — «Услуга изменена» без причины. Сменился контрагент — запись у обоих.
   await writeHistory(
     tx,
     ...[contractor.id, ...(target ? [target.id] : [])].map((contractorId) => ({

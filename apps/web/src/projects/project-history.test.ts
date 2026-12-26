@@ -33,6 +33,14 @@ describe('история проекта', () => {
     expect(projectHistoryText(t, entry('update', [{ field: 'name' }]), names)).toBe(
       'Проект изменён',
     );
+    // Другой контрагент (версия 223, П9): вместе с проектом перешли его задачи.
+    const cp = { field: 'contractor', from: 'ОсОО «Альфа»', to: 'ИП Асанов' };
+    expect(projectHistoryText(t, entry('update', [cp, { field: 'name' }]), names)).toBe(
+      'Контрагент: ОсОО «Альфа» → ИП Асанов',
+    );
+    expect(
+      projectHistoryText(t, entry('update', [cp, { field: 'tasksMoved', from: 0, to: 2 }]), names),
+    ).toBe('Контрагент: ОсОО «Альфа» → ИП Асанов. Вместе перешли задачи: 2');
     // «Вернуть» администратора платформы (пакет 2 от 20.11.2026, блок 5, пункт 4).
     expect(
       projectHistoryText(t, entry('file_restore', [{ field: 'file', to: 'Смета.xlsx' }]), names),

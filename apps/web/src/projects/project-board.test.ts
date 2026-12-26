@@ -17,14 +17,15 @@ const project = (
 ) => ({ status, lead: { id: lead } });
 
 describe('доска проектов', () => {
-  it('столбцы: статус по умолчанию; три статуса видны и пустыми, «Отменён» — только с проектами', () => {
+  it('столбцы: статус по умолчанию; четыре статуса видны и пустыми, «Отменён» — только с проектами', () => {
     const kanban = projectKanban(t, [{ key: OTHER, label: 'Айбек С.' }], () => {});
     expect(kanban.def).toBe('status');
     expect(kanban.by).toEqual(['status', 'cp', 'lead']);
-    expect(kanban.order?.status).toEqual(['planned', 'in_progress', 'done', 'cancelled']);
+    expect(kanban.order?.status).toEqual(['planned', 'in_progress', 'paused', 'done', 'cancelled']);
     expect(kanban.show?.status).toEqual([
       { key: 'planned', label: 'Планируется' },
       { key: 'in_progress', label: 'В работе' },
+      { key: 'paused', label: 'Приостановлен' },
       { key: 'done', label: 'Завершён' },
     ]);
     expect(kanban.show?.lead).toEqual([{ key: OTHER, label: 'Айбек С.' }]);
@@ -58,6 +59,24 @@ describe('доска проектов', () => {
       kind: 'refusal',
       key: 'proj.board.no_move',
     });
+  });
+
+  it('пауза: из активного — окно с причиной, с паузы — только в прежний статус или отмена', () => {
+    for (const s of ['planned', 'in_progress'] as const)
+      expect(projectMove(project(s), true, 'status', 'paused')).toEqual({ kind: 'pause' });
+    expect(projectMove(project('done'), true, 'status', 'paused')).toEqual({
+      kind: 'refusal',
+      key: 'proj.board.no_move',
+    });
+    const held = { status: 'paused' as const, pausedFrom: 'planned' as const, lead: { id: ME } };
+    expect(projectMove(held, true, 'status', 'planned')).toEqual({ kind: 'resume', to: 'planned' });
+    for (const to of ['in_progress', 'done'])
+      expect(projectMove(held, true, 'status', to)).toEqual({
+        kind: 'refusal',
+        key: 'proj.board.resume_first',
+      });
+    expect(projectMove(held, true, 'status', 'cancelled')).toEqual({ kind: 'cancel' });
+    expect(projectMove(held, true, 'lead', OTHER)).toEqual({ kind: 'lead', employeeId: OTHER });
   });
 
   it('по статусу: через шаг — отказ, назад — отказ с подсказкой про меню проекта', () => {

@@ -378,7 +378,7 @@ describe.skipIf(!databaseAvailable())(
 
     it('(приёмка) смена контрагента услуги (версия 223, П9): пока нет оплат; чужому и в архив — нельзя', async () => {
       const id = await create(owner, { amount: som(1000) });
-      const edit = async (contractorId: string, who = owner) => {
+      const edit = async (contractorId: string, who = owner, reason = 'не тому записали') => {
         const c = await card(owner, id);
         return call('PUT', `/api/one-off-services/${id}`, who, {
           version: c.version,
@@ -388,11 +388,12 @@ describe.skipIf(!databaseAvailable())(
           amount: c.amount,
           performerId: null,
           description: '',
-          reason: '',
+          reason,
         });
       };
       const from = (await card(owner, id)).contractor.id;
       const to = from === cpA ? cpHr : cpA;
+      expect(await refused(await edit(to, owner, ''), 400)).toBe('service_reason_required');
       expect(await refused(await edit(cpArch), 409)).toBe('contractor_archived');
       expect(await refused(await edit('00000000-0000-4000-8000-0000000000ff'), 400)).toBe(
         'service_contractor_invalid',

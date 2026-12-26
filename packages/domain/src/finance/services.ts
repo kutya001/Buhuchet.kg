@@ -40,11 +40,18 @@ const validAmount = (n: Tyiyn | null): n is Tyiyn =>
 
 /**
  * Проверки окна услуги (прототип `serviceDlg`): название, дата, стоимость больше нуля; при изменении —
- * не меньше уже полученного и причина, если меняются стоимость или дата. Все отказы сразу — у полей.
+ * не меньше уже полученного и причина, если меняются контрагент, стоимость или дата. Все отказы сразу — у полей.
  */
 export function serviceProblems(
   f: ServiceFields,
-  edit?: { paid: Tyiyn; amount: Tyiyn; date: IsoDate; reason: string },
+  edit?: {
+    paid: Tyiyn;
+    amount: Tyiyn;
+    date: IsoDate;
+    reason: string;
+    /** Выбран другой контрагент (версия 223, П9) — причина тоже нужна. */
+    contractorChanged?: boolean;
+  },
 ): ServiceProblem[] {
   const out: ServiceProblem[] = [];
   if (!f.name.trim()) out.push({ field: 'name', problem: 'service_name_required' });
@@ -52,7 +59,7 @@ export function serviceProblems(
   if (!validAmount(f.amount)) out.push({ field: 'amount', problem: 'service_amount_required' });
   else if (edit && f.amount < edit.paid)
     out.push({ field: 'amount', problem: 'service_amount_less', amount: edit.paid });
-  if (edit && serviceChangesMoney(edit, f) && !edit.reason.trim())
+  if (edit && (edit.contractorChanged || serviceChangesMoney(edit, f)) && !edit.reason.trim())
     out.push({ field: 'reason', problem: 'service_reason_required' });
   return out;
 }

@@ -649,7 +649,7 @@ export const ServiceRequest = z.strictObject({
 });
 export type ServiceRequest = z.input<typeof ServiceRequest>;
 
-/** «Сохранить» в окне «Изменить разовую услугу»: причина — если меняются стоимость или дата. */
+/** «Сохранить» в окне «Изменить разовую услугу»: причина — если меняются контрагент, стоимость или дата. */
 export const ServiceEditRequest = z.strictObject({
   version: RecordVersion,
   /** Другой контрагент — пока у услуги нет оплат (версия 223, П9); не передан — прежний. */

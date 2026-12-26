@@ -4,6 +4,7 @@ import type { TaskHistoryEntry } from '@buhuchet/shared';
 import type { TimelineItem } from '@buhuchet/ui';
 import { fileHistoryText } from '../files/file-history';
 import type { Translate } from '../l10n/translate';
+import { withHandover } from '../staff/handover-mark';
 import { statusName } from '../status/status-view';
 
 type Change = TaskHistoryEntry['changes'][number];
@@ -94,7 +95,11 @@ export function taskHistoryText(t: Translate, entry: TaskHistoryEntry): string {
     case 'series_end':
       return t('task.hist.series_end');
     default:
-      return entry.changes.flatMap((c) => changeLines(t, c)).join('; ');
+      return withHandover(
+        t,
+        entry.changes,
+        entry.changes.flatMap((c) => changeLines(t, c)).join('; '),
+      );
   }
 }
 
