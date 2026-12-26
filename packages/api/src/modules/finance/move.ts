@@ -97,6 +97,8 @@ async function requireRight(
 async function requireKind(tx: Tx, t: Translate, subject: AccessSubject, kind: MoveKind) {
   const right = opRight(kind);
   if (!hasPermission(subject, right)) lockFail(await viewOnlyLock(tx, t, right));
+  // Плату меняет тот, кто её видит, — как правка и удаление оплаты.
+  if (kind === 'fee' && !hasPermission(subject, 'fee')) lockFail(await viewOnlyLock(tx, t, 'fee'));
 }
 
 /** Текст отказа: ключ словаря `err.<код>[.<вариант>]` с подстановками. */

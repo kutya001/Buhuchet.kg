@@ -13,7 +13,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, or, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import {
   addServicePayment,
@@ -850,8 +850,10 @@ async function linkMoved(tx: Tx, s: MoveSource, newId: string): Promise<void> {
 }
 
 /**
- * Файлы операции — новой записи и новому контрагенту: чек остаётся одним файлом. Файл контрагента,
- * прикреплённый ссылкой, уходит вместе с операцией, если больше нигде не прикреплён и не из его карточки.
+ * Файлы операции — новой записи и новому контрагенту: чек остаётся одним файлом. На страницу нового
+ * контрагента они не попадают: на чеке — имя и счёт того, кто платил. Файл, прикреплённый ссылкой, уходит вместе
+ * с операцией, если больше нигде не прикреплён; из карточки и присланный клиентом остаётся файлом прежнего
+ * контрагента — к новой операции ведёт ссылка (кто прислал файл, не переписывается).
  */
 async function moveFiles(
   tx: Tx,
@@ -862,7 +864,7 @@ async function moveFiles(
 ): Promise<void> {
   await tx
     .update(files)
-    .set({ sourceId: to, contractorId })
+    .set({ sourceId: to, contractorId, pageHidden: true })
     .where(and(eq(files.sourceKind, kind), eq(files.sourceId, from), ne(files.state, 'deleted')));
   // Ссылку заново ставит тот, кто переносит (`file_links` не изменяют, только добавляют и убирают).
   const linked = await tx
@@ -875,7 +877,7 @@ async function moveFiles(
     .values(linked.map((l) => ({ fileId: l.fileId, sourceKind: kind, sourceId: to })));
   await tx
     .update(files)
-    .set({ contractorId })
+    .set({ contractorId, pageHidden: true })
     .where(
       and(
         inArray(
@@ -883,7 +885,7 @@ async function moveFiles(
           linked.map((l) => l.fileId),
         ),
         isNull(files.sourceId),
-        ne(files.sourceKind, 'contractor'),
+        notInArray(files.sourceKind, ['contractor', 'sent_file']),
         sql`(select count(*) from ${fileLinks} where ${fileLinks.fileId} = ${files.id}) = 1`,
       ),
     );

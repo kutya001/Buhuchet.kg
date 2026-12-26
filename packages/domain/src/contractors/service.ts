@@ -236,7 +236,8 @@ export function serviceMenu(c: ServiceSubject, month: YearMonth): ServiceMenu {
  * приостановки): обслуживание прекращается с месяца `from` (не раньше идущего), возобновление —
  * необязательно и позже `from`. Период, который закончился бы раньше своего начала, пропадает
  * (приостановка с первого месяца обслуживания). Прошлый месяц — только с `past` (версия 223, П2: право и причину
- * проверяет сервер) и не раньше начала идущего периода обслуживания.
+ * проверяет сервер) и не раньше начала обслуживания; месяц раньше прежнего перерыва убирает и его остаток
+ * (прототип v223 `svcCut`).
  */
 export function pause(
   periods: readonly ServicePeriod[],
@@ -249,7 +250,18 @@ export function pause(
   if (resume !== null && resume <= from) return refuse('service_resume_before_pause');
   const l = last(periods);
   if (!l || l.to !== null || l.from > month) return refuse('service_already_paused');
-  if (from < month && from < l.from) return refuse('service_before_start');
+  if (from < month && from < periods[0]!.from) return refuse('service_before_start');
+  if (from < l.from) {
+    const cut = periods
+      .filter((p) => p.from < from)
+      .map((p) => ({ from: p.from, to: p.to !== null && p.to < from ? p.to : addMonths(from, -1) }));
+    if (resume !== null) {
+      for (const p of periods)
+        if (p.to === null || p.to >= resume)
+          cut.push({ from: p.from > resume ? p.from : resume, to: p.to! });
+    }
+    return { ok: true, periods: cut };
+  }
   const out = copy(periods);
   const cur = last(out)!;
   cur.to = addMonths(from, -1);

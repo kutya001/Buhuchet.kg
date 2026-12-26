@@ -274,7 +274,7 @@ export function PauseServiceDialog(props: ServiceDialogProps) {
   const s = useServiceSave(props);
   const pastMonths = usePastMonths();
   const month = s.service.month;
-  const start = s.service.periods.at(-1)?.from ?? month;
+  const start = s.service.periods[0]?.from ?? month;
   const min = pastMonths.allowed && start < month ? start : month;
   const [from, setFrom] = useState(addMonths(month, 1));
   const [resume, setResume] = useState('');

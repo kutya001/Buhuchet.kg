@@ -1984,7 +1984,9 @@ export async function employeeActive(tx: Tx, id: string): Promise<boolean | null
   const [row] = await tx
     .select({ active: employees.active })
     .from(employees)
-    .where(eq(employees.id, id));
+    .where(eq(employees.id, id))
+    // Назначение и «Заблокировать» одновременно: одно ждёт другого, дела не остаются за заблокированным.
+    .for('share');
   return row ? row.active : null;
 }
 

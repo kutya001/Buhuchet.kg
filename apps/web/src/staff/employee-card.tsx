@@ -61,7 +61,7 @@ export function EmployeeCard({
   actions: (e: Employee) => ActionEntry[];
   /** Кнопка «Изменить» (ФИО и телефон) у этого сотрудника; null — кнопки нет. */
   onEdit: (e: Employee) => (() => void) | null;
-  /** «Передать контрагентов» во вкладке «Контрагенты»; null — кнопки нет. */
+  /** «Передать дела» во вкладке «Контрагенты»; null — кнопки нет. */
   onHandover: (e: Employee) => (() => void) | null;
 }) {
   const t = useT();

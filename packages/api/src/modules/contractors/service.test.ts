@@ -873,6 +873,33 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
       expect((await socOf(cp)).slice(2)).toEqual(['2026-09 todo', '2026-10 todo', '2026-11 todo']);
     });
 
+    it('пауза с месяца прежнего периода: прежний перерыв и нынешний период убираются вместе', async () => {
+      const cp = await paidContractor();
+      const { version } = await service(owner, cp);
+      const first = await saved(
+        await call(owner, `/${cp}/pause`, {
+          from: '2026-06',
+          resume: '2026-09',
+          reason: 'Простой',
+          version,
+        }),
+      );
+      const [will] = await impact(owner, { kind: 'pause', ids: [cp], from: '2026-04' });
+      expect(will!.refusal).toBeNull();
+      const done = await saved(
+        await call(owner, `/${cp}/pause`, {
+          from: '2026-04',
+          reason: 'Ушёл раньше',
+          version: first.service.version,
+        }),
+      );
+      expect(done.service).toMatchObject({
+        status: 'paused',
+        periods: [{ from: '2026-01', to: '2026-03' }],
+      });
+      expect((await fees(cp)).advance).toBe(600_000);
+    });
+
     it('право «Менять журнал тарифов» и причина обязательны и прямым запросом', async () => {
       const cp = await contractor(employee('chief-a'));
       const { version } = await service(owner, cp);

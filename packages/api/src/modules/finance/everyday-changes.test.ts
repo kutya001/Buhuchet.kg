@@ -255,6 +255,20 @@ describe.skipIf(!databaseAvailable())(
         );
       });
 
+      it('оплату, из которой аванс уже вернули, не уменьшить и не удалить', async () => {
+        const cp = await contractor('Возврат держит оплату');
+        const id = await feePayment(cp, som(5_000), {});
+        await ok(await refund(cp, som(1_000)), 201);
+        const before = await fees(cp);
+        const no = await refused(
+          await call('POST', `/api/fee-payments/${id}/delete`, owner, { reason: 'ошибка' }),
+          409,
+        );
+        expect(no.code).toBe('fee_refund_spent');
+        const after = await fees(cp);
+        expect([after.debt, after.advance]).toEqual([before.debt, before.advance]);
+      });
+
       it('без права, чужая организация и закрытый месяц — отказ', async () => {
         const cp = await contractor('Отказы возврата');
         await feePayment(cp, som(5_000), {});
@@ -494,6 +508,21 @@ describe.skipIf(!databaseAvailable())(
           sourceId: id,
           createdBy: f.people['acc-a']!.userId,
         });
+        await f.t.admin.db.insert(schema.contractorSentFiles).values({
+          id: from,
+          orgId: f.a.orgId,
+          contractorId: from,
+          source: 'page',
+          name: 'чек.pdf',
+          contentType: 'application/pdf',
+          sizeBytes: 5,
+          storageKey: `org/${f.a.orgId}/sent/${from}`,
+          state: 'ready',
+          status: 'accepted',
+          decidedBy: f.people['acc-a']!.userId,
+          decidedAt: new Date('2026-10-17T10:00:00+06:00'),
+          fileId: file!.id,
+        });
         const [a, b] = await Promise.all([move('in', id, to), move('in', id, to)]);
         const next = OperationMoved.parse(await ok(a)).id;
         expect(OperationMoved.parse(await ok(b)).id).toBe(next);
@@ -503,7 +532,8 @@ describe.skipIf(!databaseAvailable())(
             .from(schema.fileLinks)
             .innerJoin(schema.files, eq(schema.files.id, schema.fileLinks.fileId))
             .where(eq(schema.files.id, file!.id)),
-        ).toEqual([{ to: next, contractor: to }]);
+          // Кто прислал файл, не переписывается: он остаётся у прежнего контрагента, к операции ведёт ссылка.
+        ).toEqual([{ to: next, contractor: from }]);
         const op = await operation(next);
         expect(op).toMatchObject({
           amount: som(5_000),
@@ -667,6 +697,58 @@ describe.skipIf(!databaseAvailable())(
         expect((await moveForm('fee', old)).block?.code).toBe('op_move_month');
       });
 
+      it('присланный клиентом чек перенесённой оплаты открывает и тот, кто видит только нового контрагента', async () => {
+        const from = await contractor('Чек прежнего', {
+          responsibleEmployeeId: employee('chief-a'),
+        });
+        const to = await contractor('Чек нового');
+        // Деньги уходят в налог: поступление только за обслуживание бухгалтер без права на плату не видит.
+        await nds(to, som(700));
+        const id = await receipt(from, som(100));
+        const userId = f.people['chief-a']!.userId;
+        const file = (name: string, sourceKind: string, sourceId: string | null) => {
+          const fileId = crypto.randomUUID();
+          return f.t.admin.db
+            .insert(schema.files)
+            .values({
+              id: fileId,
+              orgId: f.a.orgId,
+              contractorId: from,
+              sourceKind,
+              sourceId,
+              name,
+              contentType: 'application/pdf',
+              sizeBytes: 5,
+              storageKey: `org/${f.a.orgId}/files/${fileId}`,
+              state: 'ready',
+              createdBy: userId,
+            })
+            .then(() => fileId);
+        };
+        const own = await file('свой.pdf', 'receipt', id);
+        const sent = await file('присланный.pdf', 'sent_file', null);
+        const other = await file('договор.pdf', 'contractor', null);
+        await f.t.admin.db.insert(schema.fileLinks).values({
+          orgId: f.a.orgId,
+          fileId: sent,
+          sourceKind: 'receipt',
+          sourceId: id,
+          createdBy: userId,
+        });
+        const open = async (fileId: string, cookie = acc) =>
+          (await call('GET', `/api/files/${fileId}/link`, cookie)).status;
+        expect([await open(own), await open(sent)]).toEqual([404, 404]);
+        await moved('in', id, to);
+        expect([await open(own), await open(sent), await open(other)]).toEqual([200, 200, 404]);
+        expect(await open(sent, ownerB)).toBe(404);
+        // На страницу нового контрагента чек прежнего сам не попадает.
+        const [row] = await f.t.admin.db
+          .select({ contractor: schema.files.contractorId, hidden: schema.files.pageHidden })
+          .from(schema.files)
+          .where(eq(schema.files.id, own));
+        expect(row).toEqual({ contractor: to, hidden: true });
+      });
+
       it('право на вид операции, область обоих контрагентов, причина и чужая организация', async () => {
         const mine = await contractor('Свой');
         const alien = await contractor('Чужой', { responsibleEmployeeId: employee('chief-a') });
@@ -679,6 +761,26 @@ describe.skipIf(!databaseAvailable())(
         expect((await call('GET', `/api/operation-moves/fee/${fee}`, acc)).status).toBe(403);
         expect((await move('fee', fee, alien, {}, acc)).status).toBe(403);
         expect((await move('in', mixed, alien, {}, acc)).status).toBe(403);
+        // «Менять журнал тарифов» без «Видеть плату за обслуживание» — тоже отказ.
+        const [role] = await f.t.admin.db
+          .select({ id: schema.employees.roleId })
+          .from(schema.employees)
+          .where(eq(schema.employees.id, employee('acc-a')));
+        const tariff = { orgId: f.a.orgId, roleId: role!.id, permissionId: 'tariff' };
+        await f.t.admin.db.insert(schema.rolePermissions).values(tariff);
+        try {
+          expect((await call('GET', `/api/operation-moves/fee/${fee}`, acc)).status).toBe(403);
+          expect((await move('fee', fee, alien, {}, acc)).status).toBe(403);
+        } finally {
+          await f.t.admin.db
+            .delete(schema.rolePermissions)
+            .where(
+              and(
+                eq(schema.rolePermissions.roleId, role!.id),
+                eq(schema.rolePermissions.permissionId, 'tariff'),
+              ),
+            );
+        }
         const form = await moveForm('in', tax, '', acc);
         expect(form.contractors!.map((c) => c.id)).not.toContain(alien);
         expect((await refused(await move('in', tax, alien, {}, acc), 400)).code).toBe(

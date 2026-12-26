@@ -8,8 +8,13 @@
 --   строками списков, нынешние сведения — начальной строкой журнала. Суммы, долги и авансы не меняются: у всех
 --   прежних оплат `back` = false.
 -- Блокировки (вся пачка — одна транзакция): ACCESS EXCLUSIVE на contractors, projects, tasks, task_series, оплатах,
---   money_operations, telegram_outbox, contractor_telegram_messages; проверки перечитывают таблицы (десятки тысяч
---   строк — доли секунды).
+--   money_operations, telegram_outbox, contractor_telegram_messages и status_history (её проверка ставится заново и
+--   читает журнал целиком); новые ключи и триггеры на это время останавливают запись в users, organizations,
+--   employees, files, one_off_services и contractor_benefits. Таблицы — до десятков тысяч строк (по расчёту
+--   4 000–8 000 отчётов в год, на рабочей базе не измерялось): доли секунды; не дождалась замка 10 с — вся пачка
+--   откатывается.
+-- Прежний выпуск сайта поверх этой базы работает, пока нет новых записей: он не знает `back` (возврат посчитает
+--   оплатой) и `paused` — порядок в docs/deploy.md, «Откат версии».
 -- Откат — новой миграцией после того, как код перестанет пользоваться новым: DROP триггеров, функций и таблиц;
 --   строки с `back`, `moved_*` и статусом `paused` сначала перевести, затем DROP COLUMN и прежние проверки;
 --   `app.org_usage` — из 0165.
@@ -277,7 +282,7 @@ CREATE FUNCTION app.contractor_lists_sync() RETURNS trigger
     RETURN NULL;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.contractor_lists_sync() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contractor_lists_sync() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE TRIGGER contractors_lists_insert AFTER INSERT ON public.contractors
   FOR EACH ROW EXECUTE FUNCTION app.contractor_lists_sync();--> statement-breakpoint
 CREATE TRIGGER contractors_lists_update AFTER UPDATE OF contact, phone, contract_no, contract_date ON public.contractors
@@ -293,7 +298,7 @@ CREATE FUNCTION app.contractor_info_from() RETURNS date
     SELECT date_trunc('month', coalesce(nullif(current_setting('app.info_from', true), '')::date,
       (now() AT TIME ZONE 'Asia/Bishkek')::date))::date
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.contractor_info_from() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contractor_info_from() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE FUNCTION app.contractor_info_log() RETURNS trigger
   LANGUAGE plpgsql SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
@@ -318,7 +323,7 @@ CREATE FUNCTION app.contractor_info_log() RETURNS trigger
     RETURN NULL;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.contractor_info_log() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contractor_info_log() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE TRIGGER contractors_info_insert AFTER INSERT ON public.contractors
   FOR EACH ROW EXECUTE FUNCTION app.contractor_info_log();--> statement-breakpoint
 CREATE TRIGGER contractors_info_update
@@ -356,7 +361,7 @@ CREATE FUNCTION app.contractor_info_log_benefits() RETURNS trigger
     RETURN NULL;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.contractor_info_log_benefits() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contractor_info_log_benefits() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE CONSTRAINT TRIGGER contractor_benefits_info
   AFTER INSERT OR UPDATE OR DELETE ON public.contractor_benefits DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION app.contractor_info_log_benefits();--> statement-breakpoint
@@ -378,7 +383,7 @@ CREATE FUNCTION app.employee_substitutions_overlap() RETURNS trigger
     RETURN NEW;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.employee_substitutions_overlap() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.employee_substitutions_overlap() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE TRIGGER employee_substitutions_overlap
   BEFORE INSERT OR UPDATE OF absent_employee_id, from_date, to_date, status ON public.employee_substitutions
   FOR EACH ROW WHEN (NEW.status = 'active') EXECUTE FUNCTION app.employee_substitutions_overlap();--> statement-breakpoint
@@ -398,7 +403,7 @@ CREATE FUNCTION app.contractor_change_guard() RETURNS trigger
     RETURN NEW;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.contractor_change_guard() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contractor_change_guard() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE TRIGGER projects_contractor_guard BEFORE UPDATE OF contractor_id ON public.projects
   FOR EACH ROW WHEN (OLD.contractor_id IS DISTINCT FROM NEW.contractor_id)
   EXECUTE FUNCTION app.contractor_change_guard();--> statement-breakpoint
@@ -427,7 +432,7 @@ CREATE FUNCTION app.files_source_guard() RETURNS trigger
     RETURN NEW;
   END
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.files_source_guard() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.files_source_guard() FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 CREATE TRIGGER files_source_guard BEFORE UPDATE OF source_id ON public.files
   FOR EACH ROW WHEN (OLD.source_id IS DISTINCT FROM NEW.source_id)
   EXECUTE FUNCTION app.files_source_guard();--> statement-breakpoint
@@ -584,4 +589,7 @@ CREATE POLICY dm_admin_read ON public.contractor_planned_changes AS PERMISSIVE F
 CREATE POLICY dm_org_read ON public.contractor_planned_changes AS PERMISSIVE FOR SELECT TO buhuchet_dm_org
   USING (org_id = (SELECT r.org_id FROM dm.runs r WHERE r.pid = pg_catalog.pg_backend_pid()
     AND r.xid = pg_catalog.pg_current_xact_id_if_assigned()));--> statement-breakpoint
+ANALYZE public.contractor_contacts;--> statement-breakpoint
+ANALYZE public.contractor_contracts;--> statement-breakpoint
+ANALYZE public.contractor_info_months;--> statement-breakpoint
 SET LOCAL lock_timeout TO DEFAULT;

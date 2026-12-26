@@ -27,6 +27,7 @@ import {
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
+  canSeeContractor,
   hasPermission,
   SERVICE_NEXT_ONLY,
   SERVICE_PAST_MESSAGES,
@@ -749,6 +750,10 @@ export function serviceImpactHandler(
     const ctx = orgContextOf(c);
     const out = await withOrgContext(deps.db, ctx, async (tx) => {
       const fee = await feeVisible(tx, ctx.orgId, subject);
+      // Названия сданных отчётов — тем, кто видит отчёты этого контрагента.
+      const reportsSeen = (responsibleEmployeeId: string | null) =>
+        hasPermission(subject, 'repView') && 
+          canSeeContractor(subject, 'reports', { responsibleEmployeeId });
       const items: ServiceImpactResult['items'] = [];
       for (const id of [...new Set(body.ids)].sort()) {
         const row = await getContractor(tx, id, { scope, today });
@@ -764,7 +769,7 @@ export function serviceImpactHandler(
             notRequired: r.reports.notRequired,
             restored: r.reports.restored + r.reports.created,
             overdue: r.reports.overdue,
-            submitted: r.submitted,
+            submitted: reportsSeen(row.responsible?.id ?? null) ? r.submitted : [],
           });
         } catch (err) {
           if (body.kind === 'archive' && err instanceof ContractorArchivedError) continue;

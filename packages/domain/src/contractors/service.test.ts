@@ -464,10 +464,23 @@ describe('прошлый месяц (версия 223, П2)', () => {
   const P = (from: string, to: string | null = null) => ({ from, to });
   const no = (code: string) => ({ ok: false, code });
 
-  it('пауза: только с разрешением и не раньше начала периода; возобновление тоже может быть прошлым', () => {
+  it('пауза: только с разрешением и не раньше начала обслуживания; возобновление тоже может быть прошлым', () => {
     const ps = [P('2026-01', '2026-03'), P('2026-06')];
     expect(pause(ps, '2026-10', null, M)).toEqual(no('service_month_in_past'));
-    expect(pause(ps, '2026-05', null, M, true)).toEqual(no('service_before_start'));
+    expect(pause(ps, '2025-12', null, M, true)).toEqual(no('service_before_start'));
+    // Раньше прежнего перерыва: уходит и остаток прежнего периода, и нынешний (прототип svcCut).
+    expect(pause(ps, '2026-03', null, M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-02')],
+    });
+    expect(pause(ps, '2026-02', '2026-03', M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-01'), P('2026-03', '2026-03'), P('2026-06')],
+    });
+    expect(pause(ps, '2026-05', '2026-08', M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-03'), P('2026-08')],
+    });
     expect(pause(ps, '2026-10', '2026-11', M, true)).toEqual({
       ok: true,
       periods: [P('2026-01', '2026-03'), P('2026-06', '2026-09'), P('2026-11')],
