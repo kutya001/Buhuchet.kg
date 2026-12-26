@@ -57,6 +57,7 @@ export const FIN_MESSAGES = {
   payment_month_closed:
     '{month} закрыт отчётом о списаниях: отменить оплату нельзя, нужна корректирующая запись',
   service_contractor_invalid: 'Выберите контрагента',
+  service_contractor_paid: 'Сначала перенесите оплату другому контрагенту или удалите её',
   service_name_required: 'Опишите услугу',
   service_date_required: 'Укажите дату',
   service_amount_required: 'Введите стоимость',

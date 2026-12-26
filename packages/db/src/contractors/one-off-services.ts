@@ -16,7 +16,7 @@ import {
   type ServiceBonusLine,
   type Tyiyn,
 } from '@buhuchet/domain';
-import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   bonusHistoryValue,
@@ -403,6 +403,8 @@ export async function oneOffServiceCard(
 
 export interface OneOffServiceEditInput {
   version: number;
+  /** Другой контрагент — пока у услуги нет неудалённых оплат (версия 223, П9). */
+  contractorId?: string;
   name: string;
   date: IsoDate;
   amount: Tyiyn;
@@ -411,6 +413,64 @@ export interface OneOffServiceEditInput {
   reason: string;
   /** «Бонусы сотрудникам»: новые строки; нет — бонусы не меняются (нет права их менять). */
   bonuses?: readonly ServiceBonusLine[];
+}
+
+/**
+ * Новый контрагент услуги (версия 223, П9): в области `scope`, не в архиве, а у услуги нет ни одной неудалённой
+ * оплаты и возврата (то же держит база — `app.contractor_change_guard`).
+ */
+async function newContractorOf(
+  tx: Tx,
+  serviceId: string,
+  contractorId: string,
+  scope: SQL | undefined,
+): Promise<ServiceContractor> {
+  if (await serviceHasPayments(tx, serviceId))
+    throw refuse('service_contractor_paid', 409, 'contractor');
+  const [c] = UUID.test(contractorId)
+    ? await tx
+        .select(contractorFields)
+        .from(contractors)
+        .where(and(eq(contractors.id, contractorId), scope))
+        .for('no key update')
+    : [];
+  if (!c) throw refuse('service_contractor_invalid', 400, 'contractor');
+  if (c.archived) throw refuse('contractor_archived', 409, 'contractor');
+  return c;
+}
+
+/** Есть ли у услуги неудалённая оплата или возврат. */
+async function serviceHasPayments(tx: Tx, serviceId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: oneOffServicePayments.id })
+    .from(oneOffServicePayments)
+    .where(
+      and(
+        eq(oneOffServicePayments.serviceId, serviceId),
+        sql`${oneOffServicePayments.deletedAt} is null`,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** Файлы услуги и её удалённых оплат — к новому контрагенту. */
+async function moveServiceFiles(tx: Tx, serviceId: string, contractorId: string): Promise<void> {
+  await tx
+    .update(files)
+    .set({ contractorId })
+    .where(
+      and(
+        ne(files.state, 'deleted'),
+        or(
+          and(eq(files.sourceKind, 'one_off_service'), eq(files.sourceId, serviceId)),
+          and(
+            eq(files.sourceKind, 'one_off_service_payment'),
+            sql`${files.sourceId} in (select sp.id from ${oneOffServicePayments} sp where sp.service_id = ${serviceId})`,
+          ),
+        ),
+      ),
+    );
 }
 
 /**
@@ -423,10 +483,15 @@ export async function editOneOffService(
   tx: Tx,
   { service, contractor }: LockedOneOffService,
   input: OneOffServiceEditInput,
+  ctx: { scope: SQL | undefined } = { scope: undefined },
 ): Promise<{ changed: boolean }> {
   if (service.deletedAt) throw refuse('service_deleted', 409);
   if (service.version !== input.version)
     throw new RecordChangedError('one_off_service', service.id, service.version);
+  const target =
+    input.contractorId && input.contractorId !== contractor.id
+      ? await newContractorOf(tx, service.id, input.contractorId, ctx.scope)
+      : null;
   const paid = await paidOf(tx, service.id);
   const amount0 = Number(service.amount);
   throwProblems(
@@ -438,6 +503,7 @@ export async function editOneOffService(
   const text = cleanText(input.name, input.description);
   await checkPerformer(tx, input.performerEmployeeId, service.performerEmployeeId);
   const changes: NonNullable<HistoryEntry['changes']> = [];
+  if (target) changes.push({ field: 'contractor', from: contractor.name, to: target.name });
   if (text.name !== service.name)
     changes.push({ field: 'name', from: service.name, to: text.name });
   if (input.amount !== amount0) changes.push({ field: 'amount', from: amount0, to: input.amount });
@@ -462,6 +528,7 @@ export async function editOneOffService(
     .update(oneOffServices)
     .set({
       name: text.name,
+      ...(target ? { contractorId: target.id } : {}),
       serviceDate: input.date,
       amount: input.amount,
       performerEmployeeId: input.performerEmployeeId,
@@ -472,15 +539,19 @@ export async function editOneOffService(
       updatedBy: sql`app.current_user_id()`,
     })
     .where(eq(oneOffServices.id, service.id));
-  // Прототип: без смены стоимости и даты — «Услуга изменена» без причины.
-  await writeHistory(tx, {
-    entity: 'one_off_service',
-    entityId: service.id,
-    action: 'update',
-    changes,
-    reason: money ? input.reason.trim() : null,
-    contractorId: contractor.id,
-  });
+  if (target) await moveServiceFiles(tx, service.id, target.id);
+  // Прототип: без смены стоимости и даты — «Услуга изменена» без причины. Сменился контрагент — запись у обоих.
+  await writeHistory(
+    tx,
+    ...[contractor.id, ...(target ? [target.id] : [])].map((contractorId) => ({
+      entity: 'one_off_service' as const,
+      entityId: service.id,
+      action: 'update' as const,
+      changes,
+      reason: money ? input.reason.trim() : null,
+      contractorId,
+    })),
+  );
   const bonuses = input.bonuses
     ? await saveServiceBonuses(tx, service.id, input.bonuses, {
         cost: input.amount,

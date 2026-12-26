@@ -281,6 +281,8 @@ export const PROJECTS_TEXTS = {
   'err.project_work_invalid': { ru: PROJECT_MESSAGES.project_work_invalid, section: E },
   'err.project_status_invalid': { ru: PROJECT_MESSAGES.project_status_invalid, section: E },
   'err.project_cancelled': { ru: PROJECT_MESSAGES.project_cancelled, section: E },
+  'err.project_pause_reason': { ru: PROJECT_MESSAGES.project_pause_reason, section: E },
+  'err.project_contractor_paid': { ru: PROJECT_MESSAGES.project_contractor_paid, section: E },
   'err.project_work_add_forbidden': {
     ru: PROJECT_MESSAGES.project_work_add_forbidden,
     section: E,

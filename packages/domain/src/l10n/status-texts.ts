@@ -39,6 +39,7 @@ export const STATUS_TEXTS = {
   'status.service.archived': { ru: 'В архиве', section: 'Статусы' },
   'status.project.planned': { ru: 'Планируется', section: 'Статусы' },
   'status.project.in_progress': { ru: 'В работе', section: 'Статусы' },
+  'status.project.paused': { ru: 'Приостановлен', section: 'Статусы' },
   'status.project.done': { ru: 'Завершён', section: 'Статусы' },
   'status.project.cancelled': { ru: 'Отменён', section: 'Статусы' },
   'status.indicator.empty': { ru: 'Не заполнено', section: 'Статусы' },

@@ -393,6 +393,143 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
     expect(c.can.task).toBe(true);
   });
 
+  it('(приёмка) пауза проекта (версия 223, П9): причина, «Продолжить» в прежний статус, не просрочен, завершить нельзя, отменить можно', async () => {
+    const id = await create(owner, {
+      status: 'in_progress',
+      startsOn: '2026-09-01',
+      endsOn: '2026-10-10',
+    });
+    const v = async () => (await card(owner, id)).version;
+    expect((await card(owner, id)).overdue).toBe(true);
+    const before = await summary(owner);
+    expect(await refused(await status(owner, id, { to: 'paused', version: await v() }), 400)).toBe(
+      'project_pause_reason',
+    );
+    expect(
+      await refused(await status(acc, id, { to: 'paused', reason: 'Нет', version: 1 }), 403),
+    ).toBe('forbidden');
+    const paused = ProjectCard.parse(
+      await (
+        await expectStatus(
+          await status(owner, id, { to: 'paused', reason: 'Ждём документы', version: await v() }),
+          200,
+        )
+      ).json(),
+    );
+    expect(paused).toMatchObject({
+      status: 'paused',
+      overdue: false,
+      paused: { on: '2026-10-18', reason: 'Ждём документы', from: 'in_progress' },
+    });
+    expect(paused.statusHistory.at(-1)).toMatchObject({ to: 'paused', reason: 'Ждём документы' });
+    // «Активные» проект не теряют, «Срок прошёл» — уже без него.
+    const now = await summary(owner);
+    expect([now.active, now.overdue]).toEqual([before.active, before.overdue - 1]);
+    for (const to of ['done', 'planned', 'paused'])
+      expect(
+        await refused(await status(owner, id, { to, reason: 'Х', version: paused.version }), 409),
+        to,
+      ).toBe('project_status_invalid');
+    // Правка на паузе разрешена.
+    await expectStatus(
+      await call('PUT', `/api/projects/${id}`, owner, {
+        ...project({ name: 'Пауза: новое имя', startsOn: '2026-09-01', endsOn: '2026-10-10' }),
+        contractorId: undefined,
+        version: paused.version,
+      }),
+      200,
+    );
+    const back = ProjectCard.parse(
+      await (
+        await expectStatus(await status(owner, id, { to: 'in_progress', version: await v() }), 200)
+      ).json(),
+    );
+    expect(back).toMatchObject({ status: 'in_progress', paused: null, overdue: true });
+    await expectStatus(
+      await status(owner, id, { to: 'paused', reason: 'Снова', version: back.version }),
+      200,
+    );
+    await expectStatus(await status(owner, id, { to: 'cancelled', version: await v() }), 200);
+    expect(await card(owner, id)).toMatchObject({ status: 'cancelled', paused: null });
+  });
+
+  it('(приёмка) смена контрагента проекта (версия 223, П9): файлы и задачи переходят; с оплатой, в архив и чужому — нельзя', async () => {
+    const id = await create(owner);
+    const edit = async (contractorId: string, cookie = owner) =>
+      call('PUT', `/api/projects/${id}`, cookie, {
+        ...project(),
+        contractorId,
+        version: (await card(owner, id)).version,
+      });
+    const user = (
+      await f.t.admin.db
+        .select({ id: schema.employees.userId })
+        .from(schema.employees)
+        .where(eq(schema.employees.id, employee('acc-a')))
+    )[0]!.id!;
+    const [task] = await f.t.admin.db
+      .insert(schema.tasks)
+      .values({
+        orgId: f.a.orgId,
+        title: 'Собрать документы',
+        categoryCode: 'КАТ-001',
+        contractorId: cpAcc,
+        projectId: id,
+        executorEmployeeId: employee('acc-a'),
+        authorEmployeeId: employee('acc-a'),
+        dueDate: '2026-10-20',
+        confirm: false,
+        createdBy: user,
+      })
+      .returning({ id: schema.tasks.id });
+    const file = async (sourceKind: string, sourceId: string) => {
+      const fid = crypto.randomUUID();
+      await f.t.admin.db.insert(schema.files).values({
+        id: fid,
+        orgId: f.a.orgId,
+        sourceKind,
+        sourceId,
+        contractorId: cpAcc,
+        name: 'Договор.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 10,
+        storageKey: `org/${f.a.orgId}/files/${fid}`,
+        state: 'ready',
+        createdBy: user,
+      });
+      return fid;
+    };
+    const fileIds = [await file('project', id), await file('task', task!.id)];
+    expect(await refused(await edit(cpArch), 409)).toBe('project_contractor_required');
+    expect(await refused(await edit(MISSING), 400)).toBe('project_contractor_required');
+    await expectStatus(await edit(cpChief), 200);
+    expect(await card(owner, id)).toMatchObject({
+      contractor: { id: cpChief },
+      contractorLocked: false,
+    });
+    const moved = await f.t.admin.db
+      .select({ id: schema.files.id, cp: schema.files.contractorId })
+      .from(schema.files)
+      .where(eq(schema.files.contractorId, cpChief));
+    expect(moved.map((x) => x.id)).toEqual(expect.arrayContaining(fileIds));
+    expect(
+      (await f.t.admin.db.select().from(schema.tasks).where(eq(schema.tasks.id, task!.id)))[0],
+    ).toMatchObject({ contractorId: cpChief, projectId: id });
+
+    const [pay] = await f.t.admin.db
+      .insert(schema.projectPayments)
+      .values({ orgId: f.a.orgId, projectId: id, amount: som(100), paidOn: '2026-10-10' })
+      .returning({ id: schema.projectPayments.id });
+    expect((await card(owner, id)).contractorLocked).toBe(true);
+    expect(await refused(await edit(cpAcc), 409)).toBe('project_contractor_paid');
+    // Удалённая оплата смене не мешает.
+    await f.t.admin.db
+      .update(schema.projectPayments)
+      .set({ deletedAt: new Date(), deletedBy: user, deleteReason: 'Ошибка' })
+      .where(eq(schema.projectPayments.id, pay!.id));
+    await expectStatus(await edit(cpAcc), 200);
+  });
+
   it('работы: ответственный без права отмечает и добавляет; не ответственный — нет', async () => {
     const id = await create(chief, {
       contractorId: cpChief,

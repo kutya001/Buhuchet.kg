@@ -131,6 +131,12 @@ export const ProjectCard = z.object({
   overdue: z.boolean(),
   lead: Named,
   members: z.array(Named),
+  /** Пауза (версия 223, П9): с какого дня, почему и в какой статус вернёт «Продолжить». */
+  paused: z
+    .object({ on: IsoDate, reason: z.string(), from: z.enum(PROJECT_NEW_STATUSES) })
+    .nullable(),
+  /** Есть неудалённая оплата или возврат: контрагента не сменить. */
+  contractorLocked: z.boolean(),
   /** «Деньги по проекту» — тому, кто видит деньги; иначе null. */
   money: z.object({ plan: Tyiyn.nullable(), paid: Tyiyn }).nullable(),
   /**
@@ -253,6 +259,8 @@ export type ProjectRequest = z.input<typeof ProjectRequest>;
 /** «Сохранить» в окне «Изменить проект»: у прежних работ — номер. */
 export const ProjectEditRequest = z.strictObject({
   version: RecordVersion,
+  /** Другой контрагент — пока по проекту нет оплат (версия 223, П9); не передан — прежний. */
+  contractorId: Uuid.optional(),
   ...ProjectFields,
   works: z
     .array(WorkBody.extend({ id: Uuid.optional() }))
@@ -265,8 +273,8 @@ export const ProjectSaved = z.object({ id: Uuid });
 export type ProjectSaved = z.infer<typeof ProjectSaved>;
 
 /**
- * Смена статуса: шаг вперёд по шкале («В работу», «Завершить»), «Отменить проект» или откат на шаг
- * (тогда причина обязательна).
+ * Смена статуса: шаг вперёд по шкале («В работу», «Завершить»), «Отменить проект», «Продолжить» (в статус до
+ * паузы); «Приостановить» и откат на шаг — с обязательной причиной.
  */
 export const ProjectStatusRequest = z.strictObject({
   to: ProjectStatusCode,

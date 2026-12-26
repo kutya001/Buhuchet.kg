@@ -107,6 +107,11 @@ export async function cardBody(
     endsOn: p.endsOn,
     description: p.description,
     overdue: projectOverdue({ status, endsOn: p.endsOn }, today),
+    paused:
+      p.pausedFrom && p.pausedOn
+        ? { on: p.pausedOn, reason: p.pauseReason ?? '', from: p.pausedFrom }
+        : null,
+    contractorLocked: card.hasPayments,
     lead: { id: p.leadEmployeeId, name: card.leadName },
     members: card.memberNames,
     money: money ? { plan: p.plan == null ? null : Number(p.plan), paid: card.paid } : null,

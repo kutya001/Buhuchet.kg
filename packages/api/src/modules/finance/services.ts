@@ -549,16 +549,22 @@ export function serviceEditHandler(deps: ApiDeps): RouteHandler<typeof serviceEd
     const t = await translateOf(deps);
     checkBonusRight(subject, input.bonuses);
     const out = await inServices(deps, c, async (tx) =>
-      editOneOffService(tx, await lockedService(tx, t, subject, id, 'edit'), {
-        version: input.version,
-        name: input.name,
-        date: input.date,
-        amount: input.amount,
-        performerEmployeeId: input.performerId,
-        description: input.description ?? '',
-        reason: input.reason ?? '',
-        bonuses: input.bonuses,
-      }),
+      editOneOffService(
+        tx,
+        await lockedService(tx, t, subject, id, 'edit'),
+        {
+          version: input.version,
+          contractorId: input.contractorId,
+          name: input.name,
+          date: input.date,
+          amount: input.amount,
+          performerEmployeeId: input.performerId,
+          description: input.description ?? '',
+          reason: input.reason ?? '',
+          bonuses: input.bonuses,
+        },
+        { scope: projScopeOf(subject) },
+      ),
     );
     return c.json(out, 200);
   };

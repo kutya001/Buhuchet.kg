@@ -153,7 +153,11 @@ export const projectEditRoute = createRoute({
     403: off('«Вести проекты и разовые услуги»'),
     ...versionedSaveResponses,
     404: notFound,
-    409: { description: 'Проект изменён другим пользователем', content: error },
+    409: {
+      description:
+        'Проект изменён другим пользователем; контрагента не сменить: по проекту есть оплата или новый в архиве',
+      content: error,
+    },
   },
 });
 
@@ -169,17 +173,23 @@ export function projectEditHandler(deps: ApiDeps): RouteHandler<typeof projectEd
     await inProjects(deps, c, async (tx, features) => {
       const l = await locked(tx, subject, id);
       const before = l.project.plan == null ? null : Number(l.project.plan);
-      return updateProject(tx, l, {
-        version: input.version,
-        name: input.name,
-        startsOn: input.startsOn,
-        endsOn: input.endsOn,
-        description: input.description,
-        plan: planOf(subject, features, input.plan, before),
-        members: input.members,
-        lead: input.lead,
-        works: worksOf(input.works),
-      });
+      return updateProject(
+        tx,
+        l,
+        {
+          version: input.version,
+          contractorId: input.contractorId,
+          name: input.name,
+          startsOn: input.startsOn,
+          endsOn: input.endsOn,
+          description: input.description,
+          plan: planOf(subject, features, input.plan, before),
+          members: input.members,
+          lead: input.lead,
+          works: worksOf(input.works),
+        },
+        { scope: projectCreateScope(subject) },
+      );
     });
     return c.json({ ok: true as const }, 200);
   };
@@ -194,7 +204,7 @@ export const projectStatusRoute = createRoute({
   request: { params: ProjectIdParam, body: body(ProjectStatusRequest) },
   responses: {
     200: { description: 'Статус сменён; запись в «Истории статусов»', content: json(ProjectCard) },
-    400: { description: 'Откат без причины', content: error },
+    400: { description: 'Откат или пауза без причины', content: error },
     401: unauthorized,
     403: off('«Вести проекты и разовые услуги» (у отката — ещё «Откат статусов»)'),
     ...versionedSaveResponses,
@@ -209,7 +219,7 @@ export const projectStatusRoute = createRoute({
 /**
  * Смена статуса (прототип `projActions`, `stepTo`, `rollbackDlg`): «В работу», «Завершить», «Отменить
  * проект» — право «Вести проекты»; «Откатить в «…»» — ещё «Откат статусов» и причина. Откат — шаг назад
- * по шкале (`scaleBack`), остальное — шаг вперёд или отмена.
+ * по шкале (`scaleBack`), остальное — шаг вперёд, отмена, пауза с причиной и «Продолжить» (версия 223, П9).
  */
 export function projectStatusHandler(
   deps: ApiDeps,
@@ -233,7 +243,12 @@ export function projectStatusHandler(
       if (to === 'cancelled' && !projectCancelable(l.project.status)) {
         apiFail(409, 'project_status_invalid', 'Такой смены статуса у проекта нет');
       }
-      await setProjectStatus(tx, l, to, { rollback, reason: reason ?? null, version });
+      await setProjectStatus(tx, l, to, {
+        rollback,
+        reason: reason ?? null,
+        version,
+        today: todayOf(deps),
+      });
       const card = (await projectCard(tx, id, undefined))!;
       return cardBody(tx, card, { subject, features, today: todayOf(deps), t });
     });

@@ -28,6 +28,7 @@ import {
   rolePermissions,
   roleScopes,
   roles,
+  projects,
   tasks,
   telegramLinks,
   users,
@@ -257,12 +258,16 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
       })
       .from(tasks)
       .where(
-        or(
-          and(
-            inArray(tasks.status, ['todo', 'in_progress', 'rework']),
-            lte(tasks.dueDate, addDays(today, 1)),
+        and(
+          or(
+            and(
+              inArray(tasks.status, ['todo', 'in_progress', 'rework']),
+              lte(tasks.dueDate, addDays(today, 1)),
+            ),
+            eq(tasks.status, 'on_confirm'),
           ),
-          eq(tasks.status, 'on_confirm'),
+          // Проект на паузе не напоминает о себе и своих задачах (версия 223, П9).
+          sql`not exists (select 1 from ${projects} p where p.id = ${tasks.projectId} and p.status = 'paused')`,
         ),
       ),
   ]);
