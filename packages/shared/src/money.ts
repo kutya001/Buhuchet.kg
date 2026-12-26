@@ -242,6 +242,8 @@ export const ReceiptForm = z.object({
     paysTo: z.enum(['emp', 'org']),
     holder: z.string().nullable(),
     needReceiptFile: z.boolean(),
+    /** В архиве: только неоплаченные налоги, без аванса (версия 223, П1). */
+    archived: z.boolean(),
     /** «Платит одной суммой»: деление на налоги и обслуживание подставляется само (задача 2.21). */
     oneSum: z.boolean(),
   }),

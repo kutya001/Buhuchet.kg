@@ -405,6 +405,32 @@ CREATE TRIGGER projects_contractor_guard BEFORE UPDATE OF contractor_id ON publi
 CREATE TRIGGER one_off_services_contractor_guard BEFORE UPDATE OF contractor_id ON public.one_off_services
   FOR EACH ROW WHEN (OLD.contractor_id IS DISTINCT FROM NEW.contractor_id)
   EXECUTE FUNCTION app.contractor_change_guard();--> statement-breakpoint
+-- ── Источник файла не меняется, кроме одного случая: операцию перенесли другому контрагенту (П7), и чек
+--    уходит к новой записи — той, что ссылается на прежнюю (`moved_from_id`) ──
+CREATE FUNCTION app.files_source_guard() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  BEGIN
+    IF NOT (
+      (NEW.source_kind = 'receipt' AND EXISTS (SELECT 1 FROM public.money_operations o
+          WHERE o.id = NEW.source_id AND o.org_id = NEW.org_id AND o.moved_from_id = OLD.source_id))
+      OR (NEW.source_kind = 'fee_payment' AND EXISTS (SELECT 1 FROM public.fee_payments o
+          WHERE o.id = NEW.source_id AND o.org_id = NEW.org_id AND o.moved_from_id = OLD.source_id))
+      OR (NEW.source_kind = 'one_off_service_payment' AND EXISTS (SELECT 1 FROM public.one_off_service_payments o
+          WHERE o.id = NEW.source_id AND o.org_id = NEW.org_id AND o.moved_from_id = OLD.source_id))
+      OR (NEW.source_kind = 'project_payment' AND EXISTS (SELECT 1 FROM public.project_payments o
+          WHERE o.id = NEW.source_id AND o.org_id = NEW.org_id AND o.moved_from_id = OLD.source_id))
+    ) THEN
+      RAISE EXCEPTION 'permission denied: источник файла не меняется' USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END
+  $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.files_source_guard() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER files_source_guard BEFORE UPDATE OF source_id ON public.files
+  FOR EACH ROW WHEN (OLD.source_id IS DISTINCT FROM NEW.source_id)
+  EXECUTE FUNCTION app.files_source_guard();--> statement-breakpoint
 -- ── Места: пара «прежняя карточка ждёт архива — новая» — одно место (остальное — как в 0165) ──
 CREATE OR REPLACE FUNCTION app.org_usage(p_today date, p_bytes boolean DEFAULT true)
  RETURNS TABLE(org_id uuid, demo boolean, seats_used integer, seats_limit integer, extra_gb integer, bytes_used bigint, bytes_limit bigint, paid_until date, status text, closed boolean)
@@ -500,7 +526,7 @@ GRANT UPDATE (month, fields, reports, status, reason, decided_at, decided_by, up
 GRANT UPDATE (contractor_id, paused_from, paused_on, pause_reason) ON TABLE public.projects TO buhuchet_app;--> statement-breakpoint
 GRANT UPDATE (contractor_id) ON TABLE public.one_off_services TO buhuchet_app;--> statement-breakpoint
 -- Файлы проекта, его задач и услуги переходят к новому контрагенту вместе с записью (П9).
-GRANT UPDATE (contractor_id) ON TABLE public.files TO buhuchet_app;--> statement-breakpoint
+GRANT UPDATE (contractor_id, source_id) ON TABLE public.files TO buhuchet_app;--> statement-breakpoint
 GRANT UPDATE (moved_to_id) ON TABLE public.money_operations TO buhuchet_app;--> statement-breakpoint
 GRANT UPDATE (moved_to_id) ON TABLE public.fee_payments TO buhuchet_app;--> statement-breakpoint
 GRANT UPDATE (moved_to_id) ON TABLE public.one_off_service_payments TO buhuchet_app;--> statement-breakpoint

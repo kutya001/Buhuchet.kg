@@ -564,6 +564,7 @@ export const CONTRACTOR_PAGE_TEXTS = {
   'pub.files.rel.service': { ru: 'Услуга «{name}»', section: S },
   'pub.files.rel.project': { ru: 'Проект «{name}»', section: S },
   'pub.files.rel.fee_payment': { ru: 'Оплата {amount} от {date}', section: S },
+  'pub.files.rel.fee_refund': { ru: 'Возврат {amount} от {date}', section: S },
   'pub.fee.day': { ru: 'оплата до {day}-го числа', section: S },
   'pub.kpi.year_label': { ru: 'Год', section: S },
   'pub.kpi.total': { ru: '{total} {y} год', section: S },

@@ -473,7 +473,7 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
   it('«Должники по обслуживанию» и «Не заполнены показатели» — по правам и функциям', async () => {
     const o = await summary(owner);
     // Июль–октябрь по 30 000 сом, оплачено 60 000 сом.
-    expect(o.debtors).toEqual({ count: 1, sum: som(60_000) });
+    expect(o.debtors).toEqual({ count: 1, sum: som(60_000), archived: 0 });
     // «Показатели» выключены.
     expect(o.plates.kmiss).toBeNull();
     // Без права «Видеть плату за обслуживание» должников не видно.
@@ -595,7 +595,7 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
     expect(own.top.map((t) => t.id)).toEqual([cpOne]);
     expect((await revenue(hr)).items.map((r) => r.id)).toEqual([cpOne]);
     // «Должники по обслуживанию» — тоже только свои контрагенты: у разового контрагента долга нет.
-    expect((await summary(hr)).debtors).toEqual({ count: 0, sum: 0 });
+    expect((await summary(hr)).debtors).toEqual({ count: 0, sum: 0, archived: 0 });
 
     // Область «Все» в «Контрагентах» и «Свои» в «Проектах»: обслуживание и разовые услуги всех
     // контрагентов, транши — только видимых проектов (проект ИП Садыков ведёт главный бухгалтер).
@@ -615,7 +615,7 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
       expect(wide).toMatchObject({ fee: som(60_000), proj: 0, svc: som(4_000) });
       // У ИП Садыков других поступлений нет — в списке его нет.
       expect((await revenue(hr)).items.map((r) => r.id)).toEqual([cpA, cpOne]);
-      expect((await summary(hr)).debtors).toEqual({ count: 1, sum: som(60_000) });
+      expect((await summary(hr)).debtors).toEqual({ count: 1, sum: som(60_000), archived: 0 });
       await scope('projects', 'all');
       expect((await overview(hr)).proj).toBe(som(50_000));
     } finally {

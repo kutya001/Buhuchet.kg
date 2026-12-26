@@ -332,6 +332,7 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
       deleteOperation(tx, await lockOperation(tx, other, undefined), 'Внесли по ошибке', {
         scope: undefined,
         t,
+        today: TODAY,
       }),
     );
     const all = await journal();
@@ -414,7 +415,9 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
     // Часть общего поступления так не удаляют и не меняют.
     const partId = part.id;
     await expect(
-      inA(async (tx) => deleteFeePayment(tx, await feePaymentOf(tx, partId, undefined, true), 'x')),
+      inA(async (tx) =>
+        deleteFeePayment(tx, await feePaymentOf(tx, partId, undefined, true), 'x', TODAY),
+      ),
     ).rejects.toEqual(feeRefused('fee_payment_receipt_part'));
   });
 
@@ -640,7 +643,7 @@ describe.skipIf(!databaseAvailable())('Журнал финансовых опе�
     });
     expect(card!.payment).toMatchObject({ amount: som(2_000), edited: true });
     await inA(async (tx) =>
-      deleteFeePayment(tx, await feePaymentOf(tx, id, undefined, true), 'Внесли по ошибке'),
+      deleteFeePayment(tx, await feePaymentOf(tx, id, undefined, true), 'Внесли по ошибке', TODAY),
     );
     const after = await inA((tx) => feePaymentCard(tx, id, undefined));
     expect(after!.payment.deleteReason).toBe('Внесли по ошибке');

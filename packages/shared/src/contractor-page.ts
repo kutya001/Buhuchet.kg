@@ -318,6 +318,8 @@ export const PageFee = z.object({
       status: z.enum(['unpaid', 'partial', 'paid', 'wait']),
     }),
   ),
+  /** «Возвращено» в «Истории оплат» (версия 223, П8), сначала поздние. */
+  backs: z.array(z.object({ date: IsoDate, amount: Tyiyn })),
 });
 
 /** «Показатели»: показатели контрагента и их значения по месяцам до текущего. */

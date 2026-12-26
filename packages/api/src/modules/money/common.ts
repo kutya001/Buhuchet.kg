@@ -1,5 +1,6 @@
 import {
   contractorScope,
+  FeeRefusedError,
   MoneyRefusedError,
   orgMenuSettings,
   withOrgContext,
@@ -17,6 +18,7 @@ import type { Context } from 'hono';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
+import { feeFail } from '../fees/common';
 import { orgContextOf } from '../../middleware/access';
 
 /** Область «Свои контрагенты» группы «Финансовые операции» над контрагентом. */
@@ -59,6 +61,9 @@ export async function withMoneyErrors<T>(run: () => Promise<T>): Promise<T> {
   try {
     return await run();
   } catch (e) {
+    // Части за обслуживание в общем поступлении проверяет модуль платы (версия 223, П8).
+    if (e instanceof FeeRefusedError)
+      feeFail(e.status, e.code, { ...(e.field ? { field: e.field } : {}), ...(e.params ?? {}) });
     if (e instanceof MoneyRefusedError) {
       const { variant, ...params } = e.params;
       const key = (variant ? `${e.code}.${variant}` : e.code) as MoneyMessageKey;

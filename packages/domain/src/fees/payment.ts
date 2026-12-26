@@ -3,6 +3,7 @@ import { formatSom, type Tyiyn } from '../common/money';
 import { monthLabel, type YearMonth } from '../common/months';
 import type { Translate } from '../l10n/texts';
 import {
+  advanceReturned,
   advanceSplit,
   feeCharge,
   feeDue,
@@ -70,7 +71,8 @@ export function feePaymentForm<P extends FeePayment>(
     all,
     (m) => feeCharge(c, m),
     base,
-    others.reduce((a, p) => a + paymentAdvance(p), 0),
+    // Возвращённый аванс (версия 223, П8) уже не наш: месяцы он не закрывает.
+    Math.max(0, others.reduce((a, p) => a + paymentAdvance(p), 0) - advanceReturned(others)),
   );
   const rows = all
     .map((month): FeePaymentMonth => {

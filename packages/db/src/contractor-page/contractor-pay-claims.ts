@@ -178,7 +178,7 @@ export async function waitingPayClaims(tx: Tx, contractorId: string): Promise<Wa
           select 1 from ${feePayments} f
            where ${contractorPayClaims.purpose} = 'fee'
              and f.contractor_id = ${contractorPayClaims.contractorId}
-             and f.deleted_at is null
+             and f.deleted_at is null and not f.back
              and f.created_at >= ${contractorPayClaims.createdAt})`,
       ),
     )

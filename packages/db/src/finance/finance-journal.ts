@@ -66,7 +66,8 @@ const j = (name: string) => sql.raw(`"j"."${name}"`);
  * `src: 'svc'`): её оплаты строками журнала не бывают; «Кто внёс» у неё — исполнитель (`performer_id`).
  * Транш проекта — своя строка «Оплата по проекту» (прототип finRows, `src: 'proj'`): `svc_name` — название
  * проекта, `project_id` — проект (видимость и столбец «Проект»). Возврат по проекту (П9 аудита 06.12;
- * прототип v196 finRows: `back` — «Возврат по проекту», знак «−») — та же строка с суммой меньше нуля.
+ * прототип v196 finRows: `back` — «Возврат по проекту», знак «−») — та же строка с суммой меньше нуля; так же
+ * и возврат аванса за обслуживание (версия 223, П8). `moved` — запись перенесена другому контрагенту (П7).
  */
 const JOURNAL = sql`(
   select 'op:' || o.id::text as key, 'op' as src, o.id as ref_id, o.contractor_id, o.kind,
@@ -74,26 +75,28 @@ const JOURNAL = sql`(
     o.op_date, o.amount, o.total, o.cancelled_at is not null as deleted, o.edited,
     o.holder_kind, o.holder_employee_id, o.report_id, o.self, o.ref_operation_id,
     null::uuid as receipt_id, o.note, o.created_by, o.created_at, o.updated_by, o.updated_at,
-    null::uuid as performer_id, null::text as svc_name, null::uuid as project_id
+    null::uuid as performer_id, null::text as svc_name, null::uuid as project_id,
+    o.moved_to_id is not null as moved
   from ${moneyOperations} o
   union all
-  select 'fee:' || f.id::text, 'fee', f.id, f.contractor_id, 'fee', 'fee', f.paid_on, f.amount,
+  select 'fee:' || f.id::text, 'fee', f.id, f.contractor_id, 'fee', 'fee', f.paid_on,
+    case when f.back then -f.amount else f.amount end,
     null::bigint, f.deleted_at is not null, f.edited, 'org', null::uuid, null::uuid, false, null::uuid,
     f.operation_id, f.note, f.created_by, f.created_at, f.updated_by, f.updated_at, null::uuid, null::text,
-    null::uuid
+    null::uuid, f.moved_to_id is not null
   from ${feePayments} f
   union all
   select 'svc:' || s.id::text, 'svc', s.id, s.contractor_id, 'svc', 'proj', s.service_date, s.amount,
     null::bigint, s.deleted_at is not null, s.edited, 'org', null::uuid, null::uuid, false, null::uuid,
     null::uuid, s.description, s.created_by, s.created_at, s.updated_by, s.updated_at,
-    s.performer_employee_id, s.name, null::uuid
+    s.performer_employee_id, s.name, null::uuid, false
   from ${oneOffServices} s
   union all
   select 'pt:' || pp.id::text, 'pt', pp.id, jpr.contractor_id, 'pt', 'proj', pp.paid_on,
     case when pp.back then -pp.amount else pp.amount end,
     null::bigint, pp.deleted_at is not null, pp.edited, 'org', null::uuid, null::uuid, false, null::uuid,
     null::uuid, pp.note, pp.created_by, pp.created_at, pp.updated_by, pp.updated_at, null::uuid,
-    jpr.name, pp.project_id
+    jpr.name, pp.project_id, pp.moved_to_id is not null
   from ${projectPayments} pp join ${projects} jpr on jpr.id = pp.project_id
 ) j`;
 
@@ -203,15 +206,18 @@ function whatOf(t: ListTexts, fee: boolean): SQL {
     when 'corr' then case when exists (select 1 from ${moneyOperations} jr where jr.id = ${j('ref_operation_id')} and jr.kind = 'in') then replace(${lit(t, 'fin.basis.corr')}, '{date}', (select to_char(jo.op_date, 'DD.MM.YYYY') from ${moneyOperations} jo where jo.id = ${j('ref_operation_id')})) || case when ${j('note')} = '' then '' else ': ' || ${j('note')} end else coalesce(nullif(${j('note')}, ''), '—') end
     when 'svc' then ${j('svc_name')}
     when 'pt' then ${j('svc_name')} || case when ${j('note')} = '' then '' else ' · ' || ${j('note')} end
-    when 'fee' then case when ${feeMonths} is null then ${lit(t, 'fin.j.fee_adv')} else replace(${lit(t, 'fin.j.fee_months')}, '{months}', ${feeMonths}) || case when ${feeAdv} > 0 then replace(${lit(t, 'fin.j.fee_more_adv')}, '{amount}', ${somUnitText(feeAdv)}) else '' end end || case when ${j('receipt_id')} is not null then ${lit(t, 'fin.j.from_receipt')} else '' end
+    when 'fee' then case when ${j('amount')} < 0 then ${lit(t, 'fin.j.fee_back')} || case when ${j('note')} = '' then '' else ' · ' || ${j('note')} end when ${feeMonths} is null then ${lit(t, 'fin.j.fee_adv')} else replace(${lit(t, 'fin.j.fee_months')}, '{months}', ${feeMonths}) || case when ${feeAdv} > 0 then replace(${lit(t, 'fin.j.fee_more_adv')}, '{amount}', ${somUnitText(feeAdv)}) else '' end end || case when ${j('receipt_id')} is not null then ${lit(t, 'fin.j.from_receipt')} else '' end
     else ${j('note')} end`;
 }
 
-/** Вид строки: у «Оплатил контрагент сам» — свой (прототип OP_SELF), у возврата по проекту — `ptb` (OP_PTB). */
-const CAT = sql<string>`case when ${j('kind')} = 'pay' and ${j('self')} then 'self' when ${j('kind')} = 'pt' and ${j('amount')} < 0 then 'ptb' else ${j('kind')} end`;
+/**
+ * Вид строки: у «Оплатил контрагент сам» — свой (прототип OP_SELF), у возврата по проекту — `ptb` (OP_PTB), у
+ * возврата аванса — `feeb` (версия 223, П8).
+ */
+const CAT = sql<string>`case when ${j('kind')} = 'pay' and ${j('self')} then 'self' when ${j('kind')} = 'pt' and ${j('amount')} < 0 then 'ptb' when ${j('kind')} = 'fee' and ${j('amount')} < 0 then 'feeb' else ${j('kind')} end`;
 
 const catLabel = (t: ListTexts) =>
-  sql`case ${CAT} when 'self' then ${lit(t, 'money.op.self')} when 'fee' then ${lit(t, 'files.kind.fee_payment')} when 'svc' then ${lit(t, 'files.kind.one_off_service')} when 'pt' then ${lit(t, 'fin.pt.kind')} when 'ptb' then ${lit(t, 'fin.pt.back')} ${sql.join(
+  sql`case ${CAT} when 'self' then ${lit(t, 'money.op.self')} when 'fee' then ${lit(t, 'files.kind.fee_payment')} when 'feeb' then ${lit(t, 'fin.fee.back')} when 'svc' then ${lit(t, 'files.kind.one_off_service')} when 'pt' then ${lit(t, 'fin.pt.kind')} when 'ptb' then ${lit(t, 'fin.pt.back')} ${sql.join(
     ['in', 'pay', 'bonus', 'refund', 'back', 'corr', 'xfer'].map(
       (k) => sql` when ${dictLiteral(k)} then ${lit(t, `money.op.${k}`)}`,
     ),
@@ -239,7 +245,10 @@ const OWN_KINDS = sql.raw(
 const FILES = sql<number>`((select count(*)::int from ${files} jf where jf.source_id = ${j('ref_id')} and jf.state = 'ready' and jf.source_kind in (${OWN_KINDS})) + (select count(*)::int from ${fileLinks} jl join ${files} jlf on jlf.id = jl.file_id and jlf.state = 'ready' where jl.source_id = ${j('ref_id')} and jl.source_kind in (${OWN_KINDS})) + case when ${j('src')} = 'svc' then (select count(*)::int from ${files} jf join ${oneOffServicePayments} jsp on jsp.id = jf.source_id where jsp.service_id = ${j('ref_id')} and jf.state = 'ready' and jf.source_kind = 'one_off_service_payment') + (select count(*)::int from ${fileLinks} jl join ${oneOffServicePayments} jsp on jsp.id = jl.source_id join ${files} jlf on jlf.id = jl.file_id and jlf.state = 'ready' where jsp.service_id = ${j('ref_id')} and jl.source_kind = 'one_off_service_payment') else 0 end)`;
 
 /** Получено по разовой услуге: действующие оплаты (прототип `svcPaid`). */
-const SVC_PAID = sql`(select coalesce(sum(sp.amount), 0)::bigint from ${oneOffServicePayments} sp where sp.service_id = ${j('ref_id')} and sp.deleted_at is null)`;
+const SVC_PAID = sql`(select coalesce(sum(case when sp.back then -sp.amount else sp.amount end), 0)::bigint from ${oneOffServicePayments} sp where sp.service_id = ${j('ref_id')} and sp.deleted_at is null)`;
+
+/** Возвращено по разовой услуге (версия 223, П8): метка «возврат» у статуса оплаты. */
+const SVC_BACK = sql`(select coalesce(sum(sp.amount), 0)::bigint from ${oneOffServicePayments} sp where sp.service_id = ${j('ref_id')} and sp.back and sp.deleted_at is null)`;
 
 /** «Оплата» разовой услуги (прототип finCols `st`, `svcStatus`); у других строк — нет. */
 const SVC_STATUS = sql<
@@ -342,7 +351,7 @@ export function finJournalColumns(o: Pick<FinJournalOptions, 't' | 'fee'>): List
       label: 'fin.j.col.amount',
       value: SIGNED,
       total: true,
-      display: sql`case when ${j('kind')} = 'svc' then '' when ${j('kind')} in ('pay', 'bonus', 'refund') and not ${j('self')} then chr(8722) when ${j('kind')} in ('corr', 'pt') then case when ${j('amount')} < 0 then chr(8722) else '+' end when ${j('kind')} in ('xfer') or ${j('self')} then '' else '+' end || ${moneyText(sql`abs(${j('amount')})`)}`,
+      display: sql`case when ${j('kind')} = 'svc' then '' when ${j('kind')} in ('pay', 'bonus', 'refund') and not ${j('self')} then chr(8722) when ${j('kind')} in ('corr', 'pt', 'fee') then case when ${j('amount')} < 0 then chr(8722) else '+' end when ${j('kind')} in ('xfer') or ${j('self')} then '' else '+' end || ${moneyText(sql`abs(${j('amount')})`)}`,
     },
     st: {
       type: 'enum',
@@ -452,10 +461,14 @@ export interface FinJournalRow {
   rep: string | null;
   per: string | null;
   note: string;
+  /** Возврат аванса за обслуживание или по проекту. */
+  back: boolean;
+  /** Перенесена другому контрагенту (версия 223, П7). */
+  moved: boolean;
   /** Оплата за обслуживание — часть общего поступления. */
   receiptPart: boolean;
   /** Разовая услуга: статус оплаты и получено по ней (прототип finCols `st`); у остальных — null. */
-  service: { status: 'unpaid' | 'partial' | 'paid'; paid: Tyiyn } | null;
+  service: { status: 'unpaid' | 'partial' | 'paid'; paid: Tyiyn; back: Tyiyn } | null;
   /** Проект транша (столбец «Проект», «Открыть источник»); у остальных — null. */
   project: { id: string; name: string } | null;
   /** Контрагент в архиве — для замков меню строки (прототип `opLock`). */
@@ -490,6 +503,8 @@ function journalFields(o: FinJournalOptions) {
     performerName: sql<string | null>`${jp.shortName}`,
     svcStatus: SVC_STATUS,
     svcPaid: sql<string | null>`case when ${j('src')} = 'svc' then ${SVC_PAID}::text end`,
+    svcBack: sql<string | null>`case when ${j('src')} = 'svc' then ${SVC_BACK}::text end`,
+    moved: sql<boolean>`${j('moved')}`,
     projectId: sql<string | null>`${j('project_id')}`,
     projectName: sql<string | null>`case when ${j('src')} = 'pt' then ${j('svc_name')} end`,
     createdAt: sql<string>`to_json(${j('created_at')}) #>> '{}'`,
@@ -544,11 +559,14 @@ function toJournalRow(r: JournalData): FinJournalRow {
     rep: (r.rep as string | null) ?? null,
     per: (r.per as string | null) ?? null,
     note: (r.note as string | null) ?? '',
+    back: (r.src === 'fee' || r.src === 'pt') && amount < 0,
+    moved: Boolean(r.moved),
     receiptPart: Boolean(r.receiptPart),
     service: r.svcStatus
       ? {
           status: r.svcStatus as 'unpaid' | 'partial' | 'paid',
           paid: Number(r.svcPaid ?? 0),
+          back: Number(r.svcBack ?? 0),
         }
       : null,
     project: r.projectId
@@ -916,7 +934,7 @@ export async function finSummary(
   // Прототип renderFin: `pj` — оплаты действующих услуг за месяц; счётчик вкладки — не «Оплачено».
   // ОТКЛОНЕНИЕ: docs/deviations.md#В-35 — плашка, как и счётчик, по контрагентам области.
   const services = sql`${oneOffServices} join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)}`;
-  const servicePaid = sql`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null)`;
+  const servicePaid = sql`(select coalesce(sum(case when p.back then -p.amount else p.amount end), 0) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null)`;
   const [row] = await tx
     .select({
       received: sql<string>`coalesce(sum(${j('amount')}) filter (where ${j('kind')} = 'in'), 0)::text`,
@@ -928,7 +946,7 @@ export async function finSummary(
         ? sql<string>`'0'`
         : sql<string>`coalesce(sum(${j('amount')}) filter (where ${j('kind')} = 'pt'${o.projects.visible ? sql` and ${j('project_id')} in ${o.projects.visible}` : sql``}), 0)::text`,
       svcReceived: o.proj
-        ? sql<string>`(select coalesce(sum(p.amount), 0) from ${oneOffServicePayments} p join ${oneOffServices} on ${oneOffServices.id} = p.service_id join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where p.deleted_at is null and ${inMonth(sql.raw('p.paid_on'))} and ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)})::text`
+        ? sql<string>`(select coalesce(sum(case when p.back then -p.amount else p.amount end), 0) from ${oneOffServicePayments} p join ${oneOffServices} on ${oneOffServices.id} = p.service_id join ${contractors} on ${contractors.id} = ${oneOffServices.contractorId} where p.deleted_at is null and ${inMonth(sql.raw('p.paid_on'))} and ${and(sql`${oneOffServices.deletedAt} is null`, o.scope)})::text`
         : sql<string>`'0'`,
       svcOpen: o.proj
         ? sql<number>`(select count(*) from ${services} and ${servicePaid} < ${oneOffServices.amount})::int`

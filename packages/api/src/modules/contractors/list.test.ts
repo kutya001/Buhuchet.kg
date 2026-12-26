@@ -240,6 +240,7 @@ describe.skipIf(!databaseAvailable())(
         archived: 1,
         // «Плата за обслуживание» выключена — плашек «Должники» и «Без стоимости обслуживания» нет.
         debtors: null,
+        archivedDebtors: null,
         noFee: null,
         scopeAll: true,
         orgEmpty: false,

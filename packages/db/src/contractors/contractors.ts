@@ -519,10 +519,13 @@ function fromContractors(tx: Tx, fields: object, sf?: SQL, fd?: SQL | null) {
   return fd ? withSf.leftJoin(fd, sql`${FEE_DEBT.id} = ${contractors.id}`) : withSf;
 }
 
-/** Долг за обслуживание строки: 0, если долга нет (контрагента нет в таблице `fd`). */
-const FEE_DEBT_VALUE = sql<number>`coalesce(${FEE_DEBT.debt}, 0)`;
+/**
+ * Долг за обслуживание строки: 0, если долга нет (контрагента нет в таблице `fd`). У архивного — всё
+ * неоплаченное, и со сроком впереди: новых сроков у него не будет (версия 223, П1; прототип `cpOwed`).
+ */
+const FEE_DEBT_VALUE = sql<number>`coalesce(case when ${contractors.serviceStatus} = 'archived' then ${FEE_DEBT.owed} else ${FEE_DEBT.debt} end, 0)`;
 /** Досчитано задним числом со сроком впереди (доработки 10.12.2026, блок 2, пункт 6). */
-const FEE_SOON_VALUE = sql<number>`coalesce(${FEE_DEBT.soon}, 0)`;
+const FEE_SOON_VALUE = sql<number>`case when ${contractors.serviceStatus} = 'archived' then 0 else coalesce(${FEE_DEBT.soon}, 0) end`;
 /**
  * Столбец «Долг за обслуживание» — просроченный и досчитанный вместе (прототип v202: `feeDebt + feeSoon`);
  * красным — только просроченный, «Должники» — по нему же.
@@ -944,7 +947,8 @@ function listScope(query: Pick<ListQuery, 'filters'>, o: ContractorListOptions):
   const parts: (SQL | undefined)[] = [o.scope];
   if (o.tab === 'mine') parts.push(eq(contractors.responsibleEmployeeId, o.employeeId));
   if (o.tab === 'debtors') parts.push(o.fee ? sql`${FEE_DEBT_VALUE} > 0` : sql`false`);
-  if (!o.archived && !Object.hasOwn(query.filters, 'service'))
+  // Архивный с долгом виден на вкладке «Должники» (версия 223, П1).
+  if (!o.archived && o.tab !== 'debtors' && !Object.hasOwn(query.filters, 'service'))
     parts.push(ne(contractors.serviceStatus, 'archived'));
   return and(...parts);
 }
@@ -1049,7 +1053,8 @@ export async function exportContractors(
 
 /**
  * Счётчики вкладок (прототип cpsTabs): «Все» — в области, «Мои контрагенты» — свои, «Должники» — в
- * области с долгом за обслуживание (null — плата не видна: `fee` не передан); без архива.
+ * области с долгом за обслуживание, и архивные (null — плата не видна: `fee` не передан); «Все» и «Мои» — без
+ * архива.
  */
 export async function contractorTabCounts(
   tx: Tx,
@@ -1070,7 +1075,7 @@ export async function contractorTabCounts(
       .select({ n: count() })
       .from(contractors)
       .innerJoin(fd, sql`${FEE_DEBT.id} = ${contractors.id}`)
-      .where(and(live, scope, sql`${FEE_DEBT.debt} > 0`));
+      .where(and(scope, sql`${FEE_DEBT_VALUE} > 0`));
     debtors = Number(row?.n ?? 0);
   }
   return { all: Number(all?.n ?? 0), mine: Number(mine?.n ?? 0), debtors };
@@ -1093,6 +1098,8 @@ export interface ContractorSummary {
    * сумма долгов; null — плата не видна.
    */
   debtors: { count: number; sum: number } | null;
+  /** «В архиве с долгом» (версия 223, П1): сколько и сумма; null — плата не видна. */
+  archivedDebtors: { count: number; sum: number } | null;
   /**
    * «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2): постоянные не в архиве без ставок
    * в журнале тарифов; null — плата не видна.
@@ -1127,12 +1134,14 @@ export async function contractorSummary(
       paused: n(sql`${contractors.serviceStatus} = 'paused'`),
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
-      debtors: n(sql`${live} and ${debt} > 0`),
-      noFee: n(sql`${live} and ${contractors.kind} = 'regular' and ${NO_TARIFF}`),
-      debtSum:
-        sql<number>`coalesce(sum(case when ${live} then ${debt} else 0 end), 0)::bigint`.mapWith(
+      debtors: n(sql`${debt} > 0`),
+      arcDebtors: n(sql`not ${live} and ${debt} > 0`),
+      arcDebtSum:
+        sql<number>`coalesce(sum(case when ${live} then 0 else ${debt} end), 0)::bigint`.mapWith(
           Number,
         ),
+      noFee: n(sql`${live} and ${contractors.kind} = 'regular' and ${NO_TARIFF}`),
+      debtSum: sql<number>`coalesce(sum(${debt}), 0)::bigint`.mapWith(Number),
     })
     .from(contractors)
     .leftJoin(sf, sql`${SOCFUND_LIST.id} = ${contractors.id}`)
@@ -1153,6 +1162,7 @@ export async function contractorSummary(
     oneoff: r.oneoff,
     archived: r.archived,
     debtors: fd ? { count: r.debtors, sum: r.debtSum } : null,
+    archivedDebtors: fd ? { count: r.arcDebtors, sum: r.arcDebtSum } : null,
     noFee: o.fee ? r.noFee : null,
   };
 }

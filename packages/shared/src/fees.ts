@@ -130,6 +130,8 @@ export const ContractorFees = z.object({
       id: Uuid,
       date: IsoDate,
       amount: Tyiyn,
+      /** Возврат аванса (версия 223, П8): сумма положительная, на экране — со знаком «−». */
+      back: z.boolean(),
       allocation: z.array(AllocationItem),
       /** Часть за обслуживание из общего поступления от контрагента. */
       fromReceipt: z.boolean(),
@@ -167,6 +169,8 @@ export const ContractorFees = z.object({
   ),
   /** «Принять оплату за обслуживание»: права «Видеть плату» и «Менять журнал тарифов», есть начисления. */
   canAccept: z.boolean(),
+  /** «Вернуть аванс» (версия 223, П8): те же права, есть аванс; и у контрагента в архиве. */
+  canRefund: z.boolean(),
   /** «Новая ставка»: право «Менять журнал тарифов», контрагент не разовый и не в архиве. */
   canTariff: z.boolean(),
   /** «Изменить ставку» у записей журнала: то же право, контрагент не разовый и не в архиве. */
@@ -442,6 +446,27 @@ export const FeePaymentRequest = z.strictObject({
   requestKey: Uuid.optional(),
 });
 export type FeePaymentRequest = z.input<typeof FeePaymentRequest>;
+
+/** Окно «Вернуть аванс» (версия 223, П8): весь аванс, счета и счёт последней оплаты контрагента. */
+export const FeeRefundForm = z.object({
+  contractor: z.object({ id: Uuid, name: z.string() }),
+  advance: Tyiyn,
+  from: z.array(z.object({ key: z.string(), label: z.string() })),
+  current: z.string(),
+  today: IsoDate,
+});
+export type FeeRefundForm = z.infer<typeof FeeRefundForm>;
+
+/** «Вернуть»: сумма, дата, с какого счёта и причина; файлы окно загрузит к записи после ответа. */
+export const FeeRefundRequest = z.strictObject({
+  amount: Positive,
+  date: IsoDate,
+  from: z.string().max(60),
+  reason: z.string().trim().max(MONEY_NOTE_MAX),
+  files: z.number().int().min(0).max(FEE_FILES_MAX).default(0),
+  requestKey: Uuid.optional(),
+});
+export type FeeRefundRequest = z.input<typeof FeeRefundRequest>;
 
 export const FeePaymentSaved = z.object({ id: Uuid });
 export type FeePaymentSaved = z.infer<typeof FeePaymentSaved>;

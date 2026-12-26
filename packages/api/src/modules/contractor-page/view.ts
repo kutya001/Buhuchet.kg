@@ -242,6 +242,10 @@ export async function contractorPageBody(
             status:
               m.status !== 'paid' && lastWaiting('fee', m.month) ? ('wait' as const) : m.status,
           })),
+        backs: found.payments
+          .filter((p) => p.back)
+          .map((p) => ({ date: p.date, amount: p.amount }))
+          .toSorted((a, b) => b.date.localeCompare(a.date)),
       };
     }
   }

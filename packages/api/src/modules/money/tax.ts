@@ -20,6 +20,7 @@ import {
   saveMoneySettings,
   type ReportCard as ReportCardData,
   type Tx,
+  taxLeftOf,
 } from '@buhuchet/db';
 import {
   canSeeContractor,
@@ -79,9 +80,10 @@ const body = <S>(schema: S) => ({ required: true, content: json(schema) });
 async function receiptFeeAllowed(
   tx: Tx,
   c: Context<AppEnv>,
-  cp: { id: string; paysTo: 'emp' | 'org'; neverServed: boolean },
+  cp: { id: string; paysTo: 'emp' | 'org'; neverServed: boolean; archived: boolean },
 ): Promise<boolean> {
-  if (cp.paysTo !== 'org' || cp.neverServed) return false;
+  // Контрагент в архиве платит за обслуживание отдельно (версия 223, П1; прототип inDlg `feeOk`).
+  if (cp.paysTo !== 'org' || cp.neverServed || cp.archived) return false;
   const subject = subjectOf(c);
   // Записать оплату за обслуживание — право «Менять журнал тарифов» (ТЗ «Роли и права»).
   if (!hasPermission(subject, 'tariff')) return false;
@@ -239,7 +241,10 @@ export function contractorMoneyHandler(
           revision: o.revision,
           edited: o.edited,
         })),
-      canReceive: hasPermission(subject, 'money') && !cp.archived,
+      // У архивного — пока есть неоплаченные налоги (версия 223, П1; прототип `cpInOk`).
+      canReceive:
+        hasPermission(subject, 'money') &&
+        (!cp.archived || view.reports.some((r) => taxLeftOf(r) > 0)),
       actions,
     };
     return c.json(body, 200);
@@ -285,6 +290,7 @@ export function receiptFormHandler(deps: ApiDeps): RouteHandler<typeof receiptFo
         paysTo: out.cp.paysTo,
         holder: out.cp.responsibleName,
         needReceiptFile: out.cp.needReceiptFile,
+        archived: out.cp.archived,
         // «Платит одной суммой» — только тому, кто видит плату (как переключатель на «Основном»).
         oneSum: !!out.fee && out.cp.oneSum,
       },
@@ -595,7 +601,8 @@ export async function reportCardMoney(
   const sum = card.amount ?? 0;
   const waits = !card.superseded && card.status !== 'not_required' && sum > 0 && card.paid < sum;
   const canPay = fin && waits;
-  const canReceive = canPay && !contractor!.archived;
+  // У архивного — пока под отчёт получено не всё (версия 223, П1; прототип `canRecv`).
+  const canReceive = canPay && (!contractor!.archived || sum > Math.max(card.paid, m.received));
   const live = payments.filter((p) => !p.cancelled);
   const mayCancel =
     fin && hasPermission(subject, 'rollback') && !card.superseded && live.length > 0;

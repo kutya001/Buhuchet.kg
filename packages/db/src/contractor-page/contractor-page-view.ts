@@ -410,6 +410,7 @@ export async function pageFiles(
       payEvent: payReport.eventDate,
       feeAmount: feePayments.amount,
       feeDate: feePayments.paidOn,
+      feeBack: feePayments.back,
       serviceName: oneOffServices.name,
       projectName: projects.name,
       folderId: files.folderId,
@@ -572,6 +573,7 @@ function pageFileSourceOf(r: {
   payStart: string | null;
   payEvent: string | null;
   feeAmount: number | string | null;
+  feeBack: boolean | null;
   feeDate: string | null;
   serviceName: string | null;
   projectName: string | null;
@@ -618,7 +620,12 @@ function pageFileSourceOf(r: {
         : null;
     case 'fee_payment':
       return r.feeAmount !== null && r.feeDate
-        ? { kind: 'fee_payment', amount: Number(r.feeAmount), date: r.feeDate }
+        ? {
+            kind: 'fee_payment',
+            amount: Number(r.feeAmount),
+            date: r.feeDate,
+            back: r.feeBack === true,
+          }
         : null;
     case 'one_off_service':
     case 'one_off_service_payment':

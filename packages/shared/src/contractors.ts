@@ -597,6 +597,8 @@ export const ContractorSummary = z.object({
    * плата не видна.
    */
   debtors: z.object({ count: z.number().int().nonnegative(), sum: Tyiyn }).nullable(),
+  /** Плашка «В архиве с долгом» (версия 223, П1): только когда есть; null — плата не видна. */
+  archivedDebtors: z.object({ count: z.number().int().nonnegative(), sum: Tyiyn }).nullable(),
   /**
    * «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2): постоянные не в архиве без ставок;
    * null — плата не видна.

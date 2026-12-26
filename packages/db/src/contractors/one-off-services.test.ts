@@ -372,7 +372,7 @@ describe.skipIf(!databaseAvailable())('Разовые услуги', () => {
         amount: som(8_000),
         signed: som(8_000),
         by: 'Алишер Т.',
-        service: { status: 'partial', paid: som(1_000) },
+        service: { status: 'partial', paid: som(1_000), back: 0 },
       }),
     );
     expect((await journal({ tab: 'all' })).rows.some((r) => r.id === id)).toBe(true);

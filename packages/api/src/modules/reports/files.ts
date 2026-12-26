@@ -8,7 +8,8 @@ import { reportScopeOf } from './common';
  * fileDlg, submitDlg, repConfDlg): видит тот, кто видит отчёт (право «Просматривать отчёты» и область
  * «Свои»), по правам Файлового менеджера и области контрагента отчёта. Прикрепить и удалить может
  * любой с правами Файлового менеджера, как в прототипе (`reportActions`: «Прикрепить файл» — только
- * «Загружать файлы»); у контрагента в архиве — только просмотр. История — у отчёта.
+ * «Загружать файлы»), и у контрагента в архиве: его несданные отчёты доводят до конца (версия 223, П1). История — у
+ * отчёта.
  */
 export const reportFileSource: FileSource = {
   async resolve(tx, subject, id) {
@@ -18,7 +19,7 @@ export const reportFileSource: FileSource = {
     const { contractor } = report;
     return {
       contractor: { id: contractor.id, responsibleEmployeeId: contractor.responsibleEmployeeId },
-      editable: !contractor.archived,
+      editable: true,
       history: () => ({ entity: 'report', entityId: report.id, contractorId: contractor.id }),
     };
   },

@@ -111,7 +111,7 @@ export type PageFileSource =
   | { kind: 'receipt'; amount: Tyiyn; date: IsoDate }
   | { kind: 'service'; name: string }
   | { kind: 'project'; name: string }
-  | { kind: 'fee_payment'; amount: Tyiyn; date: IsoDate };
+  | { kind: 'fee_payment'; amount: Tyiyn; date: IsoDate; back?: boolean };
 
 /**
  * Подпись «к чему относится» (прототип `pubFiles`): «НДС · 09.2026», «Из свидетельства и выписки»,
@@ -155,7 +155,7 @@ export function pageFileRel(src: PageFileSource, t: Translate): string {
     case 'project':
       return t('pub.files.rel.project', { name: src.name });
     case 'fee_payment':
-      return t('pub.files.rel.fee_payment', {
+      return t(src.back ? 'pub.files.rel.fee_refund' : 'pub.files.rel.fee_payment', {
         amount: formatSomWithUnit(src.amount),
         date: formatDateRu(src.date),
       });

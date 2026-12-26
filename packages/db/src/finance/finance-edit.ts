@@ -1,4 +1,5 @@
 import {
+  archivedFeeLimit,
   closesWithMonth,
   contractorFees,
   feePaymentErrorCode,
@@ -27,14 +28,21 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import {
+  assertArchivedLimit,
+  assertRefundCovered,
+  checkFeeRefund,
+  feeRefundAccounts,
+  feeShort,
   feeSubject,
   feeToOptions,
   FeeRefusedError,
   insertReceiptFeePayments,
+  lockFeeAccounts,
   receiptFeeLeft,
   receiptFeeParts,
   receiptFeeRows,
   type FeeSubject,
+  type FeeRefundAccount,
   type FeeToOption,
   type ReceiptFeeMonth,
 } from '../fees/fees';
@@ -49,6 +57,7 @@ import { writeHistory, type HistoryEntry } from '../history';
 import { somUnitText, type ListTexts } from '../list';
 import {
   availableOf,
+  checkArchivedReceipt,
   MoneyRefusedError,
   receiptFormRows,
   reportLabel,
@@ -403,7 +412,6 @@ export async function editReceipt(
 ): Promise<{ changed: boolean }> {
   if (op.kind !== 'in') throw new RecordNotFoundError('money_operation', op.id);
   if (op.cancelledAt) throw new MoneyRefusedError('op_deleted');
-  if (c.archived) throw new MoneyRefusedError('op_archived');
   if (op.version !== input.version)
     throw new RecordChangedError('money_operation', op.id, op.version);
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
@@ -434,6 +442,21 @@ export async function editReceipt(
     if (!r) throw new MoneyRefusedError('receipt_row_invalid', 400, 'rows');
     if (x.amount > r.left) throw new MoneyRefusedError('receipt_row_over', 400, 'rows');
   }
+  const tax0 = Number(op.amount);
+  const allocs0 = await tx
+    .select({ reportId: moneyAllocations.reportId, amount: moneyAllocations.amount })
+    .from(moneyAllocations)
+    .where(eq(moneyAllocations.operationId, op.id))
+    .orderBy(asc(moneyAllocations.reportId));
+  if (c.archived) {
+    const feeLeft = feeVisible
+      ? [...(await receiptFeeLeft(tx, c.id, ctx.today, op.id)).values()].reduce((a, x) => a + x, 0)
+      : feeSum;
+    checkArchivedReceipt(total, detail, {
+      left: [...open.values()].reduce((a, r) => a + r.left, 0) + feeLeft,
+      advance: Math.max(0, tax0 - allocs0.reduce((a, x) => a + Number(x.amount), 0)),
+    });
+  }
   const feeChanged = feeVisible && feeLabel(fee) !== feeLabel(fee0);
   if (feeChanged && fee.length) {
     if (new Set(fee.map((x) => x.month)).size !== fee.length) {
@@ -460,11 +483,6 @@ export async function editReceipt(
       throw new MoneyRefusedError('op_holder_invalid', 400, 'holder');
     }
   }
-  const allocs0 = await tx
-    .select({ reportId: moneyAllocations.reportId, amount: moneyAllocations.amount })
-    .from(moneyAllocations)
-    .where(eq(moneyAllocations.operationId, op.id))
-    .orderBy(asc(moneyAllocations.reportId));
   const labels = await reportLabels(
     tx,
     [...allocs0.map((a) => a.reportId), ...rows.map((r) => r.reportId)],
@@ -477,7 +495,6 @@ export async function editReceipt(
   const to = [...rows]
     .sort((a, b) => (a.reportId < b.reportId ? -1 : 1))
     .map((x) => ({ report: labels.get(x.reportId) ?? '—', amount: x.amount }));
-  const tax0 = Number(op.amount);
   const sum0 = fee0.reduce((a, x) => a + x.amount, 0);
   const rowsOf = (list: readonly { amount: Tyiyn }[]) => list.reduce((a, x) => a + x.amount, 0);
   // Детализация (прототип allocText): отчёты, обслуживание и аванс — аванс считается, только когда
@@ -533,6 +550,7 @@ export async function editReceipt(
     });
     return { changed: false };
   }
+  const short = feeChanged ? await feeShort(tx, c.id, ctx.today) : 0;
   await tx
     .update(moneyOperations)
     .set({
@@ -565,6 +583,7 @@ export async function editReceipt(
       { operationId: op.id, date: input.date, rows: fee },
       ctx.t,
     );
+    await assertRefundCovered(tx, c.id, ctx.today, short);
   } else if (input.date !== op.opDate && parts0.length) {
     await tx
       .update(feePayments)
@@ -756,6 +775,8 @@ export interface FeePaymentEditForm {
   to: FeeToOption[];
   /** Куда поступили сейчас: если такого счёта больше нет, он — первым (прототип: `sel0.unshift`). */
   current: string;
+  /** Возврат аванса (версия 223, П8): предел — аванс вместе с этим возвратом — и остатки счетов без него. */
+  refund: { max: Tyiyn; accounts: FeeRefundAccount[] } | null;
 }
 
 /** Ключ «Куда поступили» оплаты: `acc:<номер>`, `org` или `owner`. */
@@ -770,6 +791,18 @@ export async function feePaymentEditForm(
   const found = await feeSubject(tx, contractor.id, undefined);
   if (!found) throw new RecordNotFoundError('fee_payment', payment.id);
   const fees = contractorFees(found.subject, found.payments, ctx.today);
+  if (payment.back) {
+    const rest = found.payments.filter((p) => p.id !== payment.id);
+    const { accounts, current } = await feeRefundAccounts(tx, contractor.id, ctx.t, payment.id);
+    return {
+      subject: found.subject,
+      fees,
+      form: { months: [], order: [], unpaid: 0, amount: Number(payment.amount), allocation: [] },
+      to: accounts,
+      current,
+      refund: { max: contractorFees(found.subject, rest, ctx.today).advance, accounts },
+    };
+  }
   const edit = found.payments.find((p) => p.id === payment.id) ?? null;
   const form = feePaymentForm(found.subject, found.payments, fees.debt, ctx.today, edit);
   const to = await feeToOptions(tx, ctx.t);
@@ -777,7 +810,7 @@ export async function feePaymentEditForm(
   if (!to.some((x) => x.key === current)) {
     to.unshift({ key: current, label: payment.toLabel } as FeeToOption);
   }
-  return { subject: found.subject, fees, form, to, current };
+  return { subject: found.subject, fees, form, to, current, refund: null };
 }
 
 /** Ввод «Изменить оплату за обслуживание». */
@@ -808,8 +841,9 @@ export async function editFeePayment(
   if (payment.operationId) throw new FeeRefusedError('fee_payment_receipt_part', 409);
   if (payment.version !== input.version)
     throw new RecordChangedError('fee_payment', payment.id, payment.version);
-  const { form, to: options } = await feePaymentEditForm(tx, locked, ctx);
-  const allocation = savedAllocation(input.allocation);
+  if (payment.back) await lockFeeAccounts(tx);
+  const { subject, form, to: options, refund } = await feePaymentEditForm(tx, locked, ctx);
+  const allocation = payment.back ? [] : savedAllocation(input.allocation);
   if (new Set(allocation.map((x) => x.month)).size !== allocation.length) {
     throw new FeeRefusedError('fee_month_invalid', 400, 'allocation');
   }
@@ -817,7 +851,35 @@ export async function editFeePayment(
   if (allocation.some((x) => !open.has(x.month))) {
     throw new FeeRefusedError('fee_month_invalid', 400, 'allocation');
   }
-  const problem = feePaymentProblem(form.months, input.amount, allocation, input.date, ctx.today);
+  const refundTo = refund
+    ? await checkFeeRefund(
+        tx,
+        { amount: input.amount, date: input.date, from: input.to },
+        {
+          advance: refund.max,
+          accounts: refund.accounts,
+          today: ctx.today,
+          dateWas: payment.paidOn,
+        },
+      )
+    : null;
+  if (!refund) {
+    // В архиве — не больше долга без этой оплаты, но прежнюю сумму уменьшать не заставляем (версия 223, П1).
+    const rest = (await feeSubject(tx, locked.contractor.id, undefined))!.payments.filter(
+      (p) => p.id !== payment.id,
+    );
+    assertArchivedLimit(
+      archivedFeeLimit(
+        subject.archived,
+        contractorFees(subject, rest, ctx.today),
+        Number(payment.amount),
+      ),
+      input.amount,
+    );
+  }
+  const problem = refund
+    ? null
+    : feePaymentProblem(form.months, input.amount, allocation, input.date, ctx.today);
   if (problem) {
     throw new FeeRefusedError(
       feePaymentErrorCode(problem.problem),
@@ -830,7 +892,7 @@ export async function editFeePayment(
       problem.over !== undefined ? { amount: formatSomWithUnit(problem.over) } : undefined,
     );
   }
-  const to = options.find((x) => x.key === input.to);
+  const to = refundTo ?? options.find((x) => x.key === input.to);
   if (!to) throw new FeeRefusedError('fee_to_invalid', 400, 'to');
   const allocs0 = await tx
     .select({ month: feeAllocations.month, amount: feeAllocations.amount })
@@ -884,6 +946,7 @@ export async function editFeePayment(
     });
     return { changed: false };
   }
+  const short = await feeShort(tx, locked.contractor.id, ctx.today);
   await tx
     .update(feePayments)
     .set({
@@ -911,6 +974,7 @@ export async function editFeePayment(
       );
     }
   }
+  await assertRefundCovered(tx, locked.contractor.id, ctx.today, short);
   await writeHistory(tx, {
     entity: 'fee_payment',
     entityId: payment.id,
@@ -930,10 +994,14 @@ export async function deleteFeePayment(
   tx: Tx,
   { payment, contractor }: LockedFeePayment,
   reason: string,
+  today: IsoDate,
+  /** Имя нового контрагента: оплату не удаляют, а переносят (версия 223, П7). */
+  movedTo?: string,
 ): Promise<void> {
   if (payment.deletedAt) throw new FeeRefusedError('fee_payment_deleted', 409);
   if (payment.operationId) throw new FeeRefusedError('fee_payment_receipt_part', 409);
   const why = reason.trim();
+  const short = await feeShort(tx, contractor.id, today);
   await tx
     .update(feePayments)
     .set({
@@ -945,13 +1013,16 @@ export async function deleteFeePayment(
       updatedBy: sql`app.current_user_id()`,
     })
     .where(eq(feePayments.id, payment.id));
+  await assertRefundCovered(tx, contractor.id, today, short);
   await writeHistory(tx, {
     entity: 'fee_payment',
     entityId: payment.id,
     action: 'delete',
     changes: [
+      ...(payment.back ? [{ field: 'back', from: true }] : []),
       { field: 'amount', from: Number(payment.amount) },
       { field: 'paidOn', from: payment.paidOn },
+      ...(movedTo ? [{ field: 'movedTo', to: movedTo }] : []),
     ],
     reason: why,
     contractorId: contractor.id,

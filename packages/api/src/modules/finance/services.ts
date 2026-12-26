@@ -1,6 +1,7 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addServicePayment,
+  closedMonthsOf,
   contractorScope,
   createOneOffService,
   deleteOneOffService,
@@ -8,6 +9,8 @@ import {
   editOneOffService,
   editServicePayment,
   listSourceFiles,
+  movedMarks,
+  monthClosed,
   oneOffServiceCard,
   oneOffServiceFormData,
   oneOffServiceOf,
@@ -21,6 +24,7 @@ import {
 } from '@buhuchet/db';
 import {
   canSeeContractor,
+  closesWithMonth,
   hasPermission,
   opAmountLimit,
   opLock,
@@ -43,6 +47,7 @@ import {
   ServicePaymentEditRequest,
   ServicePaymentRequest,
   ServicePaymentWindow,
+  ServiceRefundRequest,
   ServiceRequest,
   ServiceSaved,
 } from '@buhuchet/shared';
@@ -119,7 +124,7 @@ export const serviceReadScope = (subject: AccessSubject): SQL | undefined => fin
  * Где сотрудник меняет услугу и её оплаты: в области «Проектов» (п. В-31) и там, где он её видит, —
  * иначе «не найдено», без остатка и версии чужой для него записи.
  */
-const writeScopeOf = (subject: AccessSubject): SQL | undefined =>
+export const writeScopeOf = (subject: AccessSubject): SQL | undefined =>
   and(projScopeOf(subject), serviceReadScope(subject));
 
 /** Замки «нет права» — ответ 403, остальные — 409. */
@@ -129,7 +134,7 @@ const NO_RIGHT_LOCKS: ReadonlySet<string> = new Set(['op_view_only', 'service_pa
  * Транзакция услуг: «Финансовые операции по контрагентам» выключены — 403 `finops_off`; отказы слоя
  * данных — ответом API с кодом, полем и подстановками.
  */
-function inServices<T>(
+export function inServices<T>(
   deps: ApiDeps,
   c: Context<AppEnv>,
   fn: (tx: Tx, features: Record<Feature, boolean>) => Promise<T>,
@@ -163,7 +168,7 @@ export async function serviceLocks(
     contractor: { archived: boolean; responsibleEmployeeId: string | null };
   },
   viewOnlyOf: ViewOnly,
-): Promise<{ edit: Lock; del: Lock; pay: Lock }> {
+): Promise<{ edit: Lock; del: Lock; pay: Lock; refund: Lock }> {
   const can = canKeepServices(subject, s.contractor);
   const viewOnly = can ? null : await viewOnlyOf();
   const deleted = { code: 'service_deleted', text: t('err.service_deleted') };
@@ -198,6 +203,8 @@ export async function serviceLocks(
         : viewOnly
           ? { code: 'service_pay_right', text: t('err.service_pay_right') }
           : null,
+    // «Возврат по услуге» (версия 223, П8): оплаченная полностью не мешает, сколько получено — проверит запись.
+    refund: s.deleted ? deleted : viewOnly,
   };
 }
 
@@ -220,6 +227,9 @@ export async function servicePaymentLock(
   p: {
     deleted: boolean;
     serviceDeleted: boolean;
+    back: boolean;
+    /** Месяц возврата закрыт (версия 223, П8). */
+    monthClosed: boolean;
     contractor: { archived: boolean; responsibleEmployeeId: string | null };
   },
   act: 'edit' | 'del',
@@ -230,11 +240,12 @@ export async function servicePaymentLock(
       kind: 'sp',
       deleted: p.deleted,
       ownerDeleted: p.serviceDeleted,
+      back: p.back,
       canKind: canKeepServices(subject, p.contractor),
       canArchiveRest: false,
       canMoney: false,
       archived: p.contractor.archived,
-      monthClosed: false,
+      monthClosed: p.monthClosed,
       receiptPart: false,
     },
     act,
@@ -431,18 +442,28 @@ export function serviceCardHandler(deps: ApiDeps): RouteHandler<typeof serviceCa
       const s = card.service;
       const amount = Number(s.amount);
       const viewOnly = viewOnlyOnce(tx, t);
-      const locks = await serviceLocks(
+      const allLocks = await serviceLocks(
         t,
         subject,
         { deleted: !!s.deletedAt, left: amount - card.paid, contractor: card.contractor },
         viewOnly,
       );
-      // Замки действующих оплат одинаковы: услуга и контрагент у них общие.
-      const facts = { deleted: false, serviceDeleted: !!s.deletedAt, contractor: card.contractor };
-      const payLock = {
-        edit: await servicePaymentLock(t, subject, facts, 'edit', viewOnly),
-        del: await servicePaymentLock(t, subject, facts, 'del', viewOnly),
+      // Возврат в закрытом месяце заперт (версия 223, П8).
+      const closed = new Set(await closedMonthsOf(tx));
+      const payLocks = async (p: { back: boolean; date: string }) => {
+        const facts = {
+          deleted: false,
+          serviceDeleted: !!s.deletedAt,
+          back: p.back,
+          monthClosed: closesWithMonth('sp', p.back) && closed.has(p.date.slice(0, 7)),
+          contractor: card.contractor,
+        };
+        return {
+          edit: await servicePaymentLock(t, subject, facts, 'edit', viewOnly),
+          del: await servicePaymentLock(t, subject, facts, 'del', viewOnly),
+        };
       };
+      const { refund, ...locks } = allLocks;
       // Файлы и записи о них в истории — тому, кто видит файлы контрагента (как модуль файлов).
       const filesSeen = moneyFilesSeen(subject, features.files, card.contractor);
       const out: ServiceCard = {
@@ -471,16 +492,21 @@ export function serviceCardHandler(deps: ApiDeps): RouteHandler<typeof serviceCa
         deleted: s.deletedAt
           ? { name: card.deletedName, at: s.deletedAt.toISOString(), reason: s.deleteReason ?? '' }
           : null,
-        payments: card.payments.map((p) => ({
-          id: p.id,
-          date: p.date,
-          amount: p.amount,
-          edited: p.edited,
-          by: p.by,
-          files: filesSeen ? p.files : [],
-          locks: payLock,
-        })),
+        payments: await Promise.all(
+          card.payments.map(async (p) => ({
+            id: p.id,
+            date: p.date,
+            amount: p.amount,
+            back: p.back,
+            edited: p.edited,
+            by: p.by,
+            files: filesSeen ? p.files : [],
+            locks: await payLocks(p),
+          })),
+        ),
         locks,
+        canRefund: !refund && card.paid > 0,
+        today: todayOf(deps),
         files: filesSeen,
         bonuses: bonusesOut(subject, card),
         history: historyOut(
@@ -501,7 +527,7 @@ async function lockedService(
   t: Translate,
   subject: AccessSubject,
   id: string,
-  act: 'edit' | 'del' | 'pay',
+  act: 'edit' | 'del' | 'pay' | 'refund',
 ) {
   const locked = await oneOffServiceOf(tx, id, writeScopeOf(subject), true);
   const card = await oneOffServiceCard(tx, id, undefined);
@@ -648,6 +674,57 @@ export function servicePayHandler(deps: ApiDeps): RouteHandler<typeof servicePay
   };
 }
 
+export const serviceRefundRoute = createRoute({
+  method: 'post',
+  path: '/one-off-services/{id}/refunds',
+  tags: ['finance'],
+  summary: '«Возврат по услуге»',
+  middleware: [requirePermission('projects')] as const,
+  request: { params: ServiceIdParam, body: body(ServiceRefundRequest) },
+  responses: {
+    201: {
+      description: 'Возврат записан; файлы окно загрузит к нему',
+      content: json(ServiceSaved),
+    },
+    400: {
+      description:
+        'Сумма не больше нуля или больше полученного; дата позже сегодня или в закрытом месяце; нет причины',
+      content: error,
+    },
+    401: unauthorized,
+    403: noRight('«Вести проекты и разовые услуги» или «Загружать файлы»'),
+    404: svcNotFound,
+    409: { description: 'Услуга удалена или по ней ничего не получено', content: error },
+  },
+});
+
+/** «Возврат по услуге» (версия 223, П8; прототип fee-refund.js `svcBackDlg`): и у контрагента в архиве. */
+export function serviceRefundHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof serviceRefundRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const t = await translateOf(deps);
+    const saved = await inServices(deps, c, async (tx, features) => {
+      checkUpload(subject, features, input.files);
+      return addServicePayment(
+        tx,
+        await lockedService(tx, t, subject, id, 'refund'),
+        {
+          amount: input.amount,
+          date: input.date,
+          note: input.reason,
+          requestKey: input.requestKey ?? null,
+        },
+        { today: todayOf(deps), back: true },
+      );
+    });
+    return c.json(saved, 201);
+  };
+}
+
 export const servicePaymentWindowRoute = createRoute({
   method: 'get',
   path: '/one-off-service-payments/{id}',
@@ -681,6 +758,8 @@ export function servicePaymentWindowHandler(
       const facts = {
         deleted: !!p.deletedAt,
         serviceDeleted: !!s.deletedAt,
+        back: p.back,
+        monthClosed: closesWithMonth('sp', p.back) && (await monthClosed(tx, p.paidOn)),
         contractor: card.contractor,
       };
       const viewOnly = viewOnlyOnce(tx, t);
@@ -693,7 +772,7 @@ export function servicePaymentWindowHandler(
         available: 0,
         free: 0,
         orgHeld: 0,
-        service: { amount: Number(s.amount), paid: card.paid },
+        service: { amount: Number(s.amount), paid: card.paid, back: p.back },
       });
       const filesSeen = moneyFilesSeen(subject, features.files, card.contractor);
       const files = filesSeen
@@ -710,6 +789,7 @@ export function servicePaymentWindowHandler(
         service: { id: s.id, name: s.name, amount: Number(s.amount), paid: card.paid },
         date: p.paidOn,
         amount,
+        back: p.back,
         note: p.note,
         edited: p.edited,
         created: { name: card.createdName, at: p.createdAt.toISOString() },
@@ -729,6 +809,7 @@ export function servicePaymentWindowHandler(
             : null,
         serviceDeleted: !!s.deletedAt,
         locks: { edit, del },
+        moved: await movedMarks(tx, 'sp', p, serviceReadScope(subject)),
         max: Math.max(0, limit?.max ?? amount),
         files,
         today: todayOf(deps),
@@ -757,6 +838,10 @@ async function lockedPayment(
     {
       deleted: !!locked.payment.deletedAt,
       serviceDeleted: !!locked.service.deletedAt,
+      back: locked.payment.back,
+      monthClosed:
+        closesWithMonth('sp', locked.payment.back) &&
+        (await monthClosed(tx, locked.payment.paidOn)),
       contractor: locked.contractor,
     },
     act,

@@ -26,7 +26,7 @@ export const DM_CONSOLE_PRESETS = [
   },
   {
     id: 'with',
-    sql: 'WITH rep AS (\n  SELECT r.contractor_id, count(*) AS reports, sum(coalesce(r.amount, 0)) AS tax\n  FROM reports r\n  WHERE NOT r.superseded\n  GROUP BY r.contractor_id\n), pay AS (\n  SELECT f.contractor_id, sum(f.amount) AS fee_paid\n  FROM fee_payments f\n  WHERE f.deleted_at IS NULL\n  GROUP BY f.contractor_id\n)\nSELECT c.id AS contractor_id, c.name AS cp, coalesce(rep.reports, 0) AS reports, coalesce(rep.tax, 0) AS tax,\n       coalesce(pay.fee_paid, 0) AS fee_paid\nFROM contractors c\nLEFT JOIN rep ON rep.contractor_id = c.id\nLEFT JOIN pay ON pay.contractor_id = c.id\nORDER BY c.name',
+    sql: 'WITH rep AS (\n  SELECT r.contractor_id, count(*) AS reports, sum(coalesce(r.amount, 0)) AS tax\n  FROM reports r\n  WHERE NOT r.superseded\n  GROUP BY r.contractor_id\n), pay AS (\n  SELECT f.contractor_id, sum(CASE WHEN f.back THEN -f.amount ELSE f.amount END) AS fee_paid\n  FROM fee_payments f\n  WHERE f.deleted_at IS NULL\n  GROUP BY f.contractor_id\n)\nSELECT c.id AS contractor_id, c.name AS cp, coalesce(rep.reports, 0) AS reports, coalesce(rep.tax, 0) AS tax,\n       coalesce(pay.fee_paid, 0) AS fee_paid\nFROM contractors c\nLEFT JOIN rep ON rep.contractor_id = c.id\nLEFT JOIN pay ON pay.contractor_id = c.id\nORDER BY c.name',
   },
   {
     id: 'som',
@@ -38,7 +38,7 @@ export const DM_CONSOLE_PRESETS = [
   },
   {
     id: 'fee_period',
-    sql: 'SELECT c.id AS contractor_id, c.name AS cp, count(*) AS payments, sum(f.amount) AS paid\nFROM fee_payments f\nJOIN contractors c ON c.id = f.contractor_id\nWHERE f.deleted_at IS NULL AND f.paid_on BETWEEN :date_from AND :date_to\nGROUP BY c.id, c.name\nORDER BY paid DESC',
+    sql: 'SELECT c.id AS contractor_id, c.name AS cp, count(*) FILTER (WHERE NOT f.back) AS payments,\n       sum(CASE WHEN f.back THEN -f.amount ELSE f.amount END) AS paid\nFROM fee_payments f\nJOIN contractors c ON c.id = f.contractor_id\nWHERE f.deleted_at IS NULL AND f.paid_on BETWEEN :date_from AND :date_to\nGROUP BY c.id, c.name\nORDER BY paid DESC',
   },
   {
     id: 'ops_month',

@@ -162,6 +162,8 @@ export function journalLocks(
       deleted: boolean;
       archived: boolean;
       receiptPart: boolean;
+      /** Возврат аванса (версия 223, П8): закрытый месяц его фиксирует. */
+      back?: boolean;
       date: string;
       /** Ответственный контрагента: у оплаты за обслуживание — область «Контрагенты» (п. В-30). */
       responsibleEmployeeId?: string | null;
@@ -184,7 +186,8 @@ export function journalLocks(
         canArchiveRest: !fee && canArchiveRest(subject),
         canMoney,
         archived: r.archived,
-        monthClosed: closesWithMonth(kind) && closed.has(r.date.slice(0, 7)),
+        back: r.back,
+        monthClosed: closesWithMonth(kind, r.back) && closed.has(r.date.slice(0, 7)),
         receiptPart: r.receiptPart,
       },
       act,

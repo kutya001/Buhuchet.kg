@@ -219,7 +219,8 @@ function moneySource(kind: 'receipt' | 'tax_payment'): FileListSource {
       };
       return {
         contractor,
-        editable: !row.contractor.archived && !row.cancelled,
+        // Деньги контрагента в архиве ведут дальше, и файлы к ним — тоже (версия 223, П1).
+        editable: !row.cancelled,
         history: () =>
           kind === 'tax_payment' && row.reportId
             ? { entity: 'report' as const, entityId: row.reportId, contractorId: contractor.id }

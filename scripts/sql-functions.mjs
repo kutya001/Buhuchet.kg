@@ -37,7 +37,7 @@ export const MODULE_RULES = [
   [/^app\.money_/, 'money'],
   [/^app\.projects_/, 'projects'],
   [/^app\.task_/, 'tasks'],
-  [/^app\.(file_|storage_|org_bytes_used$|org_usage$)/, 'files'],
+  [/^app\.(files?_|storage_|org_bytes_used$|org_usage$)/, 'files'],
   [/^app\.lead_/, 'admin: заявки'],
   [/^app\.(telegram_|bell_)/, 'telegram'],
   [/^app\.video_/, 'kb'],

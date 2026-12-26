@@ -202,6 +202,7 @@ describe.skipIf(!databaseAvailable())(
         deleteOperation(tx, await lockOperation(tx, id, undefined), reason, {
           scope: undefined,
           t,
+          today: TODAY,
         }),
       );
     const funds = (contractorId: string) => inA((tx) => contractorFunds(tx, contractorId));

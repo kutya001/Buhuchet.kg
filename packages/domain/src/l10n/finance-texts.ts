@@ -212,6 +212,8 @@ export const FINANCE_TEXTS = {
   'fin.j.in_adv': { ru: 'аванс — {amount}', section: S },
   'fin.j.in_fee': { ru: ' · ещё {amount} за обслуживание — отдельной строкой', section: S },
   'fin.j.fee_adv': { ru: 'Аванс за обслуживание', section: S },
+  'fin.fee.back': { ru: 'Возврат аванса', section: S },
+  'fin.j.fee_back': { ru: 'Возвращён аванс за обслуживание', section: S },
   'fin.j.fee_months': { ru: 'Обслуживание за {months}', section: S },
   'fin.j.fee_more_adv': { ru: ' · аванс {amount}', section: S },
   'fin.j.from_receipt': { ru: ' · из общего поступления', section: S },

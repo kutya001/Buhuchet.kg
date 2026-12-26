@@ -82,22 +82,28 @@ export async function homeMonthProgress(
 
 /**
  * «Должники по обслуживанию» (прототип renderHome: `visCps().filter(c => c.feeDebt > 0)`): контрагенты в
- * области группы «Контрагенты», не в архиве, с долгом за обслуживание — сколько и сумма долгов.
+ * области группы «Контрагенты», и в архиве тоже (версия 223, П1), с долгом за обслуживание — сколько, сумма
+ * долгов и сколько из них в архиве.
  */
 export async function feeDebtors(
   tx: Tx,
   o: { scope: SQL | undefined; today: IsoDate },
-): Promise<{ count: number; sum: Tyiyn }> {
+): Promise<{ count: number; sum: Tyiyn; archived: number }> {
   const fd = await feeDebtTable(tx, o.today);
   const [row] = await tx
     .select({
       count: sql<number>`count(*)::int`,
       sum: sql<number>`coalesce(sum(${FEE_DEBT.debt}), 0)::bigint`.mapWith(Number),
+      archived: sql<number>`(count(*) filter (where ${contractors.serviceStatus} = 'archived'))::int`,
     })
     .from(contractors)
     .innerJoin(fd, sql`${FEE_DEBT.id} = ${contractors.id}`)
-    .where(and(ne(contractors.serviceStatus, 'archived'), o.scope, sql`${FEE_DEBT.debt} > 0`));
-  return { count: Number(row?.count ?? 0), sum: Number(row?.sum ?? 0) };
+    .where(and(o.scope, sql`${FEE_DEBT.debt} > 0`));
+  return {
+    count: Number(row?.count ?? 0),
+    sum: Number(row?.sum ?? 0),
+    archived: Number(row?.archived ?? 0),
+  };
 }
 
 /** В организации ещё нет ни одного контрагента (прототип `!CPS.length`): «Сводка» с подсказкой. */
@@ -132,7 +138,7 @@ export async function revenueSource(
 ): Promise<RevenueSource> {
   const years = (col: SQL) =>
     sql`${col} between ${dateLiteral(`${o.from}-01-01`)} and ${dateLiteral(`${o.to}-12-31`)}`;
-  const servicePaid = sql`coalesce((select sum(p.amount) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null), 0)`;
+  const servicePaid = sql`coalesce((select sum(case when p.back then -p.amount else p.amount end) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null), 0)`;
   const [list, ledgers, fees, tranches, services, serviceDebts] = await Promise.all([
     tx
       .select({
@@ -150,7 +156,11 @@ export async function revenueSource(
       .select({
         contractorId: feePayments.contractorId,
         date: feePayments.paidOn,
-        amount: feePayments.amount,
+        // Возвраты аванса и по услуге выручку уменьшают (версия 223, П8).
+        amount:
+          sql<number>`case when ${feePayments.back} then -${feePayments.amount} else ${feePayments.amount} end`.mapWith(
+            Number,
+          ),
       })
       .from(feePayments)
       .innerJoin(contractors, eq(contractors.id, feePayments.contractorId))
@@ -180,7 +190,10 @@ export async function revenueSource(
       .select({
         contractorId: oneOffServices.contractorId,
         date: oneOffServicePayments.paidOn,
-        amount: oneOffServicePayments.amount,
+        amount:
+          sql<number>`case when ${oneOffServicePayments.back} then -${oneOffServicePayments.amount} else ${oneOffServicePayments.amount} end`.mapWith(
+            Number,
+          ),
       })
       .from(oneOffServicePayments)
       .innerJoin(oneOffServices, eq(oneOffServices.id, oneOffServicePayments.serviceId))

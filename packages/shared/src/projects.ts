@@ -15,6 +15,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
+import { MovedMarks } from './finance';
 import { listPageSchema } from './list';
 import { RollbackReason, StatusHistoryEntry } from './status';
 
@@ -369,6 +370,8 @@ export const ProjectPaymentWindow = z.object({
   updated: Audit,
   deleted: z.object({ name: z.string().nullable(), at: z.string(), reason: z.string() }).nullable(),
   locks: z.object({ edit: Lock, del: Lock }),
+  /** «Перенесена» (версия 223, П7): куда и откуда; `id` — если вторая операция сотруднику видна. */
+  moved: MovedMarks,
   /** «Изменить»: сумма не больше этого (прототип `opMax` для `pt`); null — стоимость не задана. */
   max: Tyiyn.nullable(),
   /** Сколько файлов уже приложено; null — блока «Файлы» нет. */

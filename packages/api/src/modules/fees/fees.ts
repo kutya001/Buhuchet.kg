@@ -3,6 +3,8 @@ import {
   addTariff,
   contractorFeeView,
   createFeePayment,
+  createFeeRefund,
+  feeRefundForm,
   deleteTariff,
   editTariff,
   feeImpactOf,
@@ -52,6 +54,8 @@ import {
   FeePaymentForm,
   FeePaymentRequest,
   FeePaymentSaved,
+  FeeRefundForm,
+  FeeRefundRequest,
   FeeReminder,
   FeeTariffParam,
   OkResponse,
@@ -196,6 +200,7 @@ export function contractorFeesHandler(
         id: p.id,
         date: p.date,
         amount: p.amount,
+        back: !!p.back,
         allocation: p.allocation.map((x) => ({ month: x.month, amount: x.amount })),
         fromReceipt: p.operationId !== null,
         edited: p.edited,
@@ -222,6 +227,7 @@ export function contractorFeesHandler(
         fromStartEditable: fromStartEditable(view.tariffs, x, cp.fromStart),
       })),
       canAccept: view.canAccept && tariffRight,
+      canRefund: tariffRight && fees.advance > 0,
       canTariff,
       canEditTariff,
       canRemind: fees.debt > 0,
@@ -607,7 +613,10 @@ export const feePaymentFormRoute = createRoute({
     401: unauthorized,
     403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
     404: notFound,
-    409: { description: 'У контрагента нет начислений (разовый) или он в архиве', content: error },
+    409: {
+      description: 'У контрагента нет начислений (разовый), или он в архиве без долга',
+      content: error,
+    },
   },
 });
 
@@ -676,7 +685,10 @@ export const createFeePaymentRoute = createRoute({
       content: error,
     },
     404: notFound,
-    409: { description: 'У контрагента нет начислений (разовый) или он в архиве', content: error },
+    409: {
+      description: 'У контрагента нет начислений (разовый), или он в архиве без долга',
+      content: error,
+    },
   },
 });
 
@@ -708,6 +720,107 @@ export function createFeePaymentHandler(
           to: input.to,
           allocation: input.allocation ?? [],
           note: input.note ?? '',
+          requestKey: input.requestKey ?? null,
+        },
+        { today: todayOf(deps), scope: scopeSqlOf(subject), t },
+      );
+    });
+    return c.json(saved, 201);
+  };
+}
+
+export const feeRefundFormRoute = createRoute({
+  method: 'get',
+  path: '/contractors/{id}/fee-refund-form',
+  tags: ['fees'],
+  summary: 'Окно «Вернуть аванс» за обслуживание',
+  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  request: { params: FeeContractorParam },
+  responses: {
+    200: {
+      description: 'Аванс, счета и счёт последней оплаты контрагента',
+      content: json(FeeRefundForm),
+    },
+    401: unauthorized,
+    403: { description: `${off}; нет права «Менять журнал тарифов»`, content: error },
+    404: notFound,
+    409: { description: 'Аванса нет', content: error },
+  },
+});
+
+/** Окно «Вернуть аванс» (версия 223, П8; прототип fee-refund.js `feeBackDlg`): и у контрагента в архиве. */
+export function feeRefundFormHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof feeRefundFormRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const subject = subjectOf(c);
+    const t = await translateOf(deps);
+    const today = todayOf(deps);
+    const form = await inFee(deps, c, (tx) =>
+      feeRefundForm(tx, id, { today, scope: scopeSqlOf(subject), t }),
+    );
+    if (!form) contractorNotFound();
+    if (form.advance <= 0) feeFail(409, 'fee_refund_none');
+    c.header('Cache-Control', 'no-store');
+    const body: FeeRefundForm = {
+      contractor: { id: form.subject.id, name: form.subject.name },
+      advance: form.advance,
+      // Остаток счёта — деньги всех контрагентов: его называет только отказ «не хватает денег», как в прототипе.
+      from: form.accounts.map((a) => ({ key: a.key, label: a.label })),
+      current: form.current,
+      today,
+    };
+    return c.json(body, 200);
+  };
+}
+
+export const createFeeRefundRoute = createRoute({
+  method: 'post',
+  path: '/contractors/{id}/fee-refunds',
+  tags: ['fees'],
+  summary: '«Вернуть аванс» за обслуживание',
+  middleware: [requirePermission('fee'), requirePermission('tariff')] as const,
+  request: { params: FeeContractorParam, body: body(FeeRefundRequest) },
+  responses: {
+    201: {
+      description: 'Возврат записан: аванс меньше; к записи загружаются файлы',
+      content: json(FeePaymentSaved),
+    },
+    400: {
+      description:
+        'Сумма не больше нуля или больше аванса; дата позже сегодня или в закрытом месяце; на счёте не хватает денег; нет причины',
+      content: error,
+    },
+    401: unauthorized,
+    403: {
+      description: `${off}; нет права «Менять журнал тарифов»; файлы загружать нельзя`,
+      content: error,
+    },
+    404: notFound,
+    409: { description: 'Аванса нет', content: error },
+  },
+});
+
+export function createFeeRefundHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof createFeeRefundRoute, AppEnv> {
+  return async (c) => {
+    const { id } = c.req.valid('param');
+    const input = c.req.valid('json');
+    const subject = subjectOf(c);
+    const t = await translateOf(deps);
+    const saved = await inFee(deps, c, (tx, settings) => {
+      if (input.files > 0 && !(settings.features.files && hasPermission(subject, 'filesUpload')))
+        apiFail(403, 'forbidden', 'Нет права на это действие');
+      return createFeeRefund(
+        tx,
+        id,
+        {
+          amount: input.amount,
+          date: input.date,
+          from: input.from,
+          reason: input.reason,
           requestKey: input.requestKey ?? null,
         },
         { today: todayOf(deps), scope: scopeSqlOf(subject), t },

@@ -185,8 +185,9 @@ describe('Выручка по контрагентам (прототип revenue
       paid: 2,
       top5Percent: 100,
       average: 1_000_000,
-      // Архивный не входит в «Долг за обслуживание сейчас».
-      feeDebt: 200_000,
+      // Архивный с долгом тоже входит (версия 223, П1).
+      feeDebt: 270_000,
+      feeDebtArchived: 1,
     });
     expect(o.months[9]).toEqual([300_000, 1_000_000, 0]);
     expect(o.months[2]).toEqual([0, 0, 200_000]);

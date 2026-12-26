@@ -56,7 +56,7 @@ export const HomeSummary = z.object({
   /** «Мои задачи на сегодня» — до пяти. */
   tasks: z.array(TaskListRow).nullable(),
   /** «Должники по обслуживанию»: сколько контрагентов и сумма долгов. */
-  debtors: z.object({ count: Count, sum: Tyiyn }).nullable(),
+  debtors: z.object({ count: Count, sum: Tyiyn, archived: Count }).nullable(),
 });
 export type HomeSummary = z.infer<typeof HomeSummary>;
 
@@ -94,6 +94,8 @@ export const RevenueOverview = z.object({
   top5Percent: z.number().int(),
   average: Tyiyn,
   feeDebt: Tyiyn,
+  /** Из них в архиве: контрагентов (версия 223, П1). */
+  feeDebtArchived: Count,
 });
 export type RevenueOverview = z.infer<typeof RevenueOverview>;
 

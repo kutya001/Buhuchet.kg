@@ -11,14 +11,18 @@ import {
   linkedFiles,
   listSourceFiles,
   lockOperation,
+  monthClosed,
+  movedMarks,
   moneyContractor,
   operationEditForm,
   operationMonthClosed,
   receiptEditForm,
+  type LockedFeePayment,
   type Tx,
 } from '@buhuchet/db';
 import {
   canSeeContractor,
+  closesWithMonth,
   hasPermission,
   opLock,
   periodLabel,
@@ -313,6 +317,7 @@ export function receiptEditFormHandler(
         holder: cp.responsibleName,
         needReceiptFile: cp.needReceiptFile,
         oneSum: false,
+        archived: cp.archived,
       },
       rows: form.rows.rows.map((r) => ({
         reportId: r.reportId,
@@ -437,20 +442,21 @@ async function feeLock(
   tx: Tx,
   t: Translate,
   subject: AccessSubject,
-  p: { deleted: boolean; receiptPart: boolean },
+  p: LockedFeePayment['payment'],
   contractor: { archived: boolean; responsibleEmployeeId: string | null },
   act: 'edit' | 'del',
 ): Promise<OpLockInfo | null> {
   const code = opLock(
     {
       kind: 'fee',
-      deleted: p.deleted,
+      deleted: !!p.deletedAt,
+      back: p.back,
       canKind: hasPermission(subject, 'tariff') && canSeeContractor(subject, 'cps', contractor),
       canArchiveRest: false,
       canMoney: hasPermission(subject, 'money'),
       archived: contractor.archived,
-      monthClosed: false,
-      receiptPart: p.receiptPart,
+      monthClosed: closesWithMonth('fee', p.back) && (await monthClosed(tx, p.paidOn)),
+      receiptPart: !!p.operationId,
     },
     act,
   );
@@ -490,12 +496,17 @@ export function feePaymentWindowHandler(
     const out = await inFee(deps, c, async (tx, settings) => {
       const card = await feePaymentCard(tx, id, feeScopeOf(subject, settings.features));
       if (!card) return null;
-      const facts = { deleted: !!card.payment.deletedAt, receiptPart: !!card.payment.operationId };
       const [edit, del] = await Promise.all([
-        feeLock(tx, t, subject, facts, card.contractor, 'edit'),
-        feeLock(tx, t, subject, facts, card.contractor, 'del'),
+        feeLock(tx, t, subject, card.payment, card.contractor, 'edit'),
+        feeLock(tx, t, subject, card.payment, card.contractor, 'del'),
       ]);
-      return { card, edit, del, files: settings.features.files };
+      const moved = await movedMarks(
+        tx,
+        'fee',
+        card.payment,
+        feeScopeOf(subject, settings.features),
+      );
+      return { card, edit, del, moved, files: settings.features.files };
     });
     if (!out) apiFail(404, 'not_found', 'Оплата не найдена');
     const { card } = out;
@@ -508,6 +519,7 @@ export function feePaymentWindowHandler(
       contractor: card.contractor,
       date: p.paidOn,
       amount: Number(p.amount),
+      back: p.back,
       allocation: [...card.allocation],
       to: p.toLabel,
       toOwner: p.toKind === 'owner',
@@ -523,6 +535,7 @@ export function feePaymentWindowHandler(
         ? { name: card.deletedName, at: p.deletedAt.toISOString(), reason: p.deleteReason ?? '' }
         : null,
       locks: { edit: out.edit, del: out.del },
+      moved: out.moved,
       // «Изменить» у части поступления — окно поступления (прототип opEditDlg: `x.op ? inDlg(…)`).
       editReceipt: !!p.operationId && !out.edit,
       files: filesSeen && !p.operationId,
@@ -568,11 +581,7 @@ export function feePaymentEditFormHandler(
     const t = await translateOf(deps);
     const out = await inFee(deps, c, async (tx, settings) => {
       const locked = await feePaymentOf(tx, id, scopeSqlOf(subject), false);
-      const facts = {
-        deleted: !!locked.payment.deletedAt,
-        receiptPart: !!locked.payment.operationId,
-      };
-      const lock = await feeLock(tx, t, subject, facts, locked.contractor, 'edit');
+      const lock = await feeLock(tx, t, subject, locked.payment, locked.contractor, 'edit');
       if (lock) lockFail(lock);
       if (locked.payment.operationId) feeFail(409, 'fee_payment_receipt_part');
       const form = await feePaymentEditForm(tx, locked, { today: todayOf(deps), t });
@@ -580,7 +589,7 @@ export function feePaymentEditFormHandler(
       return { locked, form, files };
     });
     const { payment } = out.locked;
-    const { subject: cp, fees, form, to, current } = out.form;
+    const { subject: cp, fees, form, to, current, refund } = out.form;
     const res: FeePaymentEditForm = {
       contractor: { id: cp.id, name: cp.name },
       debt: fees.debt,
@@ -596,7 +605,7 @@ export function feePaymentEditFormHandler(
       })),
       order: form.order,
       allocation: form.allocation.map((x) => ({ month: x.month, amount: x.amount })),
-      to,
+      to: to.map((x) => ({ key: x.key, label: x.label, main: x.main })),
       edit: {
         id: payment.id,
         version: payment.version,
@@ -605,6 +614,7 @@ export function feePaymentEditFormHandler(
         note: payment.note,
         files: out.files,
       },
+      refundMax: refund?.max ?? null,
     };
     c.header('Cache-Control', 'no-store');
     return c.json(res, 200);
@@ -646,11 +656,7 @@ export function feePaymentEditHandler(
     const t = await translateOf(deps);
     const out = await inFee(deps, c, async (tx) => {
       const locked = await feePaymentOf(tx, id, scopeSqlOf(subject), true);
-      const facts = {
-        deleted: !!locked.payment.deletedAt,
-        receiptPart: !!locked.payment.operationId,
-      };
-      const lock = await feeLock(tx, t, subject, facts, locked.contractor, 'edit');
+      const lock = await feeLock(tx, t, subject, locked.payment, locked.contractor, 'edit');
       if (lock) lockFail(lock);
       return editFeePayment(
         tx,
@@ -701,13 +707,9 @@ export function feePaymentDeleteHandler(
     const t = await translateOf(deps);
     await inFee(deps, c, async (tx) => {
       const locked = await feePaymentOf(tx, id, scopeSqlOf(subject), true);
-      const facts = {
-        deleted: !!locked.payment.deletedAt,
-        receiptPart: !!locked.payment.operationId,
-      };
-      const lock = await feeLock(tx, t, subject, facts, locked.contractor, 'del');
+      const lock = await feeLock(tx, t, subject, locked.payment, locked.contractor, 'del');
       if (lock) lockFail(lock);
-      await deleteFeePayment(tx, locked, reason);
+      await deleteFeePayment(tx, locked, reason, todayOf(deps));
     });
     return c.json({ ok: true as const }, 200);
   };
