@@ -52,6 +52,18 @@ import {
   listContractorsRoute,
 } from './list';
 import {
+  cancelPlannedHandler,
+  cancelPlannedRoute,
+  contractorInfoHandler,
+  contractorInfoRoute,
+  keepReportsHandler,
+  keepReportsRoute,
+  plannedReportsHandler,
+  plannedReportsRoute,
+  sincePreviewHandler,
+  sincePreviewRoute,
+} from './info-changes';
+import {
   addContactHandler,
   addContactRoute,
   addContractHandler,
@@ -168,6 +180,11 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(savePlaceRoute, savePlaceHandler(deps))
       // Контакты и договоры списком (доработки 26.12.2026, П10).
       .openapi(contractorListsRoute, contractorListsHandler(deps))
+      .openapi(contractorInfoRoute, contractorInfoHandler(deps))
+      .openapi(sincePreviewRoute, sincePreviewHandler(deps))
+      .openapi(plannedReportsRoute, plannedReportsHandler(deps))
+      .openapi(cancelPlannedRoute, cancelPlannedHandler(deps))
+      .openapi(keepReportsRoute, keepReportsHandler(deps))
       .openapi(addContactRoute, addContactHandler(deps))
       .openapi(saveContactRoute, saveContactHandler(deps))
       .openapi(deleteContactRoute, deleteContactHandler(deps))

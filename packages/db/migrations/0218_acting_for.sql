@@ -1,9 +1,10 @@
--- Версия 223, П4: заместитель на время отпуска. Только функции: таблицы и данные не меняются, блокировок нет.
+-- Версия 223, П4: заместитель на время отпуска; П5: журнал льгот. Только функции: таблицы и данные не меняются, блокировок нет.
 -- Общий слой API узнаёт, кого сотрудник замещает сегодня, тем же одним обращением к базе: в ответе
 -- app.request_access и app.ai_access к областям роли добавлен ключ "acting" — сотрудники, чьи дела он ведёт
 -- сегодня. Состав столбцов прежний: прежний код незнакомый ключ пропускает, новый код без него считает, что
 -- никого, — порядок «миграция или выкладка сайта» не важен.
--- Откат — новой миграцией: тела app.request_access из 0195 и app.ai_access из 0214, DROP FUNCTION app.acting_for.
+-- Откат — новой миграцией: тела app.request_access из 0195, app.ai_access из 0214 и
+-- app.contractor_info_log_benefits из 0217, DROP FUNCTION app.acting_for.
 --
 -- Кого замещает сотрудник сегодня по Бишкеку. Роль приложения её не зовёт: права на вызов нет ни у кого,
 -- кроме владельца (её зовут только две функции ниже).
@@ -127,5 +128,47 @@ CREATE OR REPLACE FUNCTION app.ai_access(
     WHERE u.id = c.user_id AND NOT u.blocked AND NOT u.must_change_password
       AND CASE WHEN c.org_id IS NULL THEN u.is_platform_admin
         ELSE e.active AND o.status = 'active' AND r.id IS NOT NULL END;
+  END
+  $$;--> statement-breakpoint
+-- ── «Сведения по месяцам»: первая льгота карточки, заведённой без льгот ──
+-- В 0217 такая льгота записывалась с начала обслуживания, будто была всегда. Строка «нет» с начала пишется
+-- перед ней; у только что заведённой карточки льготы по-прежнему с начала обслуживания.
+CREATE OR REPLACE FUNCTION app.contractor_info_log_benefits() RETURNS trigger
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  DECLARE
+    v_id uuid := CASE WHEN TG_OP = 'DELETE' THEN OLD.contractor_id ELSE NEW.contractor_id END;
+    v_org uuid;
+    v_start date;
+    v_now jsonb;
+    v_was jsonb;
+  BEGIN
+    SELECT c.org_id, date_trunc('month', c.start_date)::date INTO v_org, v_start
+      FROM public.contractors c WHERE c.id = v_id;
+    IF NOT FOUND THEN
+      RETURN NULL;
+    END IF;
+    SELECT coalesce(jsonb_agg(jsonb_build_object('code', b.benefit_code, 'from', b.valid_from, 'to', b.valid_to)
+        ORDER BY b.benefit_code), '[]'::jsonb) INTO v_now
+      FROM public.contractor_benefits b WHERE b.contractor_id = v_id;
+    SELECT m.fields -> 'benefits' INTO v_was FROM public.contractor_info_months m
+      WHERE m.org_id = v_org AND m.contractor_id = v_id AND m.fields -> 'benefits' IS NOT NULL
+      ORDER BY m.id DESC LIMIT 1;
+    IF v_now IS DISTINCT FROM coalesce(v_was, '[]'::jsonb) THEN
+      -- Льгот раньше не было, а карточку завели не сейчас: до этого месяца — «нет», а не новые льготы.
+      IF v_was IS NULL AND NOT EXISTS (SELECT 1 FROM public.contractor_info_months m
+          WHERE m.org_id = v_org AND m.contractor_id = v_id AND m.created_at = now()
+            AND m.fields ? 'formCode' AND NOT EXISTS (SELECT 1 FROM public.contractor_info_months x
+              WHERE x.org_id = v_org AND x.contractor_id = v_id AND x.id < m.id)) THEN
+        v_was := '[]'::jsonb;
+        INSERT INTO public.contractor_info_months (org_id, contractor_id, from_month, fields, created_by)
+          VALUES (v_org, v_id, v_start, jsonb_build_object('benefits', v_was), app.current_user_id());
+      END IF;
+      INSERT INTO public.contractor_info_months (org_id, contractor_id, from_month, fields, created_by)
+        VALUES (v_org, v_id, CASE WHEN v_was IS NULL THEN v_start ELSE app.contractor_info_from() END,
+          jsonb_build_object('benefits', v_now), app.current_user_id());
+    END IF;
+    RETURN NULL;
   END
   $$;

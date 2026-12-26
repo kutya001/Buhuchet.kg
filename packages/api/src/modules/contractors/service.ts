@@ -38,6 +38,8 @@ import {
   RecordNotFoundError,
   SERVICE_MESSAGES,
   skippedMonths,
+  infoWhatText,
+  monthLabelGen,
   type AccessSubject,
   type ServiceRefusal,
   type Translate,
@@ -106,6 +108,8 @@ export const serviceTextsOf = (t: Translate): ServiceTexts => ({
   reportArchived: t('svc.hist.report_archived'),
   reportResumed: t('svc.hist.report_resumed'),
   reportFilled: t('svc.hist.report_filled'),
+  planCancelled: (month, fields, names) =>
+    `${t('since.hist.cancelled', { month: monthLabelGen(month), what: infoWhatText(fields, names, t) })}. ${t('since.hist.archived')}`,
 });
 
 /** Обслуживание для ответа: периоды словами, запланированное, пропущенные месяцы. */
@@ -854,6 +858,7 @@ export function unarchiveContractorHandler(
           notices: [],
           // Статусы контрагента не меняются — сроки отчётов не пересчитываются.
           redued: 0,
+          since: null,
           service: await readService(tx, id, today),
           effect,
         };

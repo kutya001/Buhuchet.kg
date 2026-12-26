@@ -27,6 +27,7 @@ import { eraseDeletedFilesJob } from '../modules/files/erase-deleted';
 import { purgeSentFilesJob } from '../modules/files/sent-purge';
 import { storageRetryJob } from '../modules/files/storage-retry';
 import { syncServiceStatusesJob } from '../modules/contractors/job';
+import { plannedChangesJob } from '../modules/contractors/info-changes';
 import { contractorNoticesJob } from '../modules/contractors/notices-job';
 import { substitutionsJob } from '../modules/staff/substitutions-job';
 import { cleanupVideoUploadsJob } from '../modules/kb/video-cleanup';
@@ -151,6 +152,7 @@ export const jobs: readonly Job[] = [
   watchLoginLocksJob,
   cleanupRateLimitsJob,
   syncServiceStatusesJob,
+  plannedChangesJob,
   contractorNoticesJob,
   substitutionsJob,
   cleanupContractorPageGrantsJob,

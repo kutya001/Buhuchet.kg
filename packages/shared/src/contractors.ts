@@ -209,6 +209,13 @@ export const UpdateContractorRequest = z
   .extend({
     version: RecordVersion,
     startReason: z.string().trim().max(START_REASON_MAX).optional(),
+    /**
+     * «Действует с» (доработки 26.12.2026, П5): месяц режима, формы, УГНС, размера бизнеса и льгот этого
+     * сохранения; остальные поля меняются сейчас. Нет — сейчас.
+     */
+    since: YearMonth.optional(),
+    /** Изменяемая запланированная перемена. */
+    planId: Uuid.optional(),
   });
 export type UpdateContractorRequest = z.infer<typeof UpdateContractorRequest>;
 
@@ -437,9 +444,22 @@ export type Contractor = z.infer<typeof Contractor>;
  * Ответ на создание и «Изменить»: карточка, уведомления «Отмечен статус «…» по УГНС» и у скольких
  * несданных отчётов статусы изменили срок (уведомление «Сроки по статусу изменены у N отчётов»).
  */
+/** Что открыть после сохранения: подбор отчётов перемены или «Проверьте отчёты». */
+export const SinceSaved = z.object({
+  mode: z.enum(['plan', 'past']),
+  month: YearMonth,
+  planId: Uuid.nullable(),
+  inside: z.array(z.string()),
+  made: z.array(z.object({ id: Uuid, title: z.string(), dueDate: IsoDate, status: z.string() })),
+  /** Сколько созданных отчётов сотруднику не видно. */
+  hidden: z.number().int().nonnegative(),
+});
+export type SinceSaved = z.infer<typeof SinceSaved>;
+
 export const ContractorSaved = Contractor.extend({
   notices: z.array(z.string()),
   redued: z.number().int().nonnegative(),
+  since: SinceSaved.nullable().default(null),
 });
 export type ContractorSaved = z.infer<typeof ContractorSaved>;
 

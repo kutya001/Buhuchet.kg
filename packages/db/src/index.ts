@@ -66,6 +66,7 @@ export { gkedNames, gkedSearch, type GkedFound } from './platform-dicts/gked';
 export * from './money/socfund';
 export * from './contractors/contractor-service';
 export * from './contractors/contractor-places';
+export * from './contractors/contractor-info';
 export * from './contractors/contractor-lists';
 export * from './contractors/regime-warning';
 export * from './contractors/contractor-bulk-params';

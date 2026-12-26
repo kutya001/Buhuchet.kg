@@ -138,6 +138,38 @@ export function checkSubject(
   return { check, ok };
 }
 
+/** Почему режим применять нельзя (первая причина сверки с ГКЭД); null — можно. */
+export const gkedBlockText = (check: GkedCheck, t: Translate): string | null =>
+  check.block.length ? (gkedCheckTexts(check, t).block[0] ?? null) : null;
+
+/** Сверка полей карточки с ГКЭД: сама проверка, подтверждено ли право на режим и чем его подписать. */
+export async function gkedCheckOf(
+  tx: Tx,
+  fields: ContractorFields,
+): Promise<{ check: GkedCheck; ok: boolean; sig: string }> {
+  const codes = [fields.gked, ...fields.gkedExtra].filter((c): c is string => !!c);
+  const [values, dicts] = [
+    await contractorDictValues(tx, {
+      forms: [fields.formCode],
+      regimes: [],
+      benefits: [],
+      bases: [],
+      taxOffices: [],
+      gked: [],
+    }),
+    await contractorGkedDicts(tx, codes),
+  ];
+  const form = values.forms.get(fields.formCode);
+  const subject = subjectFor(
+    { ...fields, benefits: fields.benefits.map((b) => b.code) },
+    form ? { code: fields.formCode, declarationFor: form.declarationFor } : null,
+  );
+  return {
+    ...checkSubject(dicts, subject, confirmationFor(fields.gkedConfirmation ?? null, '')),
+    sig: gkedSignature(subject, dicts.regimes),
+  };
+}
+
 /**
  * Карточка для ответа API: моменты — строкой ISO, ставка — только тому, кто видит плату за
  * обслуживание, сверка с ГКЭД и тариф Соцфонда словами по сохранённым значениям.

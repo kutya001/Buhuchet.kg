@@ -53,6 +53,7 @@ const QUIET = [
   'auth.watch-login-locks',
   'system.cleanup-rate-limits',
   'contractors.sync-service-status',
+  'contractors.planned-changes',
   'contractors.notices',
   'staff.substitutions',
   'contractor-page.cleanup-grants',

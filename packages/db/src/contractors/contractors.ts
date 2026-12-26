@@ -30,6 +30,7 @@ import {
 import { and, asc, count, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { flushInfoLog } from './contractor-info';
 import { gkedIndexOf } from '../platform-dicts/gked';
 import { FEE_DEBT, feeDebtTable, feeSubject, saveFeeLate } from '../fees/fees';
 import { shiftFirstPeriod } from './contractor-start';
@@ -82,7 +83,7 @@ import {
   contractorReportCount,
   moveUnfinishedReports,
   redueContractorReports,
-  statusDueRules,
+  statusRulesByPeriod,
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
@@ -1781,7 +1782,7 @@ export async function updateContractor(
   /** Сегодня — для срока сумм, досчитанных сдвигом даты начала раньше (доработки 10.12.2026, блок 2, п. 7). */
   feeToday?: IsoDate,
   /** `bulk` — из окна «Изменить параметры» у выбранных: в истории — «массовое изменение». */
-  options: { bulk?: boolean } = {},
+  options: { bulk?: boolean; changes?: readonly HistoryChange[] } = {},
 ): Promise<{ redued: number }> {
   const current = await lockContractor(tx, id, scope);
   if (!current) throw new RecordNotFoundError('contractor', id);
@@ -1790,7 +1791,7 @@ export async function updateContractor(
   );
   const changes: HistoryChange[] = [];
   // Статусы со своим сроком до правки: от них в историю отчёта — «снят статус «…»».
-  const was = redue && patch.benefits ? await statusDueRules(tx, [id], redue.today) : null;
+  const was = redue && patch.benefits ? await statusRulesByPeriod(tx, [id], redue.today) : null;
   if (current.version === version) {
     const before = await childrenOf(tx, id);
     const replace: Partial<Pick<ContractorFields, 'gkedExtra' | 'benefits' | 'bases'>> = {};
@@ -1835,6 +1836,7 @@ export async function updateContractor(
       if (current.kind === 'oneoff') changes.push({ field: 'startKind', to: 'oneoff' });
     }
     if (options.bulk) changes.push({ field: 'bulk', to: true });
+    changes.push(...(options.changes ?? []));
   }
   await updateWithHistory(tx, {
     table: contractors,
@@ -1863,8 +1865,13 @@ export async function updateContractor(
     );
   // Статусы со своим сроком поменялись — сроки несданных пересчитываются (прототип cpRedue).
   if (redue && was && changes.some((c) => c.field === 'benefits')) {
+    // Журнал льгот пишется в конце транзакции, а срокам он нужен уже сейчас.
+    await flushInfoLog(tx);
     return {
-      redued: await redueContractorReports(tx, id, redue.today, { was, texts: redue.texts }),
+      redued: await redueContractorReports(tx, id, redue.today, {
+        was: was.at,
+        texts: redue.texts,
+      }),
     };
   }
   return { redued: 0 };

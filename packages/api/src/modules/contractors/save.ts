@@ -1,5 +1,11 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
+  decidePlanned,
+  flushInfoLog,
+  infoNote,
+  infoOf,
+  plannedChanges,
+  setInfoMonth,
   activeReportTypes,
   attachRegdocs,
   contractorUsage,
@@ -24,6 +30,10 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  CONTRACTOR_INFO_FIELDS,
+  infoDiff,
+  monthOf,
+  sinceMode,
   CONTRACTOR_DELETE_MESSAGES,
   CONTRACTOR_MESSAGES,
   contractorDeleteRefusal,
@@ -71,6 +81,7 @@ import {
   todayOf,
   translateOf,
 } from './common';
+import { checkSince, pastNote, planInfo, sinceSaved } from './info-changes';
 import { createNewReports, planNewReports } from './new-reports';
 import { serviceTextsOf } from './service';
 import {
@@ -111,6 +122,7 @@ export async function savedOut(
     })),
     notices: options.notices,
     redued: options.redued ?? 0,
+    since: null,
   };
 }
 
@@ -119,7 +131,7 @@ export async function savedOut(
  * пришли в запросе: их выбрали в форме, где статусы по УГНС ставятся и снимаются сами и снятый вручную
  * не возвращается; без них (карточка, загрузка) статусы по УГНС ставит и снимает сервер.
  */
-const officeBenefitsOf = (
+export const officeBenefitsOf = (
   tx: Tx,
   benefits: ContractorFields['benefits'],
   offices: { from: string | null; to: string | null },
@@ -178,7 +190,7 @@ export async function contractorWriter(
 }
 
 /** Первое число месяца даты: с него действует первая ставка обслуживания (прототип: start.slice(0, 7)). */
-const monthOf = (date: string) => `${date.slice(0, 7)}-01`;
+const firstOf = (date: string) => `${date.slice(0, 7)}-01`;
 
 export const createContractorRoute = createRoute({
   method: 'post',
@@ -373,7 +385,7 @@ export async function createContractorIn(
     body.tariff && {
       amount: body.tariff.amount,
       period: body.tariff.period,
-      validFrom: monthOf(body.startDate),
+      validFrom: firstOf(body.startDate),
       note: t('cp.tariff.first'),
     },
     {
@@ -545,7 +557,17 @@ export async function updateContractorIn(
   body: UpdateContractorRequest,
 ): Promise<ContractorSaved> {
   const { orgId, subject, today, t } = who;
-  const { version, gkedConfirm, socfund, socfundConfirm, startDate, startReason, ...patch } = body;
+  const {
+    version,
+    gkedConfirm,
+    socfund,
+    socfundConfirm,
+    startDate,
+    startReason,
+    since,
+    planId,
+    ...patch
+  } = body;
   const scope = scopeSqlOf(subject);
   const row = await lockContractor(tx, id, scope);
   if (!row) notFound();
@@ -595,6 +617,46 @@ export async function updateContractorIn(
     patch.benefits ? next.benefits : undefined,
   );
   next.benefits = office.benefits;
+  // «Действует с» (доработки 26.12.2026, П5): сведения — с выбранного месяца, остальное — сейчас.
+  const info = infoDiff(infoOf(before), infoOf(next));
+  const changed = Object.keys(info).length > 0;
+  const mode = changed || planId ? sinceMode(since, monthOf(today)) : 'now';
+  if (mode !== 'now') checkSince(since!, today, start ?? row.startDate, t);
+  if (planId && !(await plannedChanges(tx, id)).some((p) => p.id === planId)) {
+    apiFail(409, 'planned_change_done', t('err.planned_change_done'));
+  }
+  if (mode === 'plan' && changed) {
+    // Сведения будущего месяца проверяются сразу, как у формы; право на режим подтверждают тоже сейчас.
+    await checkContractor(tx, next, {
+      before: { id, fields: before },
+      gkedConfirm: gkedConfirm ?? false,
+      employeeId: subject.employeeId,
+      ownEmployeeId: ownEmployeeOf(subject),
+      today,
+      t,
+    });
+    const rest = Object.fromEntries(
+      Object.entries(body).filter(
+        ([k]) =>
+          k !== 'since' &&
+          k !== 'planId' &&
+          !(CONTRACTOR_INFO_FIELDS as readonly string[]).includes(k),
+      ),
+    ) as UpdateContractorRequest;
+    const saved = await updateContractorIn(tx, who, id, rest);
+    const plan = await planInfo(tx, id, infoOf(before), info, since!, { edit: planId ?? null, t });
+    return {
+      ...saved,
+      since: await sinceSaved(tx, id, subject, {
+        mode,
+        month: since!,
+        planId: row.kind === 'regular' ? plan.id : null,
+        t,
+      }),
+    };
+  }
+  const past = mode === 'past' && changed ? since! : null;
+  const note = past ? await pastNote(tx, id, infoOf(before), info, past, t) : null;
   const sfInput = socfundInputOf(socfund, before.socfundFlags ?? {});
   const sfSubject = socfundSubjectOf(
     { ...next, benefits: next.benefits.map((b) => b.code), flags: sfInput.flags },
@@ -625,6 +687,7 @@ export async function updateContractorIn(
     sf.dict,
     next.benefits,
   );
+  if (past) await setInfoMonth(tx, past);
   const { redued } = await updateContractor(
     tx,
     orgId,
@@ -643,15 +706,22 @@ export async function updateContractorIn(
       ...(start ? { startDate: start, startReason } : {}),
     },
     scope,
-    { today, texts: redueTexts(t) },
+    // С прошлого месяца — уже созданные отчёты не меняются, их проверяют сами.
+    past ? undefined : { today, texts: redueTexts(t) },
     today,
+    note ? { changes: [infoNote(note)] } : {},
   );
+  if (past) {
+    await flushInfoLog(tx);
+    await setInfoMonth(tx, null);
+  }
+  if (planId) await decidePlanned(tx, [planId], 'cancelled');
   // Начало было в будущем, а стало в прошлом — «Обслуживается» сразу, а не со следующей сверкой.
   if (start && row.kind === 'regular') {
     await syncServiceStatuses(tx, { today, texts: serviceTextsOf(t), ids: [id] });
   }
   await writeContractorNotes(tx, id, office.notes);
-  return savedOut(tx, id, {
+  const saved = await savedOut(tx, id, {
     orgId: orgId,
     subject,
     today,
@@ -659,6 +729,12 @@ export async function updateContractorIn(
     notices: office.notes,
     redued,
   });
+  return past
+    ? {
+        ...saved,
+        since: await sinceSaved(tx, id, subject, { mode: 'past', month: past, planId: null, t }),
+      }
+    : saved;
 
   /** Отказ в новой дате начала — у поля даты, без причины — у поля причины. */
   async function checkStartDate(

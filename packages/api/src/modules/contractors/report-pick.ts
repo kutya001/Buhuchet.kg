@@ -12,6 +12,7 @@ import {
   pickFieldsOf,
   readContractorFields,
   removePickedTypes,
+  setPlannedReports,
   reportPickDetails,
   reportPickDict,
   reportPickGked,
@@ -23,6 +24,7 @@ import {
   socfundStatusCode,
   updateContractor,
   withOrgContext,
+  type ContractorFields,
   type ContractorRecord,
   type PickFields,
   type Tx,
@@ -84,7 +86,7 @@ const canPick = (s: AccessSubject) => hasPermission(s, 'createCp') || hasPermiss
  * Контрагенты, у которых сотрудник меняет отчёты: видимые в карточке (область группы «Контрагенты») и,
  * если право только «Назначать отчёты», — в области группы «Отчеты для сдачи», как у назначений.
  */
-function pickScopeOf(s: AccessSubject): SQL | undefined {
+export function pickScopeOf(s: AccessSubject): SQL | undefined {
   const card = scopeSqlOf(s);
   return hasPermission(s, 'createCp') ? card : and(card, assigneeScopeOf(s));
 }
@@ -127,7 +129,26 @@ function withRequest(f: PickFields, body: z.infer<typeof ReportPickRequest>): Pi
   };
 }
 
-const gkedCodesOf = (f: Pick<PickFields, 'gked' | 'gkedExtra'>) =>
+/** Поля контрагента для подбора; `singleTax` — строки ЕНС действующего назначения единого налога. */
+export const pickFieldsFrom = (
+  fields: ContractorFields,
+  singleTax: PickFields['singleTax'],
+): PickFields => ({
+  formCode: fields.formCode,
+  regimeCode: fields.regimeCode,
+  regime2Code: fields.regime2Code,
+  gked: fields.gked,
+  gkedExtra: fields.gkedExtra,
+  taxOfficeCode: fields.taxOfficeCode,
+  address: fields.registration.address ?? '',
+  bizSize: fields.bizSize,
+  benefits: fields.benefits,
+  bases: fields.bases,
+  enRates: singleTax,
+  singleTax,
+});
+
+export const gkedCodesOf = (f: Pick<PickFields, 'gked' | 'gkedExtra'>) =>
   [f.gked, ...f.gkedExtra].filter((c): c is string => !!c);
 
 export const reportPickContextRoute = createRoute({
@@ -430,20 +451,7 @@ export function applyReportPickHandler(
         });
         version = body.version + 1;
       }
-      const pickFields: PickFields = {
-        formCode: fields.formCode,
-        regimeCode: fields.regimeCode,
-        regime2Code: fields.regime2Code,
-        gked: fields.gked,
-        gkedExtra: fields.gkedExtra,
-        taxOfficeCode: fields.taxOfficeCode,
-        address: fields.registration.address ?? '',
-        bizSize: fields.bizSize,
-        benefits: fields.benefits,
-        bases,
-        enRates: active.singleTax,
-        singleTax: active.singleTax,
-      };
+      const pickFields = pickFieldsFrom({ ...fields, bases }, active.singleTax);
       const connected = await connectedReportTypes(tx);
       const s = await reportPickSubject(tx, pickFields, connected);
       const dict = await reportPickDict(tx, gkedCodesOf(pickFields));
@@ -459,32 +467,7 @@ export function applyReportPickHandler(
           codes: unconfirmed,
         });
       }
-      const added = add.map((code) => {
-        const type = dict.types.find((x) => x.code === code);
-        if (!type)
-          apiFail(400, 'validation_failed', t('err.report_pick_unknown'), { field: 'codes' });
-        if (!connected.includes(code)) {
-          apiFail(
-            409,
-            'report_type_not_connected',
-            ORG_REPORT_TYPE_MESSAGES.report_type_not_connected,
-            {
-              field: 'codes',
-            },
-          );
-        }
-        // Отключённый в каталоге и «Не предлагается» — как в окне (`isTypeOff`).
-        if (isTypeOff(type)) {
-          apiFail(409, 'report_type_inactive', ORG_REPORT_TYPE_MESSAGES.report_type_inactive, {
-            field: 'codes',
-          });
-        }
-        const why = typeIncompatibility(type, s, dict.rates, today, t);
-        if (why) {
-          apiFail(400, 'report_type_incompatible', incompatibilityText(why, t), { field: 'codes' });
-        }
-        return type;
-      });
+      const added = checkAddedTypes(add, { dict, connected, subject: s, today, t });
 
       const { deleted, past } = await removePickedTypes(tx, id, remove, {
         today,
@@ -496,48 +479,110 @@ export function applyReportPickHandler(
           (must.get(code) ? t('cp.pick.history.forced', { must: must.get(code)! }) : ''),
         deleteReason: t('cp.pick.history.report_deleted'),
       });
-      const { reportConfirm } = await orgMenuSettings(tx, ctx.orgId);
-      const enRates = added.some((x) => isSingleTaxType(x.code))
-        ? await singleTaxByGked(tx, id, pickFields)
-        : [];
-      for (const type of added) {
-        await withReportErrors(() =>
-          createAssignment(
-            tx,
-            {
-              contractorId: id,
-              reportTypeCode: type.code,
-              fromMonth: null,
-              untilMonth: null,
-              responsibleEmployeeId: null,
-              // Ставка по умолчанию — как в форме прототипа (defRate) и у демо-контрагентов.
-              rate: isSingleTaxType(type.code) ? null : defaultTypeRate(type),
-              enRates: isSingleTaxType(type.code) ? enRates : [],
-              rateAdditions: [],
-              dueDay: null,
-              ownPeriod: null,
-              ownDay: null,
-              ownMonth: null,
-              fixedAmount: null,
-              note: '',
-            },
-            {
-              today,
-              scope,
-              markPast: false,
-              confirm: reportConfirm,
-              texts: assignmentTexts(texts),
-            },
-          ),
-        );
-      }
+      await assignPickedTypes(tx, { orgId: ctx.orgId, contractorId: id }, added, pickFields, {
+        today,
+        scope,
+        texts,
+        fromMonth: () => null,
+      });
+      // «Отчёты не выбраны» после смены сведений — выбраны (прототип `delete c.pkWait`).
+      await setPlannedReports(tx, { appliedOf: id }, { add, remove });
       return { add, remove, deleted, past, version };
     });
     return c.json(out, 200);
   };
 }
 
-const sameSet = (a: readonly string[], b: readonly string[]) =>
+/** Добавляемые виды: подключены, действуют и подходят контрагенту — иначе отказ. */
+export function checkAddedTypes(
+  add: readonly string[],
+  o: {
+    dict: Awaited<ReturnType<typeof reportPickDict>>;
+    connected: readonly string[];
+    subject: Awaited<ReturnType<typeof reportPickSubject>>;
+    today: IsoDate;
+    t: Translate;
+  },
+) {
+  const { dict, t } = o;
+  return add.map((code) => {
+    const type = dict.types.find((x) => x.code === code);
+    if (!type) apiFail(400, 'validation_failed', t('err.report_pick_unknown'), { field: 'codes' });
+    if (!o.connected.includes(code)) {
+      apiFail(
+        409,
+        'report_type_not_connected',
+        ORG_REPORT_TYPE_MESSAGES.report_type_not_connected,
+        { field: 'codes' },
+      );
+    }
+    // Отключённый в каталоге и «Не предлагается» — как в окне (`isTypeOff`).
+    if (isTypeOff(type)) {
+      apiFail(409, 'report_type_inactive', ORG_REPORT_TYPE_MESSAGES.report_type_inactive, {
+        field: 'codes',
+      });
+    }
+    const why = typeIncompatibility(type, o.subject, dict.rates, o.today, t);
+    if (why) {
+      apiFail(400, 'report_type_incompatible', incompatibilityText(why, t), { field: 'codes' });
+    }
+    return type;
+  });
+}
+
+/** Назначить выбранные виды: ставка единого налога — по ГКЭД, остальные — как в форме прототипа. */
+export async function assignPickedTypes(
+  tx: Tx,
+  of: { orgId: string; contractorId: string },
+  added: readonly ReturnType<typeof checkAddedTypes>[number][],
+  pickFields: PickFields,
+  o: {
+    today: IsoDate;
+    scope: SQL | undefined;
+    texts: Awaited<ReturnType<typeof serverTexts>>;
+    /** «С какого периода»; null — первый период, за который сегодня должен быть отчёт. */
+    fromMonth: (type: ReturnType<typeof checkAddedTypes>[number]) => IsoDate | null;
+  },
+): Promise<void> {
+  if (!added.length) return;
+  const { reportConfirm } = await orgMenuSettings(tx, of.orgId);
+  const enRates = added.some((x) => isSingleTaxType(x.code))
+    ? await singleTaxByGked(tx, of.contractorId, pickFields)
+    : [];
+  for (const type of added) {
+    await withReportErrors(() =>
+      createAssignment(
+        tx,
+        {
+          contractorId: of.contractorId,
+          reportTypeCode: type.code,
+          fromMonth: o.fromMonth(type),
+          untilMonth: null,
+          responsibleEmployeeId: null,
+          // Ставка по умолчанию — как в форме прототипа (defRate) и у демо-контрагентов.
+          rate: isSingleTaxType(type.code) ? null : defaultTypeRate(type),
+          enRates: isSingleTaxType(type.code) ? enRates : [],
+          rateAdditions: [],
+          dueDay: null,
+          ownPeriod: null,
+          ownDay: null,
+          ownMonth: null,
+          fixedAmount: null,
+          note: '',
+        },
+        {
+          today: o.today,
+          scope: o.scope,
+          markPast: false,
+          confirm: reportConfirm,
+          texts: assignmentTexts(o.texts),
+        },
+      ),
+    );
+  }
+}
+
+export const sameSet = (a: readonly string[], b: readonly string[]) =>
   new Set(a).size === new Set(b).size && a.every((x) => b.includes(x));
 
 /** Строки ЕНС нового назначения единого налога — по ГКЭД, статусам и месту деятельности (прототип enAuto). */
