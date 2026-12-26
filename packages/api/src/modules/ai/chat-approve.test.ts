@@ -82,7 +82,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
 
   async function call(
     params: Record<string, unknown>,
-    { as = token, caps = FORM as object, tasks = 2 } = {},
+    { as = token, caps = FORM as object, tasks = 2, name = 'Claude' } = {},
   ) {
     const res = await f.app.request('/api/mcp', {
       method: 'POST',
@@ -103,7 +103,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
           arguments: args(tasks),
           _meta: {
             'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-            'io.modelcontextprotocol/clientInfo': { name: 'Claude', version: '1' },
+            'io.modelcontextprotocol/clientInfo': { name, version: '1' },
             'io.modelcontextprotocol/clientCapabilities': caps,
           },
           ...params,
@@ -292,6 +292,38 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(text(done)).toContain('Никто Н.');
   });
 
+  it('контрагента передали, пока окно открыто: его строка названа с причиной, другая записана', async () => {
+    const inn = '01503199610112';
+    const [cp] = await admin()
+      .insert(schema.contractors)
+      .values({
+        orgId: f.a.orgId,
+        name: 'ОсОО «Передали»',
+        inn,
+        phone: '+996505890076',
+        formCode: 'ФС-01',
+        regimeCode: 'РЕЖ-01',
+        startDate: '2026-01-15',
+        responsibleEmployeeId: f.people['acc-a']!.employeeId,
+      })
+      .returning({ id: schema.contractors.id });
+    const tasks = [
+      { title: 'По контрагенту', due: '2026-10-23', inn },
+      { title: 'Общее', due: '2026-10-23' },
+    ];
+    const { result } = await call({ arguments: { tasks } });
+    const { default: all } =
+      result!.inputRequests!.approve!.params.requestedSchema.properties.lines;
+    await admin()
+      .update(schema.contractors)
+      .set({ responsibleEmployeeId: f.people['chief-a']!.employeeId })
+      .where(eq(schema.contractors.id, cp!.id));
+    const done = text(await answer(result!.requestState!, yes(all)));
+    expect(done).toContain('записано строк: 1 из 2');
+    expect(done).toContain('По контрагенту — Контрагент вам больше не доступен');
+    expect(await titles()).toEqual(['Общее']);
+  });
+
   it('сверх предела дня окна нет; предел уменьшили при открытом окне — причина названа', async () => {
     const limit = (aiDayLimit: number) =>
       admin()
@@ -327,7 +359,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   });
 
   it('окна нет — ссылка на сайт: программа без формы, свой компьютер, 21 строка, рабочий сайт', async () => {
-    const site = async (options: { caps?: object; tasks?: number } = {}) => {
+    const site = async (options: { caps?: object; tasks?: number; name?: string } = {}) => {
       const { result } = await call({}, options);
       expect(result!.resultType).not.toBe('input_required');
       expect(text({ result: result! })).toContain('/app?ai=');
@@ -335,6 +367,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     await site({ caps: {} });
     await site({ caps: { elicitation: { url: {} } } });
     await site({ tasks: 21 });
+    await site({ name: 'claude-code' });
     const hosts = (host: string) => admin().update(schema.aiConnections).set({ host });
     await hosts('localhost');
     try {
