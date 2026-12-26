@@ -44,6 +44,7 @@ import {
 import { useCardEdits, type CardEdits } from './card-edits';
 import { hotPlates, type HotTab } from './contractor-card-model';
 import { contractText, PhoneLinks } from './contractor-columns';
+import { ContractorListsBoxes } from './contractor-lists';
 import { GkedNotesView } from './contractor-fields';
 import { serviceScaleSteps } from './contractor-menu';
 import { ServicePlanNote } from './service-actions';
@@ -341,6 +342,7 @@ export function MainTab({
           <RegistrationBox t={t} c={c} />
         </Fold>
       </Box>
+      <ContractorListsBoxes c={c} />
       <AssignmentsBox t={t} c={c} onPick={regular ? onPick : null} />
       <PageFold t={t} contractorId={c.id} />
       {edits.dialogs}

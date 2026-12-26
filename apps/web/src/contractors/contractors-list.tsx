@@ -62,6 +62,8 @@ const PLATE_FILTERS: Record<string, Filters> = {
   rwarn: { regimeWarn: { type: 'enum', vals: ['yes'] } },
   sfq: { socfundAsk: { type: 'enum', vals: ['yes'] } },
   kpin: { kpiMissing: { type: 'enum', vals: ['yes'] } },
+  // «Договор заканчивается» (доработки 26.12.2026, П10; прототип v223 `cend`).
+  cend: { contractSoon: { type: 'enum', vals: ['yes'] } },
   pau: { service: { type: 'enum', vals: ['paused'] } },
   one: { kind: { type: 'enum', vals: ['oneoff'] } },
   arc: { service: { type: 'enum', vals: ['archived'] } },
@@ -312,6 +314,18 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
                 label: t('cp.plate.kpi'),
                 value: formatCount(s.kpiMissing),
                 sub: t(s.kpiMissing ? 'cp.plate.kpi_sub' : 'cp.plate.kpi_ok'),
+              }),
+            ]
+          : []),
+        ...(s.contractSoon
+          ? [
+              plate({
+                id: 'cend',
+                icon: 'file',
+                color: 'yellow',
+                label: t('cp.plate.contract_soon'),
+                value: formatCount(s.contractSoon),
+                sub: t('cp.plate.contract_soon_sub'),
               }),
             ]
           : []),

@@ -27,6 +27,7 @@ import { eraseDeletedFilesJob } from '../modules/files/erase-deleted';
 import { purgeSentFilesJob } from '../modules/files/sent-purge';
 import { storageRetryJob } from '../modules/files/storage-retry';
 import { syncServiceStatusesJob } from '../modules/contractors/job';
+import { contractorNoticesJob } from '../modules/contractors/notices-job';
 import { cleanupVideoUploadsJob } from '../modules/kb/video-cleanup';
 import { duesRecalcJob } from '../modules/platform-dicts/admin-dues';
 import { dmCheckTemplatesJob } from '../modules/datamart/check-job';
@@ -149,6 +150,7 @@ export const jobs: readonly Job[] = [
   watchLoginLocksJob,
   cleanupRateLimitsJob,
   syncServiceStatusesJob,
+  contractorNoticesJob,
   cleanupContractorPageGrantsJob,
   contractorPayJob,
   contractorDebtJob,

@@ -477,6 +477,11 @@ export const ContractorRow = z.object({
   contractDate: IsoDate.nullable(),
   head: z.string(),
   contact: z.string(),
+  /** «Договор до» действующего договора и «Договор заканчивается» (доработки 26.12.2026, П10). */
+  contractEnds: IsoDate.nullable(),
+  contractSoon: z.boolean(),
+  /** Почта основного контакта. */
+  contactEmail: z.string(),
   /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
   note: z.string(),
   /** null — нет ставки или нет права «Видеть плату за обслуживание». */
@@ -596,6 +601,8 @@ export const ContractorSummary = z.object({
   /** «Режим не подходит» импортёру или экспортёру (доработки 19.12.2026, П10): плашка видна, когда больше 0. */
   regimeWarn: z.number().int().nonnegative(),
   kpiMissing: z.number().int().nonnegative().nullable(),
+  /** «Договор заканчивается» (доработки 26.12.2026, П10): плашка видна, когда больше 0. */
+  contractSoon: z.number().int().nonnegative(),
   paused: z.number().int().nonnegative(),
   oneoff: z.number().int().nonnegative(),
   archived: z.number().int().nonnegative(),

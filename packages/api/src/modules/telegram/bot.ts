@@ -34,7 +34,7 @@ import { botSendOptions, redactBotToken } from './outbox';
  * Админку без {код} — тоже по умолчанию (п. О-50).
  */
 export async function botText(
-  deps: ApiDeps,
+  deps: Pick<ApiDeps, 'db'>,
   key: TelegramTemplateKey,
   values: Readonly<Record<string, string | number>> = {},
   /** Внутри открытой транзакции — она сама: запрос к пулу мимо неё ждал бы свободное соединение. */

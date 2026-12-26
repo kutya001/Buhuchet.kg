@@ -540,6 +540,36 @@ export function contractorColumns(
       width: 170,
       text: (r) => contractText(t, r),
     },
+    // Прототип v223 cpCols `ctill`, `cend`, `cmail` — после «Договора», скрыты по умолчанию.
+    {
+      key: 'contractEnds',
+      label: t('cp.col.contract_ends'),
+      type: 'date',
+      width: 120,
+      text: (r) => (r.contractEnds ? formatDateRu(r.contractEnds) : ''),
+      cell: (r) =>
+        r.contractEnds ? (
+          <span className={r.contractSoon ? 'font-semibold text-bad' : undefined}>
+            {formatDateRu(r.contractEnds)}
+          </span>
+        ) : (
+          <Faint>—</Faint>
+        ),
+    },
+    {
+      key: 'contractSoon',
+      label: t('cp.col.contract_soon'),
+      type: 'enum',
+      width: 150,
+      text: (r) => t(r.contractSoon ? 'cp.yes' : 'cp.no'),
+    },
+    {
+      key: 'contactEmail',
+      label: t('cp.col.contact_email'),
+      type: 'text',
+      width: 180,
+      text: (r) => r.contactEmail,
+    },
     { key: 'head', label: t('cp.col.head'), type: 'text', width: 190, text: (r) => r.head },
     {
       key: 'contact',

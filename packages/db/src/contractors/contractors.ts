@@ -86,6 +86,7 @@ import {
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
+import { ALL_PHONES, CONTACT_EMAIL, contractEndsSoon, CONTRACT_ENDS } from './contractor-lists';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
 import { moveContractorTasks } from '../tasks/tasks';
 
@@ -224,6 +225,10 @@ export interface ContractorRow {
   contractNo: string;
   contractDate: IsoDate | null;
   head: string;
+  /** «Договор до» и «Договор заканчивается» действующего договора, почта основного контакта (П10). */
+  contractEnds: IsoDate | null;
+  contractSoon: boolean;
+  contactEmail: string;
   contact: string;
   /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
   note: string;
@@ -470,6 +475,9 @@ function rowFields(today: IsoDate) {
     startDate: contractors.startDate,
     contractNo: contractors.contractNo,
     contractDate: contractors.contractDate,
+    contractEnds: CONTRACT_ENDS,
+    contractSoon: contractEndsSoon(today),
+    contactEmail: CONTACT_EMAIL,
     head: contractors.head,
     contact: contractors.contact,
     note: contractors.note,
@@ -619,6 +627,9 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     startDate: r.startDate as IsoDate,
     contractNo: r.contractNo as string,
     contractDate: r.contractDate as IsoDate | null,
+    contractEnds: (r.contractEnds as IsoDate | null | undefined) ?? null,
+    contractSoon: Boolean(r.contractSoon),
+    contactEmail: (r.contactEmail as string | undefined) ?? '',
     head: r.head as string,
     contact: r.contact as string,
     note: r.note as string,
@@ -697,7 +708,14 @@ export function contractorListColumns(
   const columns: Record<string, ListColumns[string]> = {
     name: { type: 'text', label: 'cp.col.name', value: contractors.name },
     inn: { type: 'text', label: 'cp.col.inn', value: contractors.inn, compact: true },
-    phone: { type: 'text', label: 'cp.col.phone', value: contractors.phone, compact: true },
+    phone: {
+      type: 'text',
+      label: 'cp.col.phone',
+      value: contractors.phone,
+      compact: true,
+      // Поиск — по телефону любого контакта (доработки 26.12.2026, П10; прототип `cplPhones`).
+      searchDisplay: ALL_PHONES,
+    },
     form: {
       type: 'enum',
       label: 'cp.col.form',
@@ -796,6 +814,15 @@ export function contractorListColumns(
       label: 'cp.col.contract',
       value: contractText(t),
     },
+    // Договоры и контакты списком (доработки 26.12.2026, П10; прототип v223 cpCols `ctill`, `cend`, `cmail`).
+    contractEnds: { type: 'date', label: 'cp.col.contract_ends', value: CONTRACT_ENDS },
+    contractSoon: {
+      type: 'enum',
+      label: 'cp.col.contract_soon',
+      value: sql`case when ${contractEndsSoon(options.today)} then 'yes' else 'no' end`,
+      display: sql`case when ${contractEndsSoon(options.today)} then ${t('cp.yes')} else ${t('cp.no')} end`,
+    },
+    contactEmail: { type: 'text', label: 'cp.col.contact_email', value: CONTACT_EMAIL },
     head: { type: 'text', label: 'cp.col.head', value: contractors.head },
     contact: { type: 'text', label: 'cp.col.contact', value: contractors.contact },
     note: { type: 'text', label: 'cp.col.note', value: contractors.note },
@@ -1120,6 +1147,8 @@ export interface ContractorSummary {
    * в журнале тарифов; null — плата не видна.
    */
   noFee: number | null;
+  /** «Договор заканчивается» (П10): действующий договор — в ближайшие 30 дней или уже закончился. */
+  contractSoon: number;
   paused: number;
   oneoff: number;
   archived: number;
@@ -1146,6 +1175,7 @@ export async function contractorSummary(
       socfundAsk: n(sql`${live} and ${SOCFUND_LIST.ask} = 'yes'`),
       kpiMissing: n(sql`${live} and ${idIn(o.kpiMissing ?? [])}`),
       regimeWarn: n(sql`${live} and ${idIn(o.regimeWarn ?? [])}`),
+      contractSoon: n(contractEndsSoon(o.today)),
       paused: n(sql`${contractors.serviceStatus} = 'paused'`),
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
@@ -1173,6 +1203,7 @@ export async function contractorSummary(
     socfundAsk: r.socfundAsk,
     regimeWarn: r.regimeWarn,
     kpiMissing: o.kpiMissing ? r.kpiMissing : null,
+    contractSoon: r.contractSoon,
     paused: r.paused,
     oneoff: r.oneoff,
     archived: r.archived,

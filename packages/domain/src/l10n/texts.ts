@@ -34,6 +34,7 @@ import { CONTRACTOR_REGDOCS_TEXTS } from './contractor-regdocs-texts';
 import { CONTRACTOR_SERVICE_TEXTS } from './contractor-service-texts';
 import { CONTRACTOR_PAGE_TEXTS } from './contractor-page-texts';
 import { CONTRACTOR_PAGE_HELP_TEXTS } from './contractor-page-help-texts';
+import { CONTRACTOR_LISTS_TEXTS } from './contractor-lists-texts';
 import { CONTRACTORS_TEXTS } from './contractors-texts';
 import { DATAMART_TEXTS } from './datamart-texts';
 import { DICTS_TEXTS } from './dicts-texts';
@@ -144,6 +145,7 @@ export const UI_TEXTS = {
   ...CALENDAR_TEXTS,
   ...CONTRACTORS_TEXTS,
   ...CONTRACTOR_CARD_TEXTS,
+  ...CONTRACTOR_LISTS_TEXTS,
   ...PLACES_TEXTS,
   ...CONTRACTOR_IMPORT_TEXTS,
   ...CONTRACTOR_REGDOCS_TEXTS,

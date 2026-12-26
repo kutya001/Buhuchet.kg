@@ -1,9 +1,7 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
-  contextOrgName,
   employeeHeld,
   endUserSessions,
-  enqueueTelegram,
   getEmployee,
   handOver,
   handoverTargets,
@@ -11,8 +9,6 @@ import {
   orgFeatures,
   roleAccess,
   schema,
-  telegramChat,
-  telegramFeatureOn,
   updateWithHistory,
   withOrgContext,
   writeHistory,
@@ -28,7 +24,6 @@ import {
   RecordChangedError,
   RecordNotFoundError,
   staffActionRefusal,
-  withOrganization,
   type HandoverPlan,
   type HandoverRow,
   type HandoverTotals,
@@ -38,8 +33,7 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
-import { putBell } from '../telegram/bell';
-import { botText } from '../telegram/bot';
+import { noticeStaff } from '../telegram/staff-notice';
 import { error, refuse, staffActor } from './employees';
 
 /*
@@ -249,32 +243,16 @@ async function tellRecipients(
   tx: Tx,
   o: { from: string; fromId: string; to: readonly { userId: string; totals: HandoverTotals }[] },
 ): Promise<void> {
-  const now = deps.clock.now();
-  const telegram = !!deps.telegram && (await telegramFeatureOn(tx));
-  const orgName = await contextOrgName(tx);
-  for (const { userId, totals } of o.to) {
-    const text = await botText(
-      deps,
-      'tgHandover',
-      { сотрудник: o.from, дела: handoverTotalsText(totals) },
-      tx,
-    );
-    const eventKey = `handover:${o.fromId}:${now.getTime()}`;
-    await putBell(tx, [{ userId, kind: 'other', event: 'handover', text, eventKey }], now);
-    const chat = telegram ? await telegramChat(tx, userId) : null;
-    if (!chat) continue;
-    await enqueueTelegram(
-      tx,
-      [
-        {
-          userId,
-          chatId: chat.chatId,
-          kind: 'handover',
-          text: withOrganization(text, orgName, chat.shared),
-          dedupeKey: `${eventKey}:${userId}`,
-        },
-      ],
-      now,
-    );
-  }
+  const at = deps.clock.now().getTime();
+  await noticeStaff(
+    deps,
+    tx,
+    o.to.map(({ userId, totals }) => ({
+      userId,
+      kind: 'handover',
+      template: 'tgHandover',
+      values: { сотрудник: o.from, дела: handoverTotalsText(totals) },
+      eventKey: `handover:${o.fromId}:${at}`,
+    })),
+  );
 }

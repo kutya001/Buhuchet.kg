@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -64,6 +64,8 @@ function withDatabase(url: string, name: string): string {
 
 /** Номер рекомендательной блокировки на время миграций тестовой базы. */
 const MIGRATION_LOCK = 704_118;
+/** Имена баз-образцов с применёнными миграциями (`migratedTemplate`). */
+const TEMPLATE_PREFIX = 'testtpl_';
 
 /**
  * Временная база с применёнными миграциями. Обязательно вызвать drop() в afterAll. `onMigrationNotice` —
@@ -72,7 +74,55 @@ const MIGRATION_LOCK = 704_118;
 export async function createTestDatabase(
   options: { onMigrationNotice?: (line: string) => void } = {},
 ): Promise<TestDatabase> {
-  return (await openTestDatabase(MIGRATIONS_FOLDER, options.onMigrationNotice)).db;
+  // Сообщения миграций видны, только когда их применяют, — такому тесту база собирается заново.
+  if (options.onMigrationNotice)
+    return (await openTestDatabase(MIGRATIONS_FOLDER, options.onMigrationNotice)).db;
+  return (await openTestDatabase(MIGRATIONS_FOLDER, undefined, await migratedTemplate())).db;
+}
+
+let template: Promise<string> | undefined;
+
+/**
+ * База-образец со всеми миграциями: каждый файл тестов копирует её, а не применяет две сотни миграций сам
+ * (они идут по очереди под общей блокировкой, и на машине CI на это уходила половина прогона). Имя — от
+ * содержимого миграций: поменялась хоть одна — образец новый, прежние удаляются. Собирает образец первый
+ * файл, остальные ждут его под той же блокировкой; отметка «ready» ставится после последней миграции.
+ */
+function migratedTemplate(): Promise<string> {
+  template ??= buildTemplate();
+  return template;
+}
+
+async function buildTemplate(): Promise<string> {
+  const hash = createHash('sha256');
+  for (const file of readdirSync(MIGRATIONS_FOLDER).sort()) {
+    if (file.endsWith('.sql'))
+      hash.update(file).update(readFileSync(path.join(MIGRATIONS_FOLDER, file)));
+  }
+  hash.update(readFileSync(path.join(MIGRATIONS_FOLDER, 'meta', '_journal.json')));
+  const name = `${TEMPLATE_PREFIX}${hash.digest('hex').slice(0, 16)}`;
+  const serverAdminUrl = loadDatabaseConfig().DATABASE_ADMIN_URL!;
+  const maintenance = createDb(serverAdminUrl, { max: 1, applicationName: 'buhuchet-test' });
+  try {
+    await maintenance.sql`select pg_advisory_lock(${MIGRATION_LOCK})`;
+    const known = await maintenance.sql<{ datname: string; ready: boolean }[]>`
+      select datname, coalesce(shobj_description(oid, 'pg_database') = 'ready', false) as ready
+      from pg_database where starts_with(datname, ${TEMPLATE_PREFIX})`;
+    const own = known.find((x) => x.datname === name);
+    if (own?.ready) return name;
+    for (const old of known) {
+      // Образец другой ветки может быть занят параллельным прогоном — тогда он остаётся.
+      if (old.datname !== name)
+        await maintenance.sql.unsafe(`drop database if exists "${old.datname}"`).catch(() => {});
+    }
+    if (!own) await maintenance.sql.unsafe(`create database "${name}"`);
+    await runMigrations(withDatabase(serverAdminUrl, name));
+    await maintenance.sql.unsafe(`comment on database "${name}" is 'ready'`);
+    return name;
+  } finally {
+    await maintenance.sql`select pg_advisory_unlock(${MIGRATION_LOCK})`.catch(() => {});
+    await maintenance.close();
+  }
 }
 
 /** Применить миграции папки по очереди с другими файлами тестов (общие для сервера роли). */
@@ -131,20 +181,24 @@ export async function createTestDatabaseAt(
 async function openTestDatabase(
   folder: string,
   onNotice?: (line: string) => void,
+  /** База-образец с уже применёнными миграциями; нет — миграции папки `folder`. */
+  source?: string,
 ): Promise<{ db: TestDatabase; serverAdminUrl: string }> {
   const config = loadDatabaseConfig();
   const serverAdminUrl = config.DATABASE_ADMIN_URL!;
   const name = `test_${randomBytes(6).toString('hex')}`;
   const maintenance = createDb(serverAdminUrl, { max: 1, applicationName: 'buhuchet-test' });
   try {
-    await maintenance.sql.unsafe(`create database "${name}"`);
+    await maintenance.sql.unsafe(
+      `create database "${name}"${source ? ` template "${source}"` : ''}`,
+    );
   } finally {
     await maintenance.close();
   }
 
   const adminUrl = withDatabase(serverAdminUrl, name);
   const appUrl = withDatabase(config.DATABASE_URL, name);
-  await migrateLocked(serverAdminUrl, adminUrl, folder, onNotice);
+  if (!source) await migrateLocked(serverAdminUrl, adminUrl, folder, onNotice);
   await ensureAppLoginRole(adminUrl, appUrl);
 
   const admin = createDb(adminUrl, { max: 2, applicationName: 'buhuchet-test-admin' });
