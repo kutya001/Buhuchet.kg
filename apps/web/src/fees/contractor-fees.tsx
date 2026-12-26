@@ -260,6 +260,11 @@ function PaymentsBox({
                     ) : (
                       t('fee.pays.advance')
                     )}
+                    {p.movedFrom ? (
+                      <Tag title={t('fin.move.from', { name: p.movedFrom })}>
+                        {t('fin.j.moved_tag')}
+                      </Tag>
+                    ) : null}
                     {p.fromReceipt ? <Tag>{t('fee.pays.from_receipt')}</Tag> : null}
                     {p.edited ? <Tag tone="warn">{t('fin.j.edited_tag')}</Tag> : null}
                   </span>

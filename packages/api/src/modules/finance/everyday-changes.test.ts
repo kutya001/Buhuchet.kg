@@ -457,6 +457,8 @@ describe.skipIf(!databaseAvailable())(
         expect(moveFile).toEqual({ source: next, contractor: to });
         expect((await fees(from)).debt).toBe(som(4_000));
         expect((await fees(to)).debt).toBe(som(2_500));
+        // Во вкладке «Обслуживание» — ярлык «перенесена» с прежним контрагентом.
+        expect((await fees(to)).payments[0]).toMatchObject({ id: next, movedFrom: 'Перенос из' });
 
         // Второе нажатие и потерянный ответ: та же новая операция, а не ещё одна.
         expect(await moved('fee', id, to)).toBe(next);

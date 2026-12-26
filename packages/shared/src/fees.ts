@@ -137,6 +137,8 @@ export const ContractorFees = z.object({
       allocation: z.array(AllocationItem),
       /** Часть за обслуживание из общего поступления от контрагента. */
       fromReceipt: z.boolean(),
+      /** От кого перенесена (версия 223, П7) — ярлык «перенесена» с подсказкой; null — записана здесь. */
+      movedFrom: z.string().nullable(),
       /** Изменена после ввода — ярлык «изменена» (прототип contractor-card.js, `f.edited`). */
       edited: z.boolean(),
       author: z.string().nullable(),

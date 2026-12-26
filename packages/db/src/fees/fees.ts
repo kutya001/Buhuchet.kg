@@ -138,6 +138,8 @@ export interface FeePaymentRow extends FeePayment {
   /** Изменена после ввода (задача 2.22): ярлык «изменена» во вкладке «Обслуживание». */
   edited: boolean;
   author: string | null;
+  /** Контрагент, от которого перенесена оплата (версия 223, П7). */
+  movedFrom: string | null;
   createdAt: Date;
 }
 
@@ -153,6 +155,8 @@ export interface TariffRow extends Tariff {
 }
 
 /** Кто правил ставку — для ярлыка «изменена» журнала. */
+const movedFromPayment = alias(feePayments, 'moved_from_payment');
+const movedFromContractor = alias(contractors, 'moved_from_contractor');
 const tariffEditor = alias(employees, 'tariff_editor');
 
 const baseFields = {
@@ -302,10 +306,13 @@ async function feePaymentsOf(
         operationId: feePayments.operationId,
         edited: feePayments.edited,
         author: employees.shortName,
+        movedFrom: movedFromContractor.name,
         createdAt: feePayments.createdAt,
       })
       .from(feePayments)
       .leftJoin(employees, eq(employees.userId, feePayments.createdBy))
+      .leftJoin(movedFromPayment, eq(movedFromPayment.id, feePayments.movedFromId))
+      .leftJoin(movedFromContractor, eq(movedFromContractor.id, movedFromPayment.contractorId))
       .where(where)
       .orderBy(asc(feePayments.paidOn), asc(feePayments.createdAt), asc(feePayments.id)),
     tx
@@ -338,6 +345,7 @@ async function feePaymentsOf(
       operationId: p.operationId,
       edited: p.edited,
       author: p.author,
+      movedFrom: p.movedFrom,
       createdAt: p.createdAt,
     });
     out.set(p.contractorId, l);

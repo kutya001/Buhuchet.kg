@@ -206,6 +206,7 @@ export function contractorFeesHandler(
         back: !!p.back,
         allocation: p.allocation.map((x) => ({ month: x.month, amount: x.amount })),
         fromReceipt: p.operationId !== null,
+        movedFrom: p.movedFrom,
         edited: p.edited,
         author: p.author,
       })),

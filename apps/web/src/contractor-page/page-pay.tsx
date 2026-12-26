@@ -563,16 +563,27 @@ export function PaySection({
           </dl>
         ) : null}
         {debt > 0 ? acc : acc ? det('acc-fee', t('pub.det.where'), acc) : null}
-        {done.length
+        {done.length || F.backs.length
           ? det(
               'feehist',
               t('pub.det.fee_hist'),
               <PageList
-                count={done.length}
+                count={done.length + F.backs.length}
                 all={allHist}
                 onAll={() => setAllHist(true)}
-                more={t('pub.more', { n: done.length - 5 })}
+                more={t('pub.more', { n: done.length + F.backs.length - 5 })}
               >
+                {F.backs.map((b, i) => (
+                  // Возврат аванса (версия 223, П8): сумма со знаком «−».
+                  <PageRow key={`back-${i}`}>
+                    <div className={ROW1} data-fee-back="">
+                      <span>{t('pub.fee.back')}</span>
+                      <span className="text-[13px] text-faint">{pageDateWords(b.date, today)}</span>
+                      <span className="grow" />
+                      <b className="tabular-nums">−{som(b.amount)}</b>
+                    </div>
+                  </PageRow>
+                ))}
                 {done.map(monthRow)}
               </PageList>,
             )
