@@ -426,6 +426,8 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
         { origin: 'https://chatgpt.com' },
       );
       expect(answer.status).toBe(200);
+      // Ответ идёт потоком: строка журнала есть только к его концу.
+      await rpc(answer);
       names.push((await lastLog())!.aiName);
     }
     expect(names).toEqual(['ChatGPT', 'ChatGPT, второй']);

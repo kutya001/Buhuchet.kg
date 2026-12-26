@@ -8,6 +8,7 @@ import type { AppEnv } from '../../env';
 import { apiError } from '../../errors';
 import { subscriptionToday } from '../../subscription-access';
 import type { AppFetch } from './dispatch';
+import { chatApproval } from './chat-approve';
 import { mcpResource, resourceMetadataUrl, siteOrigin } from './oauth';
 import { registerAiPrompts } from './prompts';
 import { runAiTool, textsOf } from './run-tool';
@@ -54,12 +55,15 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
     async (ctx) => {
       const caller = ctx.authInfo?.extra?.caller as AiCaller;
       const t = await textsOf(deps);
+      const chat = chatApproval(deps, caller);
       const server = new McpServer(
         { name: 'buhuchet', title: 'Buhuchet.kg', version: deps.config.APP_VERSION },
         {
           instructions: t(caller.isPlatformAdmin ? 'ai.mcp.about_admin' : 'ai.mcp.about'),
           // Об изменении списков не сообщаем: иначе Claude держит открытым поток ожидания (LISTEN ниже).
           capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+          // Состояние окна одобрения: подпись, срок, тот же человек и подключение (версия 224, П1).
+          requestState: { verify: chat.verify },
         },
       );
       for (const tool of AI_TOOLS) {
@@ -76,8 +80,12 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
               openWorldHint: false,
             },
           },
-          async (args: Record<string, unknown>) => {
-            const { text, failed } = await runAiTool(deps, fetchApp, caller, tool, args);
+          async (args: Record<string, unknown>, ctx) => {
+            const answered = await chat.answer(ctx, tool);
+            if (answered) return answered;
+            const { text, failed, waits } = await runAiTool(deps, fetchApp, caller, tool, args);
+            const window = waits ? await chat.ask(waits, ctx, tool) : null;
+            if (window) return window;
             return { content: [{ type: 'text' as const, text }], isError: failed };
           },
         );

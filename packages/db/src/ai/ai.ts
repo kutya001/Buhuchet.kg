@@ -232,6 +232,15 @@ export async function listAiConnections(
     .limit(500);
 }
 
+/** Узел действующего подключения: claude.ai, chatgpt.com или свой компьютер. */
+export async function aiConnectionHost(tx: Tx, id: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ host: aiConnections.host })
+    .from(aiConnections)
+    .where(and(eq(aiConnections.id, id), isNull(aiConnections.closedAt)));
+  return row?.host ?? null;
+}
+
 /** Сколько действующих подключений: своих или всей организации. */
 export async function countAiConnections(tx: Tx, userId?: string): Promise<number> {
   const [row] = await tx
