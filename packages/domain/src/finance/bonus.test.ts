@@ -125,7 +125,7 @@ describe('бонусы сотрудников', () => {
   });
 
   it('возврат по услуге (версия 223, П8) уменьшает начисленный бонус пропорционально, не отменяя его', () => {
-    const paid = { amount: 100_000, date: '2026-10-05' };
+    const paid = { amount: 100_000, date: '2026-10-05', deleted: false };
     const back = (amount: number, deleted = false) => ({
       amount,
       date: '2026-10-08',
