@@ -1,7 +1,8 @@
 import { PAUSE_REASON_MAX, SERVICE_STATUSES } from '@buhuchet/domain';
 import { z } from 'zod';
-import { RecordVersion, Tyiyn, Uuid } from './common';
+import { IsoDate, RecordVersion, Tyiyn, Uuid } from './common';
 import { ContractorSaved, ContractorTariffRequest } from './contractors';
+import { FeeImpactResult } from './fees';
 import { ArchiveRestItem } from './finance';
 import { YearMonth } from './kpi';
 import { RollbackReason, StatusHistoryEntry } from './status';
@@ -50,7 +51,10 @@ const PauseReason = z
   .max(PAUSE_REASON_MAX)
   .refine((s) => !s.includes('\u0000'));
 
-/** «Приостановить»: с какого месяца, необязательное возобновление и причина. */
+/**
+ * «Приостановить»: с какого месяца, необязательное возобновление и причина. Прошлый месяц (версия 223, П2) — с правом
+ * «Менять журнал тарифов» и обязательной причиной; так же у «Возобновить», «В архив» и «Вернуть из архива».
+ */
 export const PauseServiceRequest = z.strictObject({
   from: YearMonth,
   resume: YearMonth.nullable().default(null),
@@ -60,7 +64,11 @@ export const PauseServiceRequest = z.strictObject({
 export type PauseServiceRequest = z.infer<typeof PauseServiceRequest>;
 
 /** «Возобновить» и «Изменить возобновление»: с какого месяца. */
-export const ResumeServiceRequest = z.strictObject({ from: YearMonth, version: RecordVersion });
+export const ResumeServiceRequest = z.strictObject({
+  from: YearMonth,
+  reason: PauseReason.default(''),
+  version: RecordVersion,
+});
 export type ResumeServiceRequest = z.infer<typeof ResumeServiceRequest>;
 
 /** «Отменить приостановку»: только версия окна. */
@@ -68,7 +76,12 @@ export const ServiceVersionRequest = z.strictObject({ version: RecordVersion });
 export type ServiceVersionRequest = z.infer<typeof ServiceVersionRequest>;
 
 /** «Вернуть из архива»: версия необязательна — форма «Новый контрагент» знает только номер. */
-export const UnarchiveContractorRequest = z.strictObject({ version: RecordVersion.optional() });
+export const UnarchiveContractorRequest = z.strictObject({
+  version: RecordVersion.optional(),
+  /** «Обслуживать с месяца»; не передан — с идущего. */
+  from: YearMonth.optional(),
+  reason: PauseReason.default(''),
+});
 export type UnarchiveContractorRequest = z.infer<typeof UnarchiveContractorRequest>;
 
 /** Откат действующей приостановки: причина и месяцы, за которые досоздать отчёты. */
@@ -118,8 +131,61 @@ export const ToOneoffImpact = z.object({
 export type ToOneoffImpact = z.infer<typeof ToOneoffImpact>;
 
 /** «В архив» выбранных (из карточки — один): все или никто. */
-export const ArchiveContractorsRequest = z.strictObject({ ids: z.array(Uuid).min(1).max(500) });
+export const ArchiveContractorsRequest = z.strictObject({
+  ids: z.array(Uuid).min(1).max(500),
+  /** «Обслуживание закончилось» — последний месяц обслуживания, один на всех; не передан — идущий. */
+  end: YearMonth.optional(),
+  reason: PauseReason.default(''),
+});
 export type ArchiveContractorsRequest = z.infer<typeof ArchiveContractorsRequest>;
+
+/** «Что изменится» от действия с обслуживанием (версия 223, П2): действие, месяц и контрагенты (массово — «В архив»). */
+export const ServiceImpactRequest = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('pause'),
+    ids: z.array(Uuid).length(1),
+    from: YearMonth,
+    resume: YearMonth.nullable().default(null),
+  }),
+  z.strictObject({ kind: z.literal('resume'), ids: z.array(Uuid).length(1), from: YearMonth }),
+  z.strictObject({
+    kind: z.literal('archive'),
+    ids: z.array(Uuid).min(1).max(500),
+    end: YearMonth,
+  }),
+  z.strictObject({ kind: z.literal('unarchive'), ids: z.array(Uuid).length(1), from: YearMonth }),
+]);
+export type ServiceImpactRequest = z.input<typeof ServiceImpactRequest>;
+
+/** «Что изменится» по каждому контрагенту; уже архивных у «В архив» в ответе нет. */
+export const ServiceImpactResult = z.object({
+  items: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      /** Почему с этим месяцем нельзя (код ошибки словаря); null — можно. */
+      refusal: z.string().nullable(),
+      /** Начисления, долг и аванс; null — плата не видна. */
+      fee: FeeImpactResult.omit({ span: true, kept: true }).nullable(),
+      notRequired: z.number().int().nonnegative(),
+      /** Вернутся «К сдаче» и создадутся. */
+      restored: z.number().int().nonnegative(),
+      /** Из них со сроком в прошлом. */
+      overdue: z.number().int().nonnegative(),
+      /** Сданные отчёты этих месяцев: останутся сданными. */
+      submitted: z.array(
+        z.object({
+          id: Uuid,
+          type: z.string(),
+          period: z.enum(['M', 'Q', 'H', 'Y', 'D']),
+          periodStart: IsoDate,
+          eventDate: IsoDate.nullable(),
+        }),
+      ),
+    }),
+  ),
+});
+export type ServiceImpactResult = z.infer<typeof ServiceImpactResult>;
 
 /** Что действие сделало с отчётами. */
 export const ServiceEffect = z.object({

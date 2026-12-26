@@ -197,7 +197,19 @@ export function feeImpact<C extends FeeContractor>(
   payments: readonly FeePayment[],
   today: IsoDate,
 ): FeeImpact & { after: C } {
-  const moved = applyFeeChanges(c, changes);
+  return feeImpactBetween(c, applyFeeChanges(c, changes), payments, today);
+}
+
+/**
+ * «Что изменится» между двумя состояниями контрагента: `moved` — после правки, в том числе не платой, а месяцем
+ * обслуживания (версия 223, П2).
+ */
+export function feeImpactBetween<C extends FeeContractor>(
+  c: C,
+  moved: C,
+  payments: readonly FeePayment[],
+  today: IsoDate,
+): FeeImpact & { after: C } {
   const after = { ...moved, late: lateAfterChange(c, moved, today) };
   const was = feeChargesByMonth(c, today);
   const now = feeChargesByMonth(after, today);

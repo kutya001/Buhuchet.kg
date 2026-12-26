@@ -1,4 +1,4 @@
-import { SERVICE_MESSAGES, SERVICE_NEXT_ONLY } from '../contractors/service';
+import { SERVICE_MESSAGES, SERVICE_PAST_MESSAGES, SERVICE_NEXT_ONLY } from '../contractors/service';
 import type { UiTextDefault } from './texts';
 
 const S = 'Контрагенты: обслуживание';
@@ -178,6 +178,11 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'err.service_already_oneoff': { ru: SERVICE_MESSAGES.service_already_oneoff, section: E },
   'err.service_oneoff_too_late': { ru: SERVICE_MESSAGES.service_oneoff_too_late, section: E },
   'err.service_next_only': { ru: SERVICE_NEXT_ONLY, section: E },
+  'err.service_before_start': { ru: SERVICE_MESSAGES.service_before_start, section: E },
+  'err.service_month_in_future': { ru: SERVICE_MESSAGES.service_month_in_future, section: E },
+  'err.service_still_served': { ru: SERVICE_MESSAGES.service_still_served, section: E },
+  'err.service_past_right': { ru: SERVICE_PAST_MESSAGES.service_past_right, section: E },
+  'err.service_past_reason': { ru: SERVICE_PAST_MESSAGES.service_past_reason, section: E },
   'err.service_month_paid': { ru: SERVICE_MESSAGES.service_month_paid, section: E },
   'err.service_oneoff': {
     ru: 'У разового контрагента нет приостановки — сначала переведите его в постоянное обслуживание',

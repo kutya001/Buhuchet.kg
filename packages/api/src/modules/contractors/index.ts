@@ -89,6 +89,8 @@ import {
 import {
   archiveContractorsHandler,
   archiveContractorsRoute,
+  serviceImpactHandler,
+  serviceImpactRoute,
   cancelPauseHandler,
   cancelPauseRoute,
   getServiceHandler,
@@ -161,6 +163,7 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(applyReportPickRoute, applyReportPickHandler(deps))
       // Обслуживание: приостановка, возобновление, архив, разовые (задача 2.12).
       .openapi(archiveContractorsRoute, archiveContractorsHandler(deps))
+      .openapi(serviceImpactRoute, serviceImpactHandler(deps))
       .openapi(getServiceRoute, getServiceHandler(deps))
       .openapi(pauseServiceRoute, pauseServiceHandler(deps))
       .openapi(resumeServiceRoute, resumeServiceHandler(deps))

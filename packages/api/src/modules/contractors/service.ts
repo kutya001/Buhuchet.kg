@@ -1,6 +1,8 @@
 import { createRoute, z, type RouteHandler } from '@hono/zod-openapi';
 import {
   archiveRestOf,
+  changesPast,
+  serviceImpact,
   changeService,
   ContractorArchivedError,
   lockContractor,
@@ -26,6 +28,7 @@ import {
   CONTRACTOR_MESSAGES,
   hasPermission,
   SERVICE_NEXT_ONLY,
+  SERVICE_PAST_MESSAGES,
   tariffAt,
   periodsText,
   plannedPause,
@@ -45,6 +48,8 @@ import {
   ContractorUnarchived,
   PauseServiceRequest,
   ResumeServiceRequest,
+  ServiceImpactRequest,
+  ServiceImpactResult,
   RollbackPauseRequest,
   ServiceVersionRequest,
   ToOneoffImpact,
@@ -135,6 +140,9 @@ const REFUSAL_FIELD: Partial<Record<ServiceRefusal, string>> = {
   service_fill_not_skipped: 'fill',
   service_oneoff_too_late: 'from',
   service_month_paid: 'from',
+  service_before_start: 'from',
+  service_month_in_future: 'from',
+  service_still_served: 'from',
 };
 
 /** У «Возобновить» месяц возобновления — поле «С какого месяца». */
@@ -142,6 +150,27 @@ const RESUME_FIELD: Partial<Record<ServiceRefusal, string>> = {
   ...REFUSAL_FIELD,
   service_resume_before_pause: 'from',
 };
+
+/**
+ * Прошлый месяц (версия 223, П2): кроме права на само действие — «Менять журнал тарифов» (начисления меняются задним
+ * числом) и причина. `reason: null` — окно ещё только показывает «Что изменится».
+ */
+function checkPast(
+  action: ServiceAction,
+  subject: AccessSubject,
+  today: string,
+  reason: string | null,
+): void {
+  if (!changesPast(action, today.slice(0, 7))) return;
+  if (!hasPermission(subject, 'tariff')) {
+    apiFail(403, 'service_past_right', SERVICE_PAST_MESSAGES.service_past_right);
+  }
+  if (reason === '') {
+    apiFail(400, 'service_past_reason', SERVICE_PAST_MESSAGES.service_past_reason, {
+      field: 'reason',
+    });
+  }
+}
 
 /** Отказы правил и состояния контрагента — ответом API; `fields` — поле окна по отказу. */
 export function serviceFail(err: unknown, fields = REFUSAL_FIELD): never {
@@ -187,6 +216,7 @@ async function run(
   return withOrgContext(deps.db, orgContextOf(c), async (tx) => {
     try {
       const a = typeof action === 'function' ? await action(tx, subject, t) : action;
+      checkPast(a, subject, today, 'reason' in a ? (a.reason ?? '') : '');
       const effect = await changeService(tx, id, a, {
         today,
         scope,
@@ -282,6 +312,7 @@ export function pauseServiceHandler(deps: ApiDeps): RouteHandler<typeof pauseSer
       from: body.from,
       resume: body.resume,
       reason: body.reason,
+      past: true,
     });
     return c.json(out, 200);
   };
@@ -317,7 +348,7 @@ export function resumeServiceHandler(
       c,
       id,
       body.version,
-      { kind: 'resume', from: body.from },
+      { kind: 'resume', from: body.from, reason: body.reason, past: true },
       RESUME_FIELD,
     );
     return c.json(out, 200);
@@ -624,9 +655,11 @@ export function archiveContractorsHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof archiveContractorsRoute, AppEnv> {
   return async (c) => {
-    const { ids } = c.req.valid('json');
+    const { ids, end, reason } = c.req.valid('json');
     const subject = subjectOf(c);
     const today = todayOf(deps);
+    const action: ServiceAction = { kind: 'archive', ...(end ? { end } : {}), reason };
+    checkPast(action, subject, today, reason);
     const texts = serviceTextsOf(await translateOf(deps));
     const scope = scopeSqlOf(subject);
     const ctx = orgContextOf(c);
@@ -635,17 +668,12 @@ export function archiveContractorsHandler(
       const archived: string[] = [];
       for (const id of [...new Set(ids)].sort()) {
         try {
-          const effect = await changeService(
-            tx,
-            id,
-            { kind: 'archive' },
-            {
-              today,
-              scope,
-              version: null,
-              texts,
-            },
-          );
+          const effect = await changeService(tx, id, action, {
+            today,
+            scope,
+            version: null,
+            texts,
+          });
           result.archived++;
           result.notRequired += effect.notRequired;
           archived.push(id);
@@ -658,6 +686,86 @@ export function archiveContractorsHandler(
         }
       }
       return { ...result, rest: await archiveRest(tx, ctx.orgId, subject, archived) };
+    });
+    return c.json(out, 200);
+  };
+}
+
+export const serviceImpactRoute = createRoute({
+  method: 'post',
+  path: '/contractors/service-impact',
+  tags: ['contractors'],
+  summary: '«Что изменится» от приостановки, возобновления, архива и возврата — без сохранения',
+  middleware: [requirePermission('cpView')] as const,
+  request: {
+    body: { required: true, content: { 'application/json': { schema: ServiceImpactRequest } } },
+  },
+  responses: {
+    200: {
+      description: 'Начисления, долг, аванс и отчёты по каждому контрагенту',
+      content: { 'application/json': { schema: ServiceImpactResult } },
+    },
+    400: { description: 'Неверные данные', content: error },
+    401: { description: 'Нет входа', content: error },
+    403: { description: 'Нет права на действие или на прошлый месяц', content: error },
+    404: {
+      description: 'Кого-то из контрагентов нет или он вне области сотрудника',
+      content: error,
+    },
+  },
+});
+
+/**
+ * «Что изменится» (версия 223, П2): права — те же, что у самого действия; считает то же действие в отменённой
+ * транзакции. Плату видит тот, кто видит её в карточке. Отказ правила — у своего контрагента, остальные считаются.
+ */
+export function serviceImpactHandler(
+  deps: ApiDeps,
+): RouteHandler<typeof serviceImpactRoute, AppEnv> {
+  return async (c) => {
+    const body = c.req.valid('json');
+    const subject = subjectOf(c);
+    const need = body.kind === 'archive' || body.kind === 'unarchive' ? 'cpArchive' : 'cpPause';
+    if (!hasPermission(subject, need)) apiFail(403, 'forbidden', 'Нет права на это действие');
+    const today = todayOf(deps);
+    const action: ServiceAction =
+      body.kind === 'pause'
+        ? { kind: 'pause', from: body.from, resume: body.resume, reason: '', past: true }
+        : body.kind === 'resume'
+          ? { kind: 'resume', from: body.from, past: true }
+          : body.kind === 'archive'
+            ? { kind: 'archive', end: body.end }
+            : { kind: 'unarchive', from: body.from };
+    checkPast(action, subject, today, null);
+    const texts = serviceTextsOf(await translateOf(deps));
+    const scope = scopeSqlOf(subject);
+    const ctx = orgContextOf(c);
+    const out = await withOrgContext(deps.db, ctx, async (tx) => {
+      const fee = await feeVisible(tx, ctx.orgId, subject);
+      const items: ServiceImpactResult['items'] = [];
+      for (const id of [...new Set(body.ids)].sort()) {
+        const row = await getContractor(tx, id, { scope, today });
+        if (!row) notFound();
+        const none = { notRequired: 0, restored: 0, overdue: 0, submitted: [], fee: null };
+        try {
+          const r = await serviceImpact(tx, id, action, { today, scope, texts });
+          items.push({
+            id,
+            name: row.name,
+            refusal: null,
+            fee: fee ? r.fee : null,
+            notRequired: r.reports.notRequired,
+            restored: r.reports.restored + r.reports.created,
+            overdue: r.reports.overdue,
+            submitted: r.submitted,
+          });
+        } catch (err) {
+          if (body.kind === 'archive' && err instanceof ContractorArchivedError) continue;
+          if (!(err instanceof ServiceRefusedError)) serviceFail(err);
+          items.push({ id, name: row.name, refusal: err.code, ...none });
+        }
+      }
+      return { items };
     });
     return c.json(out, 200);
   };
@@ -706,27 +814,24 @@ export function unarchiveContractorHandler(
 ): RouteHandler<typeof unarchiveContractorRoute, AppEnv> {
   return async (c) => {
     const { id } = c.req.valid('param');
-    const { version } = c.req.valid('json');
+    const { version, from, reason } = c.req.valid('json');
     const subject = subjectOf(c);
     const ctx = orgContextOf(c);
     const today = todayOf(deps);
+    const action: ServiceAction = { kind: 'unarchive', ...(from ? { from } : {}), reason };
+    checkPast(action, subject, today, reason);
     const t = await translateOf(deps);
     const out = await withOrgContext(deps.db, ctx, async (tx) => {
       // Возвращённый из архива снова занимает место в пакете (доработки 20.11.2026, блок 3, пункт 1;
       // прототип unarchiveCp → seatOk).
       await requireSeats(tx, today, 1, subject, t);
       try {
-        const effect = await changeService(
-          tx,
-          id,
-          { kind: 'unarchive' },
-          {
-            today,
-            scope: scopeSqlOf(subject),
-            version: version ?? null,
-            texts: serviceTextsOf(t),
-          },
-        );
+        const effect = await changeService(tx, id, action, {
+          today,
+          scope: scopeSqlOf(subject),
+          version: version ?? null,
+          texts: serviceTextsOf(t),
+        });
         const card = await getContractor(tx, id, { scope: undefined, today });
         return {
           ...(await contractorOut(tx, card!, {

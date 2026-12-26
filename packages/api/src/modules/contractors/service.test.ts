@@ -12,6 +12,7 @@ import {
   ContractorUnarchived,
   ReportList,
   ReportTabCounts,
+  ServiceImpactResult,
   ToOneoffImpact,
 } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
@@ -163,12 +164,13 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
     expect((await call(acc, `/${cp}/pause`, pause)).status).toBe(403);
     expect((await call(senior, `/${cp}/pause`, pause)).status).toBe(403);
 
-    const past = await call(chief, `/${cp}/pause`, { ...pause, from: '2026-09' });
+    // Прошлый месяц можно (версия 223, П2), но только с причиной.
+    const past = await call(chief, `/${cp}/pause`, { ...pause, from: '2026-09', reason: '' });
     const pastError = await failure(past);
     expect([past.status, pastError.code, pastError.details]).toEqual([
       400,
-      'service_month_in_past',
-      { field: 'from' },
+      'service_past_reason',
+      { field: 'reason' },
     ]);
     expect(screen(pastError)).toBe(pastError.message);
     const early = await failure(await call(chief, `/${cp}/pause`, { ...pause, resume: '2026-12' }));
@@ -755,5 +757,233 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
       expect((await call(ownerB, path, body)).status, path).toBe(404);
     }
     expect(await service(owner, cp)).toMatchObject({ status: 'active', version: 1 });
+  });
+
+  describe('прошлый месяц (версия 223, П2)', () => {
+    /** Ставка 1 000 сом с января, оплачены январь–сентябрь: идущий октябрь ещё не оплачен. */
+    async function paidContractor() {
+      const cp = await contractor(employee('chief-a'));
+      await f.t.admin.db.insert(schema.contractorTariffs).values({
+        orgId: f.a.orgId,
+        contractorId: cp,
+        amount: 100_000,
+        period: 'M',
+        validFrom: '2026-01-01',
+      });
+      await f.t.admin.db
+        .update(schema.contractors)
+        .set({ feeFromStart: true })
+        .where(eq(schema.contractors.id, cp));
+      const [pay] = await f.t.admin.db
+        .insert(schema.feePayments)
+        .values({
+          orgId: f.a.orgId,
+          contractorId: cp,
+          amount: 900_000,
+          paidOn: '2026-09-20',
+          toKind: 'org',
+        })
+        .returning({ id: schema.feePayments.id });
+      await f.t.admin.db.insert(schema.feeAllocations).values(
+        Array.from({ length: 9 }, (_, i) => ({
+          orgId: f.a.orgId,
+          paymentId: pay!.id,
+          month: `2026-0${i + 1}-01`,
+          amount: 100_000,
+        })),
+      );
+      return cp;
+    }
+    const fees = async (id: string) =>
+      ContractorFees.parse(await (await call(owner, `/${id}/fees`)).json());
+    const impact = async (cookie: string, body: object) => {
+      const res = await call(cookie, '/service-impact', body);
+      expect(res.status, await res.clone().text()).toBe(200);
+      return ServiceImpactResult.parse(await res.json()).items;
+    };
+
+    it('(приёмка) пауза с августа: «Что изменится» равно сохранённому, оплата становится авансом, сданный остаётся', async () => {
+      const cp = await paidContractor();
+      await f.t.admin.db
+        .update(schema.reports)
+        .set({ status: 'submitted', submittedOn: '2026-09-18' })
+        .where(
+          and(eq(schema.reports.contractorId, cp), eq(schema.reports.periodStart, '2026-08-01')),
+        );
+      const before = await fees(cp);
+      const { version } = await service(owner, cp);
+      const [will] = await impact(owner, { kind: 'pause', ids: [cp], from: '2026-08' });
+      expect(will).toMatchObject({ refusal: null, notRequired: 3, restored: 0, overdue: 0 });
+      expect(will!.submitted.map((r) => r.periodStart)).toEqual(['2026-08-01']);
+      expect(will!.fee!.rows.map((r) => [r.month, r.before, r.after, r.paid])).toEqual([
+        ['2026-08', 100_000, 0, 100_000],
+        ['2026-09', 100_000, 0, 100_000],
+        ['2026-10', 100_000, 0, 0],
+      ]);
+      // Проба ничего не записала.
+      expect(await service(owner, cp)).toMatchObject({ version, status: 'active' });
+      expect(await fees(cp)).toEqual(before);
+
+      const done = await saved(
+        await call(owner, `/${cp}/pause`, { from: '2026-08', reason: 'Простой', version }),
+      );
+      expect(done.service).toMatchObject({
+        status: 'paused',
+        periods: [{ from: '2026-01', to: '2026-07' }],
+      });
+      expect(done.effect.notRequired).toBe(will!.notRequired);
+      expect(await socOf(cp)).toEqual([
+        '2026-07 todo',
+        '2026-08 submitted',
+        '2026-09 not_required',
+        '2026-10 not_required',
+        '2026-11 not_required',
+      ]);
+      const after = await fees(cp);
+      expect(after.advance).toBe(will!.fee!.advanceAfter);
+      expect(after.advance).toBe(200_000);
+      const history = await f.t.admin.db
+        .select({ reason: schema.auditLog.reason })
+        .from(schema.auditLog)
+        .where(eq(schema.auditLog.entityId, cp));
+      expect(history.map((h) => h.reason)).toContain('Простой');
+
+      // «Возобновить» с сентября: отчёт сентября возвращается, хотя мог быть просрочен; октябрь и ноябрь — тоже.
+      const early = await call(owner, `/${cp}/resume`, {
+        from: '2026-08',
+        reason: 'Ошибка',
+        version: done.service.version,
+      });
+      expect([early.status, (await failure(early)).code]).toEqual([
+        400,
+        'service_resume_before_pause',
+      ]);
+      const back = await saved(
+        await call(owner, `/${cp}/resume`, {
+          from: '2026-09',
+          reason: 'Работал',
+          version: done.service.version,
+        }),
+      );
+      expect(back.service.periods).toEqual([
+        { from: '2026-01', to: '2026-07' },
+        { from: '2026-09', to: null },
+      ]);
+      expect((await socOf(cp)).slice(2)).toEqual(['2026-09 todo', '2026-10 todo', '2026-11 todo']);
+    });
+
+    it('право «Менять журнал тарифов» и причина обязательны и прямым запросом', async () => {
+      const cp = await contractor(employee('chief-a'));
+      const { version } = await service(owner, cp);
+      const noReason = await call(owner, `/${cp}/pause`, { from: '2026-09', version });
+      const noReasonError = await failure(noReason);
+      expect([noReason.status, noReasonError.code]).toEqual([400, 'service_past_reason']);
+      expect(screen(noReasonError)).toBe(noReasonError.message);
+      const start = await call(owner, `/${cp}/pause`, {
+        from: '2025-12',
+        reason: 'Раньше начала',
+        version,
+      });
+      expect([start.status, (await failure(start)).code]).toEqual([400, 'service_before_start']);
+
+      const [chiefRole] = await f.t.admin.db
+        .select({ roleId: schema.employees.roleId })
+        .from(schema.employees)
+        .where(eq(schema.employees.id, employee('chief-a')));
+      const row = and(
+        eq(schema.rolePermissions.roleId, chiefRole!.roleId!),
+        eq(schema.rolePermissions.permissionId, 'tariff'),
+      );
+      const gone = await f.t.admin.db.delete(schema.rolePermissions).where(row).returning();
+      expect(gone).toHaveLength(1);
+      try {
+        for (const [path, body] of [
+          [`/${cp}/pause`, { from: '2026-09', reason: 'Простой', version }],
+          ['/service-impact', { kind: 'pause', ids: [cp], from: '2026-09' }],
+        ] as const) {
+          const res = await call(chief, path, body);
+          expect([res.status, (await failure(res)).code]).toEqual([403, 'service_past_right']);
+        }
+        // Идущий месяц — как раньше, без этого права.
+        expect(
+          (await impact(chief, { kind: 'pause', ids: [cp], from: '2026-10' }))[0]!.refusal,
+        ).toBeNull();
+      } finally {
+        await f.t.admin.db.insert(schema.rolePermissions).values(gone);
+      }
+      // Архив — своё право; чужой контрагент — «не найден».
+      const archive = { kind: 'archive', ids: [cp], end: '2026-09' };
+      expect((await call(chief, '/service-impact', archive)).status).toBe(403);
+      expect((await call(ownerB, '/service-impact', archive)).status).toBe(404);
+      expect((await call('', '/service-impact', archive)).status).toBe(401);
+      expect((await service(owner, cp)).version).toBe(version);
+    });
+
+    it('(приёмка) «В архив» прошлым месяцем нескольким и возврат: просроченные отчёты создаются снова', async () => {
+      const [one, two] = [await contractor(), await contractor()];
+      const late = await contractor(employee('acc-a'), { startDate: '2026-10-01' });
+      const ids = [one, two];
+      const will = await impact(owner, { kind: 'archive', ids: [...ids, late], end: '2026-08' });
+      expect(will.find((x) => x.id === late)!.refusal).toBe('service_before_start');
+      for (const id of ids)
+        expect(will.find((x) => x.id === id)).toMatchObject({ refusal: null, notRequired: 3 });
+      const future = await call(owner, '/archive', { ids, end: '2026-11' });
+      expect([future.status, (await failure(future)).code]).toEqual([
+        400,
+        'service_month_in_future',
+      ]);
+      // Кому-то месяц не подходит — не меняется никто.
+      const all = await call(owner, '/archive', {
+        ids: [...ids, late],
+        end: '2026-08',
+        reason: 'Ушли',
+      });
+      expect([all.status, (await failure(all)).code]).toEqual([400, 'service_before_start']);
+      expect((await service(owner, one)).status).toBe('active');
+
+      const done = await call(owner, '/archive', { ids, end: '2026-08', reason: 'Ушли' });
+      expect(done.status, await done.clone().text()).toBe(200);
+      expect(ArchiveContractorsResult.parse(await done.json())).toMatchObject({
+        archived: 2,
+        notRequired: 6,
+      });
+      expect(await service(owner, one)).toMatchObject({
+        status: 'archived',
+        periods: [{ from: '2026-01', to: '2026-08' }],
+      });
+      expect(await socOf(one)).toEqual([
+        '2026-07 todo',
+        '2026-08 todo',
+        '2026-09 not_required',
+        '2026-10 not_required',
+        '2026-11 not_required',
+      ]);
+
+      // Сентябрьского отчёта нет вовсе: возврат с сентября создаёт его.
+      await f.t.admin.db
+        .delete(schema.reports)
+        .where(
+          and(eq(schema.reports.contractorId, one), eq(schema.reports.periodStart, '2026-09-01')),
+        );
+      const served = await call(owner, `/${one}/unarchive`, {
+        from: '2026-08',
+        reason: 'Вернулся',
+      });
+      expect([served.status, (await failure(served)).code]).toEqual([400, 'service_still_served']);
+      const [back] = await impact(owner, { kind: 'unarchive', ids: [one], from: '2026-09' });
+      expect(back).toMatchObject({ notRequired: 0, restored: 3, overdue: 0 });
+      const res = await call(owner, `/${one}/unarchive`, { from: '2026-09', reason: 'Вернулся' });
+      expect(res.status, await res.clone().text()).toBe(200);
+      const card = ContractorUnarchived.parse(await res.json());
+      expect(card.service.periods).toEqual([{ from: '2026-01', to: null }]);
+      expect(card.effect).toMatchObject({ restored: 2, created: 1 });
+      expect(await socOf(one)).toEqual([
+        '2026-07 todo',
+        '2026-08 todo',
+        '2026-09 todo',
+        '2026-10 todo',
+        '2026-11 todo',
+      ]);
+    });
   });
 });

@@ -39,7 +39,11 @@ export type ServiceRefusal =
   | 'service_fill_not_skipped'
   | 'service_already_oneoff'
   | 'service_oneoff_too_late'
-  | 'service_month_paid';
+  | 'service_month_paid'
+  /** Прошлый месяц (версия 223, П2): раньше начала обслуживания, позже идущего, раньше конца прежнего. */
+  | 'service_before_start'
+  | 'service_month_in_future'
+  | 'service_still_served';
 
 /** Отказ `service_month_paid` словами для того, кто не видит плату за обслуживание. */
 export const SERVICE_NEXT_ONLY = 'С этого месяца перевести нельзя: выберите следующий';
@@ -54,8 +58,17 @@ export const SERVICE_MESSAGES: Record<ServiceRefusal, string> = {
   service_fill_not_skipped: 'Досоздать можно только за пропущенные месяцы',
   service_already_oneoff: 'Контрагент уже разовый',
   service_oneoff_too_late: 'Перевести в разовые можно с этого или со следующего месяца',
+  service_before_start: 'Месяц раньше начала обслуживания',
+  service_month_in_future: 'Можно выбрать текущий или прошлый месяц',
+  service_still_served: 'Этот месяц контрагент ещё обслуживался: выберите следующий',
   service_month_paid: 'За этот месяц уже есть оплата за обслуживание: выберите следующий месяц',
 };
+
+/** Прошлый месяц обслуживания (версия 223, П2): нет права на журнал тарифов, нет причины. */
+export const SERVICE_PAST_MESSAGES = {
+  service_past_right: 'Прошлый месяц можно выбрать только с правом «Менять журнал тарифов»',
+  service_past_reason: 'Напишите причину: меняется прошлый месяц',
+} as const;
 
 /** Причина приостановки — не длиннее (как причина отката в «Истории статусов»). */
 export const PAUSE_REASON_MAX = ROLLBACK_REASON_MAX;
@@ -222,18 +235,21 @@ export function serviceMenu(c: ServiceSubject, month: YearMonth): ServiceMenu {
  * «Приостановить» (прототип `pauseDlg`, пункт меню — только у обслуживаемого без запланированной
  * приостановки): обслуживание прекращается с месяца `from` (не раньше идущего), возобновление —
  * необязательно и позже `from`. Период, который закончился бы раньше своего начала, пропадает
- * (приостановка с первого месяца обслуживания).
+ * (приостановка с первого месяца обслуживания). Прошлый месяц — только с `past` (версия 223, П2: право и причину
+ * проверяет сервер) и не раньше начала идущего периода обслуживания.
  */
 export function pause(
   periods: readonly ServicePeriod[],
   from: YearMonth,
   resume: YearMonth | null,
   month: YearMonth,
+  past = false,
 ): ServiceResult {
-  if (from < month) return refuse('service_month_in_past');
+  if (from < month && !past) return refuse('service_month_in_past');
   if (resume !== null && resume <= from) return refuse('service_resume_before_pause');
   const l = last(periods);
   if (!l || l.to !== null || l.from > month) return refuse('service_already_paused');
+  if (from < month && from < l.from) return refuse('service_before_start');
   const out = copy(periods);
   const cur = last(out)!;
   cur.to = addMonths(from, -1);
@@ -248,14 +264,17 @@ export function pause(
  * его. Обслуживаемому и с запланированной приостановкой без возобновления — отказ (сначала «Отменить
  * приостановку»). У запланированной приостановки возобновление — только позже её начала: отменить
  * приостановку можно лишь «Отменить приостановку» с правом «Откат статусов» (ТЗ «Откат приостановки»).
+ * Прошлый месяц — только с `past` (версия 223, П2) и не раньше следующего после начала действующей приостановки;
+ * `past` — месяц начала обслуживания: с него приостановлен тот, у кого периодов нет.
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#В-13 — прототип даёт «Изменить возобновление» на месяц паузы и раньше: пауза пропадает.
 export function resume(
   periods: readonly ServicePeriod[],
   from: YearMonth,
   month: YearMonth,
+  past: YearMonth | null = null,
 ): ServiceResult {
-  if (from < month) return refuse('service_month_in_past');
+  if (from < month && !past) return refuse('service_month_in_past');
   const pp = plannedPause({ archived: false, periods }, month);
   const out = copy(periods);
   const l = last(out);
@@ -263,6 +282,10 @@ export function resume(
     return refuse('service_not_paused');
   }
   if (pp && from <= pp.from) return refuse('service_resume_before_pause');
+  if (from < month && past) {
+    const ended = last(periods.filter((p) => p.from <= month))?.to;
+    if (from <= (ended ? addMonths(ended, 1) : past)) return refuse('service_resume_before_pause');
+  }
   if (l && l.to === null && l.from > month) {
     // Возобновление уже запланировано — меняется его месяц.
     l.from = from;
@@ -379,6 +402,27 @@ export function archivePeriods(
 }
 
 /**
+ * «В архив» прошлым месяцем (версия 223, П2): `end` — последний месяц обслуживания, не позже идущего и не раньше
+ * начала. Приостановленному раньше `end` ничего не меняет.
+ */
+export function archivePeriodsAt(
+  periods: readonly ServicePeriod[],
+  end: YearMonth,
+  month: YearMonth,
+): ServiceResult {
+  if (end > month) return refuse('service_month_in_future');
+  if (end === month || !periods.length)
+    return { ok: true, periods: archivePeriods(periods, month) };
+  if (end < periods[0]!.from) return refuse('service_before_start');
+  return {
+    ok: true,
+    periods: periods
+      .filter((p) => p.from <= end)
+      .map((p) => ({ from: p.from, to: p.to !== null && p.to < end ? p.to : end })),
+  };
+}
+
+/**
  * Возврат из архива (прототип `unarchiveCp`): обслуживание продолжается с идущего месяца; период,
  * который ещё не закончился, продолжается. У разового контрагента периоды не меняются.
  */
@@ -393,6 +437,28 @@ export function unarchivePeriods(
   if (l?.to && l.to >= month) l.to = null;
   else out.push({ from: month, to: null });
   return out;
+}
+
+/**
+ * «Вернуть из архива» с прошлого месяца (версия 223, П2): `from` — не позже идущего и не раньше месяца после
+ * окончания прежнего обслуживания (`start` — месяц начала обслуживания, если периодов нет).
+ */
+export function unarchivePeriodsAt(
+  periods: readonly ServicePeriod[],
+  oneOff: boolean,
+  from: YearMonth,
+  month: YearMonth,
+  start: YearMonth,
+): ServiceResult {
+  if (from > month) return refuse('service_month_in_future');
+  if (oneOff || from === month) {
+    return { ok: true, periods: unarchivePeriods(periods, oneOff, month) };
+  }
+  const to = last(periods)?.to;
+  if (!to && from < start) return refuse('service_before_start');
+  if (to && from <= to) return refuse('service_still_served');
+  // Сразу за прежним обслуживанием — тем же периодом, без перерыва.
+  return { ok: true, periods: mergePeriods([...copy(periods), { from, to: null }]) };
 }
 
 /**
@@ -506,6 +572,39 @@ export function notRequiredOnArchive(
   today: IsoDate,
 ): boolean {
   return r.status === 'open' && r.due >= today && !servedWithin(periodsAfter, r.month, r.last);
+}
+
+/**
+ * Отчёт после изменения обслуживания прошлым месяцем (версия 223, П2): период перестал обслуживаться целиком —
+ * открытый становится «Не требуется» с любым сроком; снова обслуживается — «Не требуется» от приостановки или
+ * архива возвращается «К сдаче», тоже с любым сроком. Сданные и отчёты, чей период правка не задела, — null.
+ */
+export function reportAfterPastChange(
+  r: ServiceReport,
+  before: readonly ServicePeriod[],
+  c: Pick<ServiceSubject, 'archived' | 'periods'>,
+): 'not_required' | 'to_submit' | null {
+  const was = servedWithin(before, r.month, r.last);
+  const now = servedWithin(c.periods, r.month, r.last);
+  if (was === now || r.submitted) return null;
+  if (!now) return r.status === 'open' ? 'not_required' : null;
+  return r.status === 'not_required' && r.byService && r.assigned && !c.archived
+    ? 'to_submit'
+    : null;
+}
+
+/** Месяцы до идущего, обслуживание которых изменила правка: добавились или сняты (версия 223, П2). */
+export function changedMonths(
+  before: readonly ServicePeriod[],
+  after: readonly ServicePeriod[],
+  month: YearMonth,
+): { added: YearMonth[]; removed: YearMonth[] } {
+  const first = [...before, ...after].map((p) => p.from).sort()[0] ?? month;
+  const all = first < month ? monthRange(first, addMonths(month, -1)) : [];
+  return {
+    added: all.filter((m) => !inService(before, m) && inService(after, m)),
+    removed: all.filter((m) => inService(before, m) && !inService(after, m)),
+  };
 }
 
 /**
