@@ -125,6 +125,21 @@ export const AI_PROP_TEXTS = {
   },
   'ai.prop.fast_none': { ru: 'Ничего не записано: {что}', section: S },
   'ai.prop.fast_left': { ru: 'Не записано: {что}.', section: S },
+  // Окно одобрения в чате (версия 224, П1).
+  'ai.chat.ask': {
+    ru: 'Buhuchet.kg просит подтвердить: {что}. Строк: {n}. Снимите лишнее и подтвердите.',
+    section: S,
+  },
+  'ai.chat.lines': { ru: 'Что записать', section: S },
+  'ai.chat.written': {
+    ru: 'Одобрено в чате, записано строк: {n} из {из}. Открыть: {адрес}',
+    section: S,
+  },
+  'ai.chat.rejected': { ru: 'Отклонено: ничего не записано.', section: S },
+  'ai.chat.waits': {
+    ru: 'Ответа в окне нет, ничего не записано. Предложение ждёт 7 дней, решить можно на сайте: {адрес}. Второй раз его не создавай.',
+    section: S,
+  },
   // Что не вошло в предложение.
   'ai.prop.skip.inn': { ru: 'контрагента с ИНН {инн} среди ваших нет', section: S },
   'ai.prop.skip.archived': { ru: '{кто}: контрагент в архиве', section: S },
@@ -159,6 +174,8 @@ export const AI_PROP_TEXTS = {
   'ai.prop.log.title': { ru: 'Предложение: {что}', section: S },
   'ai.prop.log.form': { ru: 'Сохранено в форме', section: S },
   'ai.prop.log.accept': { ru: 'Нажато «Принять»', section: S },
+  'ai.prop.log.accept_chat': { ru: 'Одобрено в чате', section: S },
+  'ai.prop.log.reject_chat': { ru: 'Отклонено в чате', section: S },
   'ai.prop.log.reject': { ru: 'Нажато «Отклонить»', section: S },
   'ai.prop.log.reject_rest': { ru: 'Отклонены оставшиеся строки', section: S },
   'ai.prop.log.before': {

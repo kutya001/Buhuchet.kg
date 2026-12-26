@@ -156,7 +156,7 @@ export async function runAiTool(
   caller: AiCaller,
   tool: AiTool,
   given: Record<string, unknown>,
-): Promise<{ text: string; failed: boolean }> {
+): Promise<{ text: string; failed: boolean; waits?: string }> {
   const t = await textsOf(deps);
   // Условия проверяются здесь, а не библиотекой MCP: и такой запрос считается в пределе и пишется в журнал.
   const parsed = tool.input.safeParse(given);
@@ -225,10 +225,14 @@ export async function runAiTool(
     const text = t('ai.err.failed');
     return finish('error', text, { t: text });
   }
-  return finish(out.result ?? 'answer', answerText(out, t), out.answer, {
+  const done = await finish(out.result ?? 'answer', answerText(out, t), out.answer, {
     rows: out.rows ?? null,
     open: out.open ?? null,
     proposalId: out.proposalId ?? null,
     lineIds: out.lineIds,
   });
+  // Предложение ждёт решения: его можно показать окном в чате (`chat-approve.ts`).
+  return out.result === 'proposal' && out.open?.k === 'prop'
+    ? { ...done, waits: out.open.id }
+    : done;
 }

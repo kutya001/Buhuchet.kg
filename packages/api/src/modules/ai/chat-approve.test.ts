@@ -1,0 +1,261 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type { FixedClock } from '@buhuchet/adapters';
+import { schema } from '@buhuchet/db';
+import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import { desc, eq } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+
+/* Окно одобрения в чате (версия 224, П1, этап 0): протокол 2026-07-28, ответ человека — повтором запроса. */
+
+type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
+
+const CLAUDE = 'https://claude.ai/api/mcp/auth_callback';
+const MCP = 'http://localhost:3000/api/mcp';
+const FORM = { elicitation: { form: {} } };
+
+interface Asked {
+  resultType?: string;
+  requestState?: string;
+  inputRequests?: Record<
+    string,
+    {
+      method: string;
+      params: {
+        message: string;
+        requestedSchema: {
+          properties: {
+            lines: { items: { anyOf: { const: string; title: string }[] }; default: string[] };
+          };
+        };
+      };
+    }
+  >;
+  content?: { text: string }[];
+  isError?: boolean;
+}
+
+describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () => {
+  let f: Fixture;
+  let clientId: string;
+  let token: string;
+  let other: string;
+  const admin = () => f.t.admin.db;
+
+  async function connect(login: string): Promise<string> {
+    const cookie = await signIn(f.app, login, TEST_PASSWORD);
+    const verifier = randomBytes(32).toString('base64url');
+    const auth = await f.app.request(
+      `/api/oauth/authorize?${new URLSearchParams({
+        response_type: 'code',
+        client_id: clientId,
+        redirect_uri: CLAUDE,
+        code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+        code_challenge_method: 'S256',
+        state: 's',
+        resource: MCP,
+      }).toString()}`,
+    );
+    const req = new URL(auth.headers.get('location')!).searchParams.get('req')!;
+    const yes = await apiRequest(f.app, 'POST', '/api/ai/consent', cookie, { req, allow: true });
+    const { redirect } = (await yes.json()) as { redirect: string };
+    const res = await f.app.request('/api/oauth/token', {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        redirect_uri: CLAUDE,
+        resource: MCP,
+        code: new URL(redirect).searchParams.get('code')!,
+        code_verifier: verifier,
+      }).toString(),
+    });
+    return ((await res.json()) as { access_token: string }).access_token;
+  }
+
+  const args = (n: number) => ({
+    tasks: Array.from({ length: n }, (_, i) => ({ title: `Дело ${i + 1}`, due: '2026-10-23' })),
+  });
+
+  async function call(
+    params: Record<string, unknown>,
+    { as = token, caps = FORM as object, tasks = 2 } = {},
+  ) {
+    const res = await f.app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${as}`,
+        'mcp-protocol-version': '2026-07-28',
+        'mcp-method': 'tools/call',
+        'mcp-name': 'propose_tasks',
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'propose_tasks',
+          arguments: args(tasks),
+          _meta: {
+            'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+            'io.modelcontextprotocol/clientInfo': { name: 'Claude', version: '1' },
+            'io.modelcontextprotocol/clientCapabilities': caps,
+          },
+          ...params,
+        },
+      }),
+    });
+    return (await res.json()) as { result?: Asked; error?: { code: number } };
+  }
+
+  async function shown(tasks = 2) {
+    const { result, error } = await call({}, { tasks });
+    expect(error).toBeUndefined();
+    expect(result!.resultType).toBe('input_required');
+    const { params } = result!.inputRequests!.approve!;
+    const { lines } = params.requestedSchema.properties;
+    return { state: result!.requestState!, message: params.message, lines };
+  }
+
+  const answer = (state: string, response: object, options: { as?: string; caps?: object } = {}) =>
+    call({ requestState: state, inputResponses: { approve: response } }, options);
+  const yes = (lines: unknown) => ({ action: 'accept', content: { lines } });
+  const text = (r: { result?: Asked }) => r.result!.content![0]!.text;
+  const titles = async () =>
+    (await admin().select({ title: schema.tasks.title }).from(schema.tasks)).map((x) => x.title);
+  const proposals = () => admin().select().from(schema.aiProposals);
+  const lastLog = async () =>
+    (await admin().select().from(schema.aiLog).orderBy(desc(schema.aiLog.id)).limit(1))[0]!;
+
+  beforeAll(async () => {
+    f = await createStaffFixture();
+    await seedAllPlatformDictionaries(admin());
+    const roleId = f.templateRole(f.a, 'acc');
+    await admin()
+      .insert(schema.rolePermissions)
+      .values(
+        ['aiOwn', 'tasksCreate'].map((permissionId) => ({
+          orgId: f.a.orgId,
+          roleId,
+          permissionId,
+        })),
+      )
+      .onConflictDoNothing();
+    await admin().update(schema.aiPlatform).set({ enabled: true });
+    await admin()
+      .update(schema.orgSettings)
+      .set({ aiEnabled: true, aiActs: { tasks: [roleId] } })
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    const reg = await f.app.request('/api/oauth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ redirect_uris: [CLAUDE], client_name: 'Claude' }),
+    });
+    clientId = ((await reg.json()) as { client_id: string }).client_id;
+    token = await connect('acc-a');
+    other = await connect('owner-a');
+  }, 120_000);
+
+  beforeEach(async () => {
+    (f.deps.clock as FixedClock).set('2026-10-18T04:00:00Z');
+    await admin().delete(schema.rateLimits);
+    await admin().delete(schema.aiProposalLines);
+    await admin().delete(schema.aiProposals);
+    await admin().delete(schema.tasks);
+  });
+
+  afterAll(() => f?.t.drop());
+
+  it('окно показывает строки; записаны только отмеченные, в журнале «Одобрено в чате»', async () => {
+    const { state, message, lines } = await shown();
+    expect(message).toContain('Новые задачи: 2');
+    const options = lines.items.anyOf;
+    expect(options.map((o) => o.title)).toEqual([
+      expect.stringMatching(/^Дело 1 · .+ · 23\.10\.2026$/),
+      expect.stringMatching(/^Дело 2 · .+ · 23\.10\.2026$/),
+    ]);
+    expect(lines.default).toEqual(options.map((o) => o.const));
+    expect(await titles()).toEqual([]);
+
+    const done = await answer(state, yes([options[1]!.const]));
+    expect(text(done)).toContain('записано строк: 1 из 2');
+    expect(await titles()).toEqual(['Дело 2']);
+    expect(await lastLog()).toMatchObject({ args: 'Одобрено в чате', result: 'accepted', rows: 1 });
+
+    // Тот же ответ ещё раз второй задачи не создаёт.
+    const again = await answer(state, yes(lines.default));
+    expect(again.result!.isError).toBe(true);
+    expect(await titles()).toEqual(['Дело 2']);
+    expect(await proposals()).toHaveLength(1);
+  });
+
+  it('отказ отклоняет предложение; без ответа оно ждёт на сайте', async () => {
+    const no = await shown();
+    expect(text(await answer(no.state, { action: 'decline' }))).toContain('ничего не записано');
+    expect((await proposals())[0]!.state).toBe('rejected');
+    expect(await lastLog()).toMatchObject({ args: 'Отклонено в чате', result: 'rejected' });
+
+    const late = await shown();
+    expect(text(await answer(late.state, { action: 'cancel' }))).toContain('/app?ai=');
+    expect(text(await answer(late.state, yes([])))).toContain('/app?ai=');
+    expect(text(await answer(late.state, yes('всё')))).toContain('/app?ai=');
+    expect((await proposals()).filter((p) => p.state === 'wait')).toHaveLength(1);
+    expect(await titles()).toEqual([]);
+  });
+
+  it('чужой, испорченный и просроченный ответ ничего не пишет', async () => {
+    const { state, lines } = await shown();
+    const all = yes(lines.default);
+    expect((await answer(state, all, { as: other })).error?.code).toBe(-32602);
+    expect((await answer(`${state.slice(0, -3)}AAA`, all)).error?.code).toBe(-32602);
+    // Ответ без состояния окна — обычный вызов: новое окно, а не запись.
+    const bare = await call({ inputResponses: { approve: all } });
+    expect(bare.result!.resultType).toBe('input_required');
+    expect(await titles()).toEqual([]);
+  });
+
+  it('доступ закрыли, пока окно открыто, — не записано, причина названа', async () => {
+    const { state, lines } = await shown();
+    const where = eq(schema.orgSettings.orgId, f.a.orgId);
+    const [was] = await admin().select().from(schema.orgSettings).where(where);
+    await admin().update(schema.orgSettings).set({ aiEnabled: false }).where(where);
+    try {
+      const res = await answer(state, yes(lines.default));
+      expect(res.result!.isError).toBe(true);
+      expect(text(res)).not.toBe('');
+    } finally {
+      await admin().update(schema.orgSettings).set({ aiEnabled: was!.aiEnabled }).where(where);
+    }
+    expect(await titles()).toEqual([]);
+  });
+
+  it('окна нет — ссылка на сайт: программа без формы, свой компьютер, 21 строка, рабочий сайт', async () => {
+    const site = async (options: { caps?: object; tasks?: number } = {}) => {
+      const { result } = await call({}, options);
+      expect(result!.resultType).not.toBe('input_required');
+      expect(text({ result: result! })).toContain('/app?ai=');
+    };
+    await site({ caps: {} });
+    await site({ caps: { elicitation: { url: {} } } });
+    await site({ tasks: 21 });
+    const hosts = (host: string) => admin().update(schema.aiConnections).set({ host });
+    await hosts('localhost');
+    try {
+      await site();
+    } finally {
+      await hosts('claude.ai');
+    }
+    const config = f.deps.config as { APP_ENV: string };
+    const env = config.APP_ENV;
+    config.APP_ENV = 'production';
+    try {
+      await site();
+    } finally {
+      config.APP_ENV = env;
+    }
+    await shown(20);
+  });
+});

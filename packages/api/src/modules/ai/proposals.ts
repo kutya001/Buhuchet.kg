@@ -424,6 +424,9 @@ export async function requireProposal(
 const limitWhy = (caller: AiCaller, held: number, t: Tr) =>
   t('ai.prop.limit_wait', { n: caller.dayLimit, ждут: held });
 
+/** Где решили: кнопкой на сайте или окном в чате (версия 224, П1). */
+export type AiDecisionPlace = 'site' | 'chat';
+
 /** «Принять»: отмеченные строки. Второе нажатие ждёт первое и ничего не меняет. */
 export async function acceptProposal(
   deps: ApiDeps,
@@ -431,6 +434,7 @@ export async function acceptProposal(
   kindOf: (code: string) => AiProposalKind | undefined,
   id: string,
   lineIds: readonly string[],
+  where: AiDecisionPlace = 'site',
 ): Promise<{ written: number; why: string | null }> {
   const t = await textsOf(deps);
   const { kind } = await inCallerContext(deps, caller, (tx) => requireProposal(tx, id, kindOf));
@@ -454,7 +458,7 @@ export async function acceptProposal(
       }
       await logDecision(tx, caller, p, kind, {
         title: t('ai.prop.log.title', { что: p.title }),
-        args: t('ai.prop.log.accept'),
+        args: t(where === 'chat' ? 'ai.prop.log.accept_chat' : 'ai.prop.log.accept'),
         result: 'accepted',
         rows: applied.done.length,
         answer: appliedAnswer(kind, p, applied.done, t),
@@ -535,6 +539,7 @@ export async function rejectProposal(
   caller: AiCaller,
   kindOf: (code: string) => AiProposalKind | undefined,
   id: string,
+  where: AiDecisionPlace = 'site',
 ): Promise<void> {
   const t = await textsOf(deps);
   await inCallerContext(deps, caller, async (tx) => {
@@ -549,7 +554,13 @@ export async function rejectProposal(
     await setAiProposal(tx, p.id, some ? 'done' : 'rejected', now);
     await logDecision(tx, caller, p, kind, {
       title: t('ai.prop.log.title', { что: p.title }),
-      args: t(some ? 'ai.prop.log.reject_rest' : 'ai.prop.log.reject'),
+      args: t(
+        where === 'chat'
+          ? 'ai.prop.log.reject_chat'
+          : some
+            ? 'ai.prop.log.reject_rest'
+            : 'ai.prop.log.reject',
+      ),
       result: 'rejected',
       answer: {
         t: some
