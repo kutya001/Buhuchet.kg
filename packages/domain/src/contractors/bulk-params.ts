@@ -10,6 +10,15 @@ import {
   type CpFeeSubject,
   type CpFeeValues,
 } from './bulk-fee-params';
+import {
+  sameInfo,
+  infoKindsOf,
+  sinceMode,
+  sinceProblem,
+  type ContractorInfo,
+  type ContractorInfoValues,
+} from './info-changes';
+import type { BizSize } from '../platform-dicts/catalog';
 import { plannedPause, type ServicePeriod } from './service';
 
 /*
@@ -23,6 +32,13 @@ import { plannedPause, type ServicePeriod } from './service';
  * Параметры окна в порядке прототипа: `cpParamDefs`, затем параметры оплаты `cpFeeDefs` (доработки
  * 10.12.2026, блок 1, пункт 4; `./bulk-fee-params.ts`).
  */
+/**
+ * Сведения, от которых зависят отчёты, — с общим «Действует с» (доработки 26.12.2026, П5; прототип v223
+ * `cpInfoDefs` в modules/cp-plan.js).
+ */
+export const CP_INFO_PARAMS = ['regime', 'form', 'office', 'size', 'benOn', 'benOff'] as const;
+export type CpInfoParam = (typeof CP_INFO_PARAMS)[number];
+
 export const CP_PARAMS = [
   'pays',
   'one',
@@ -32,11 +48,14 @@ export const CP_PARAMS = [
   'svc',
   'resp',
   ...CP_FEE_PARAMS,
+  ...CP_INFO_PARAMS,
 ] as const;
 export type CpParam = (typeof CP_PARAMS)[number];
 
 const isFeeParam = (p: CpParam): p is CpFeeParam =>
   (CP_FEE_PARAMS as readonly string[]).includes(p);
+export const isInfoParam = (p: CpParam): p is CpInfoParam =>
+  (CP_INFO_PARAMS as readonly string[]).includes(p);
 
 /** Значения окна: не указан — «Не менять». */
 export interface CpParamValues extends CpFeeValues {
@@ -54,6 +73,15 @@ export interface CpParamValues extends CpFeeValues {
   svc?: 'pause' | 'resume';
   /** «Ответственный бухгалтер» — номер сотрудника. */
   resp?: string;
+  /** Режим налогообложения; '-' — «Не указан». */
+  regime?: string;
+  form?: string;
+  office?: string;
+  size?: BizSize;
+  /** Отметить льготу или статус. */
+  benOn?: string;
+  /** Снять льготу или статус. */
+  benOff?: string;
 }
 
 /** Функции организации, без которых параметра в окне нет (прототип `feat`). */
@@ -80,6 +108,12 @@ export const CP_PARAM_RULES: Record<
   fday: { perms: ['createCp', 'fee'], features: ['fee'] },
   off: { perms: ['cpPause', 'tariff', 'fee'], features: ['fee'] },
   own: { perms: ['tariff', 'fee'], features: ['fee'] },
+  regime: { perms: ['createCp'], features: [] },
+  form: { perms: ['createCp'], features: [] },
+  office: { perms: ['createCp'], features: [] },
+  size: { perms: ['createCp'], features: [] },
+  benOn: { perms: ['createCp'], features: [] },
+  benOff: { perms: ['createCp'], features: [] },
 };
 
 /** Есть ли параметр в окне при функциях организации. */
@@ -110,6 +144,13 @@ export interface CpParamSubject {
   responsibleId: string | null;
   /** Плата за обслуживание — есть, когда в окне выбран параметр оплаты. */
   fee?: CpFeeSubject;
+  /** Сведения — есть, когда в окне выбран параметр «Действует с». */
+  info?: ContractorInfo & {
+    /** Начало обслуживания: раньше него сведения не действуют. */
+    start: IsoDate;
+    /** Почему параметр не подходит этому контрагенту: запрет режима, место учёта, выключенное значение. */
+    blocked?: Partial<Record<CpInfoParam, string>>;
+  };
 }
 
 /**
@@ -124,6 +165,8 @@ export const CP_PARAM_SKIPS = [
   'pause_planned',
   'paused',
   'serving',
+  'since_start',
+  'blocked',
   ...CP_FEE_SKIPS,
 ] as const;
 export type CpParamSkip = (typeof CP_PARAM_SKIPS)[number];
@@ -199,7 +242,13 @@ export function cpParamSkip(
     case 'fday':
     case 'off':
     case 'own':
-      throw new Error(`cpParamSkip: параметр оплаты ${param} — через cpParamSkipOf`);
+    case 'regime':
+    case 'form':
+    case 'office':
+    case 'size':
+    case 'benOn':
+    case 'benOff':
+      throw new Error(`cpParamSkip: параметр ${param} — через cpParamSkipOf`);
     case 'one':
       if (c.archived) return 'archived';
       if (c.oneOff) return 'one_off';
@@ -231,7 +280,62 @@ export function cpParamValue(param: CpParam, values: CpParamValues): string | nu
 }
 
 /** Пропуск с подстановками текста (у параметров оплаты: месяц, отчёт и дата). */
-export type CpParamSkipInfo = Omit<CpFeeSkipInfo, 'reason'> & { reason: CpParamSkip };
+export type CpParamSkipInfo = Omit<CpFeeSkipInfo, 'reason'> & {
+  reason: CpParamSkip;
+  /** Причина словами — у `blocked`. */
+  text?: string;
+};
+
+/** Сведения контрагента после выбранных параметров: только их поля (прототип `nx`). */
+export function cpInfoFields(
+  params: readonly CpParam[],
+  values: CpParamValues,
+  info: ContractorInfo,
+): ContractorInfoValues {
+  const has = (p: CpInfoParam) => params.includes(p) && values[p] !== undefined;
+  const out: ContractorInfoValues = {};
+  if (has('regime')) {
+    const regime = values.regime === '-' ? null : values.regime!;
+    out.regimeCode = regime;
+    // Дополнительный режим остаётся, если он не стал основным.
+    out.regime2Code = regime === null || info.regime2Code === regime ? null : info.regime2Code;
+  }
+  if (has('form')) out.formCode = values.form!;
+  if (has('office')) out.taxOfficeCode = values.office!;
+  if (has('size')) out.bizSize = values.size!;
+  if (has('benOn') || has('benOff')) {
+    const on = has('benOn') ? values.benOn! : null;
+    const off = has('benOff') ? values.benOff! : null;
+    out.benefits = info.benefits.filter((b) => b.code !== off);
+    if (on && on !== off && !out.benefits.some((b) => b.code === on))
+      out.benefits.push({ code: on, from: null, to: null });
+  }
+  return out;
+}
+
+/** Пропуск параметра сведений: в архиве, месяц раньше начала, не подходит, значение уже такое. */
+function cpInfoSkip(
+  param: CpInfoParam,
+  values: CpParamValues,
+  c: CpParamSubject,
+  today: IsoDate,
+  since: YearMonth | null,
+): CpParamSkipInfo | null {
+  if (c.archived) return { reason: 'archived' };
+  const { info } = c;
+  if (!info) throw new Error(`cpParamSkipOf: нет сведений у ${c.id}`);
+  const current = monthOf(today);
+  if (
+    since &&
+    sinceMode(since, current) !== 'now' &&
+    sinceProblem(since, current, info.start) === 'before_start'
+  )
+    return { reason: 'since_start', month: monthOf(info.start) };
+  const fields = cpInfoFields([param], values, info);
+  if (infoKindsOf(fields).every((k) => sameInfo(k, info, fields))) return { reason: 'same' };
+  const text = info.blocked?.[param];
+  return text ? { reason: 'blocked', text } : null;
+}
 
 /**
  * Пропускается ли контрагент по параметру со значениями окна: у параметров оплаты — в архиве, разовый
@@ -242,7 +346,9 @@ export function cpParamSkipOf(
   values: CpParamValues,
   c: CpParamSubject,
   today: IsoDate,
+  since: YearMonth | null = null,
 ): CpParamSkipInfo | null {
+  if (isInfoParam(param)) return cpInfoSkip(param, values, c, today, since);
   if (!isFeeParam(param)) {
     const reason = cpParamSkip(param, cpParamValue(param, values)!, c, monthOf(today));
     return reason ? { reason } : null;
@@ -264,13 +370,15 @@ export function cpParamsPlan(
   cs: readonly CpParamSubject[],
   values: CpParamValues,
   today: IsoDate,
+  /** «Действует с» — у параметров сведений. */
+  since: YearMonth | null = null,
 ): CpParamsPlan {
   const change = new Map<string, CpParam[]>();
   const skipped: CpParamsPlan['skipped'] = [];
   for (const param of CP_PARAMS) {
     if (cpParamValue(param, values) === null) continue;
     for (const c of cs) {
-      const skip = cpParamSkipOf(param, values, c, today);
+      const skip = cpParamSkipOf(param, values, c, today, since);
       if (skip) skipped.push({ id: c.id, param, ...skip });
       else change.set(c.id, [...(change.get(c.id) ?? []), param]);
     }

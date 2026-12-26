@@ -35,6 +35,7 @@ import {
   writeContractorNotes,
   writeInfoNote,
   type ContractorFields,
+  type BulkParamContractor,
   type ContractorRecord,
   type PlannedChangeRow,
   type Tx,
@@ -65,6 +66,12 @@ import {
   sinceProblem,
   type AccessSubject,
   type ContractorInfo,
+  cpInfoFields,
+  isInfoParam,
+  type CpInfoParam,
+  type CpParam,
+  type CpParamValues,
+  type InfoKind,
   type ContractorInfoValues,
   type InfoNames,
   type IsoDate,
@@ -94,6 +101,7 @@ import {
   error,
   gkedBlockText,
   gkedCheckOf,
+  gkedChecker,
   scopeSqlOf,
   subjectOf,
   todayOf,
@@ -273,6 +281,120 @@ async function gkedConfirmationFor(
   return need && !ok ? { sig, employeeId: o.confirmedBy, at: today, ask: need.ask } : null;
 }
 
+/** «Режим «…» выключен в справочнике». */
+function offText(off: { kind: InfoKind; code: string }, names: InfoNames, t: Translate): string {
+  const dict: Readonly<Record<string, string>> = {
+    regime: names.regimes,
+    form: names.forms,
+    office: names.offices,
+    size: {},
+    benefits: names.benefits,
+  }[off.kind];
+  const key = {
+    regime: 'since.why.regime',
+    form: 'since.why.form',
+    office: 'since.why.office',
+    size: 'since.why.other',
+    benefits: 'since.why.benefit',
+  } as const;
+  return t(key[off.kind], { name: dict[off.code] ?? off.code });
+}
+
+/**
+ * Почему выбранные сведения не подходят контрагентам «Изменить параметры» (прототип `cpInfoDefs.skip`): режим
+ * запрещён для вида деятельности, налоговый орган уже указан местом учёта. Справочники — одним чтением на всех.
+ */
+export async function bulkInfoBlocks(
+  tx: Tx,
+  cs: readonly BulkParamContractor[],
+  chosen: readonly CpParam[],
+  values: CpParamValues,
+  o: { today: IsoDate; t: Translate },
+): Promise<void> {
+  const { t } = o;
+  const picked: ContractorInfoValues = {
+    ...(values.regime && values.regime !== '-' ? { regimeCode: values.regime } : {}),
+    ...(values.form ? { formCode: values.form } : {}),
+    ...(values.office ? { taxOfficeCode: values.office } : {}),
+    ...(values.benOn ? { benefits: [{ code: values.benOn, from: null, to: null }] } : {}),
+  };
+  const names = await infoNames(tx, [picked]);
+  // Такое значение в окне выбрать нельзя: выключили, пока оно было открыто, или его нет вовсе.
+  const known = { ...names.regimes, ...names.forms, ...names.offices, ...names.benefits };
+  const codes = [picked.regimeCode, picked.formCode, picked.taxOfficeCode, values.benOn];
+  if (codes.some((x) => x && !(x in known))) {
+    apiFail(400, 'validation_failed', 'Нет такого значения', { field: 'values' });
+  }
+  const [off] = await inactiveInfo(tx, picked);
+  if (off) apiFail(400, 'value_inactive', offText(off, names, t), { field: 'values' });
+  const after = (c: BulkParamContractor) => {
+    const v: ContractorInfo = { ...c.info!, ...cpInfoFields(chosen, values, c.info!) };
+    return { ...infoFieldsOf(v), gked: c.gked!.main, gkedExtra: c.gked!.extra };
+  };
+  if (picked.regimeCode) {
+    const checked = cs.map(after);
+    const check = await gkedChecker(tx, checked);
+    cs.forEach((c, i) => {
+      const text = gkedBlockText(check(checked[i]!).check, t);
+      if (text) c.info!.blocked = { ...c.info!.blocked, regime: text };
+    });
+  }
+  if (values.office) {
+    const places = await placesOf(
+      tx,
+      cs.map((c) => c.id),
+    );
+    for (const c of cs) {
+      const taken = (places.get(c.id) ?? []).some(
+        (p) => p.taxOffice === values.office && !placeClosed(p, o.today),
+      );
+      if (taken) c.info!.blocked = { ...c.info!.blocked, office: t('since.why.place') };
+    }
+  }
+}
+
+/** Сведения — полями карточки. */
+const infoFieldsOf = (v: ContractorInfo) => ({
+  regimeCode: v.regimeCode,
+  regime2Code: v.regime2Code,
+  formCode: v.formCode,
+  benefits: v.benefits,
+});
+
+const PARAM_KIND = {
+  regime: 'regime',
+  form: 'form',
+  office: 'office',
+  size: 'size',
+  benOn: 'benefits',
+  benOff: 'benefits',
+} as const satisfies Record<CpInfoParam, InfoKind>;
+
+/** «Было → станет» сведений контрагента для шага «Проверьте, что изменится» (прототип `txt`). */
+export async function bulkInfoRows(
+  tx: Tx,
+  list: readonly { info: ContractorInfo; params: readonly CpParam[] }[],
+  values: CpParamValues,
+  t: Translate,
+) {
+  const next = list.map((x) =>
+    x.params
+      .filter(isInfoParam)
+      .map((param) => ({ param, v: cpInfoFields([param], values, x.info) })),
+  );
+  const names = await infoNames(tx, [
+    ...list.map((x) => x.info),
+    ...next.flatMap((x) => x.map((y) => y.v)),
+  ]);
+  return list.map((x, i) =>
+    next[i]!.map(({ param, v }) => ({
+      param,
+      was: infoValueText(PARAM_KIND[param], x.info, names, t),
+      now: infoValueText(PARAM_KIND[param], v, names, t),
+    })),
+  );
+}
+
 /**
  * Почему перемену нельзя применить (прототип `cpPlanWhy`): значение отключено в справочнике, режим запрещён
  * для вида деятельности, новый налоговый орган уже место учёта, назначаемый вид отчёта выключен.
@@ -294,20 +416,7 @@ export async function infoProblem(
     ...was.benefits.map((b) => b.code),
   ]);
   const off = (await inactiveInfo(tx, fields)).find((x) => !had.has(x.code));
-  if (off) {
-    const names = await infoNames(tx, [fields]);
-    const { regimes, forms, offices, benefits } = names;
-    const dict = { regime: regimes, form: forms, office: offices, size: {}, benefits }[off.kind];
-    const name = (dict as Record<string, string>)[off.code] ?? off.code;
-    const key = {
-      regime: 'since.why.regime',
-      form: 'since.why.form',
-      office: 'since.why.office',
-      size: 'since.why.other',
-      benefits: 'since.why.benefit',
-    } as const;
-    return t(key[off.kind], { name });
-  }
+  if (off) return offText(off, await infoNames(tx, [fields]), t);
   if (fields.taxOfficeCode && fields.taxOfficeCode !== before.taxOfficeCode) {
     const places = (await placesOf(tx, [id])).get(id) ?? [];
     if (places.some((p) => p.taxOffice === fields.taxOfficeCode && !placeClosed(p, o.today)))

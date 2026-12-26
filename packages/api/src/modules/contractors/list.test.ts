@@ -242,6 +242,8 @@ describe.skipIf(!databaseAvailable())(
         debtors: null,
         archivedDebtors: null,
         noFee: null,
+        contractSoon: 0,
+        acting: 0,
         scopeAll: true,
         orgEmpty: false,
       });

@@ -87,6 +87,15 @@ export const ALERTS_TEXTS = {
     ru: 'Статусы обслуживания контрагентов',
     section: S,
   },
+  'alert.job.contractors_planned_changes': {
+    ru: 'Контрагенты: применение запланированных изменений',
+    section: S,
+  },
+  'alert.job.contractors_notices': {
+    ru: 'Контрагенты: утренние напоминания ответственным',
+    section: S,
+  },
+  'alert.job.staff_substitutions': { ru: 'Сотрудники: начало и конец замещений', section: S },
   'alert.job.contractor_page_cleanup_grants': {
     ru: 'Очистка запомненных браузеров страницы контрагента',
     section: S,

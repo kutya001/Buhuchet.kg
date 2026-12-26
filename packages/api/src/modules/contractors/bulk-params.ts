@@ -16,7 +16,13 @@ import {
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
+  addMonths,
   CP_FEE_MONEY,
+  CP_INFO_PARAMS,
+  cpInfoFields,
+  isInfoParam,
+  SINCE_MONTHS_AHEAD,
+  type Translate,
   CP_FEE_PARAMS,
   CP_PARAM_RULES,
   CP_PARAMS,
@@ -54,6 +60,7 @@ import { orgContextOf, requirePermission } from '../../middleware/access';
 import { ownReportsEmployeeOf } from '../reports/common';
 import { notFound } from './card';
 import { error, scopeSqlOf, subjectOf, todayOf, translateOf } from './common';
+import { bulkInfo, bulkInfoBlocks, bulkInfoRows } from './info-changes';
 import { serviceFail, serviceTextsOf } from './service';
 
 /*
@@ -151,7 +158,7 @@ export const bulkParamsRoute = createRoute({
  */
 export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParamsRoute, AppEnv> {
   return async (c) => {
-    const { ids, values, month, reason, apply, check } = c.req.valid('json');
+    const { ids, values, month, since: from, reason, apply, check } = c.req.valid('json');
     const subject = subjectOf(c);
     const today = todayOf(deps);
     const current = today.slice(0, 7);
@@ -170,7 +177,13 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
     }
     const feeChosen = chosen.some((p) => (CP_FEE_PARAMS as readonly CpParam[]).includes(p));
     feeValuesCheck(values, reason, today);
-    const t = apply || values.start !== undefined ? await translateOf(deps) : null;
+    const infoChosen = chosen.some(isInfoParam);
+    // «Действует с» — только у сведений; «сейчас» месяца не ждёт.
+    const since = infoChosen ? (from ?? null) : null;
+    const t = apply || infoChosen || values.start !== undefined ? await translateOf(deps) : null;
+    if (since && since > addMonths(current, SINCE_MONTHS_AHEAD)) {
+      apiFail(400, 'since_too_far', t!('err.since_too_far'), { field: 'since' });
+    }
     const scope = scopeSqlOf(subject);
     const ctx = orgContextOf(c);
     // Суммы — только тому, кто видит плату за обслуживание (параметры оплаты, кроме даты начала, без этого
@@ -205,12 +218,14 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             feeChosen
               ? { start: values.start ? { date: values.start, today, t: t! } : undefined }
               : undefined,
+            infoChosen,
           );
         } catch (err) {
           if (err instanceof RecordNotFoundError) notFound();
           throw err;
         }
-        const plan = cpParamsPlan(cs, values, today);
+        if (infoChosen) await bulkInfoBlocks(tx, cs, chosen, values, { today, t: t! });
+        const plan = cpParamsPlan(cs, values, today, since);
         const byId = new Map(cs.map((x) => [x.id, x]));
         const own = ownReportsEmployeeOf(subject);
         const preview = {
@@ -239,11 +254,12 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
             }
             return out;
           }),
-          ...(await withOffSplit(
+          ...(await withInfoRows(
             tx,
-            feeSummary(cs, ids, plan, values, today, feeSeen),
+            await withOffSplit(tx, feeSummary(cs, ids, plan, values, today, feeSeen), cs, values),
             cs,
             values,
+            t,
           )),
         };
         const seen = planCheck(preview);
@@ -284,6 +300,20 @@ export function bulkParamsHandler(deps: ApiDeps): RouteHandler<typeof bulkParams
               apiFail(err.status, err.code, formatText(FEE_MESSAGES[err.code], details), details);
             }
             serviceFail(err);
+          }
+          if (infoChosen) {
+            const who = { orgId: ctx.orgId, today, t: t! };
+            for (const x of cs) {
+              const params = (plan.change.get(x.id) ?? []).filter(isInfoParam);
+              if (!params.length) continue;
+              await bulkInfo(
+                tx,
+                who,
+                x.id,
+                cpInfoFields(params, values, x.info!),
+                since ?? current,
+              );
+            }
           }
         }
         return { ...preview, rows: [], rowsTotal: 0, money: null, applied: true, check: seen };
@@ -355,7 +385,29 @@ async function withOffSplit<T extends { rows: CpBulkParamsResult['rows'] }>(
 export const CP_PARAMS_ROWS_MAX = 200;
 
 /** Параметры со строкой «Было → станет» (прототип `txt`). */
-const ROW_PARAMS: readonly CpParam[] = ['start', 'fee', 'off', 'own'];
+const ROW_PARAMS: readonly CpParam[] = ['start', 'fee', 'off', 'own', ...CP_INFO_PARAMS];
+
+/** Сведения строк «По контрагентам»: режим, форма, УГНС, размер, льготы — «было → станет». */
+async function withInfoRows<T extends { rows: CpBulkParamsResult['rows'] }>(
+  tx: Tx,
+  summary: T,
+  cs: readonly BulkParamContractor[],
+  values: CpParamValues,
+  t: Translate | null,
+): Promise<T> {
+  if (!t || !summary.rows.some((r) => r.params.some(isInfoParam))) return summary;
+  const byId = new Map(cs.map((x) => [x.id, x]));
+  const texts = await bulkInfoRows(
+    tx,
+    summary.rows.map((r) => ({ info: byId.get(r.id)!.info!, params: r.params })),
+    values,
+    t,
+  );
+  return {
+    ...summary,
+    rows: summary.rows.map((r, i) => (texts[i]!.length ? { ...r, info: texts[i]! } : r)),
+  };
+}
 
 /**
  * «Деньги» и «По контрагентам» шага «Проверьте, что изменится» (доработки 10.12.2026, блок 1, пункт 4;
@@ -390,17 +442,16 @@ function feeSummary(
     .sort((a, b) => order.get(a.x.id)! - order.get(b.x.id)!);
   const rows = listed.slice(0, CP_PARAMS_ROWS_MAX).map(({ x, params }) => {
     const imp = impacts.get(x.id);
-    const f = x.fee!;
     return {
       id: x.id,
       name: x.name,
       params: params.filter((p) => ROW_PARAMS.includes(p)),
-      ...(params.includes('start') ? { start: f.start } : {}),
+      ...(params.includes('start') ? { start: x.fee!.start } : {}),
       ...(feeSeen && params.includes('fee')
-        ? { tariff: f.tariffs.find((r) => r.from === values.fee!.from)?.amount ?? null }
+        ? { tariff: x.fee!.tariffs.find((r) => r.from === values.fee!.from)?.amount ?? null }
         : {}),
       ...(feeSeen && params.includes('own') && values.own!.amount !== null
-        ? { own: feeCharge(f, values.own!.month) }
+        ? { own: feeCharge(x.fee!, values.own!.month) }
         : {}),
       ...(imp ? { debt: { before: imp.debtBefore, after: imp.debtAfter } } : {}),
     };

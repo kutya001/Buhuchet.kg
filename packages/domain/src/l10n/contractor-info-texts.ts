@@ -110,6 +110,11 @@ export const CONTRACTOR_INFO_TEXTS = {
   'cp.params.label.size': { ru: 'Размер бизнеса', section: F },
   'cp.params.label.benOn': { ru: 'Отметить льготу или статус', section: F },
   'cp.params.label.benOff': { ru: 'Снять льготу или статус', section: F },
+  'cp.params.since_value': { ru: '{text}, с {month}', section: F },
+  'cp.params.since_hint': {
+    ru: 'Для режима, формы, УГНС, размера бизнеса и льгот. Прошлый или будущий месяц; отчёты каждому выбираются в его карточке',
+    section: F,
+  },
   'cp.params.opt.regime.none': { ru: 'Не указан', section: F },
   'cp.params.skip.blocked': { ru: '{text}', section: F },
   'cp.params.skip.since_start': { ru: 'Не раньше начала обслуживания: {month}', section: F },

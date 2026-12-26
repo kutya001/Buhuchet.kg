@@ -708,6 +708,9 @@ export const CP_PARAMS_REASON_MAX = Math.min(
   MONEY_NOTE_MAX,
 );
 
+/** Код значения справочника. */
+const ParamCode = z.string().trim().min(1).max(40).refine(noNul);
+
 export const CpBulkParamsRequest = z
   .strictObject({
     ids: z
@@ -747,10 +750,19 @@ export const CpBulkParamsRequest = z
           })
           .optional(),
         own: z.strictObject({ month: ParamMonth, amount: ParamAmount.nullable() }).optional(),
+        // Сведения с «Действует с» (доработки 26.12.2026, П5; прототип v223 `cpInfoDefs`): '-' — режим «Не указан».
+        regime: ParamCode.optional(),
+        form: ParamCode.optional(),
+        office: ParamCode.optional(),
+        size: z.enum(BIZ_SIZES).optional(),
+        benOn: ParamCode.optional(),
+        benOff: ParamCode.optional(),
       })
       .refine((v) => Object.values(v).some((x) => x !== undefined), 'Выберите, что изменить'),
     /** «Приостановить с месяца» — только у «Обслуживание: приостановить». */
     month: YearMonth.optional(),
+    /** «Действует с» — у режима, формы, УГНС, размера бизнеса и льгот; без него — сейчас. */
+    since: YearMonth.optional(),
     /** «Причина» — одна на всех выбранных; обязательна, когда меняются деньги за прошлое или дата начала. */
     reason: z.string().trim().max(CP_PARAMS_REASON_MAX).refine(noNul).default(''),
     apply: z.boolean(),
@@ -785,6 +797,8 @@ export const CpBulkParamsResult = z.object({
       month: YearMonth.optional(),
       report: z.string().optional(),
       date: IsoDate.optional(),
+      /** Почему сведения не подходят контрагенту (`blocked`). */
+      text: z.string().optional(),
     }),
   ),
   /**
@@ -802,6 +816,10 @@ export const CpBulkParamsResult = z.object({
       start: IsoDate.optional(),
       tariff: Tyiyn.nullable().optional(),
       own: Tyiyn.optional(),
+      /** Сведения: «было → станет» словами. */
+      info: z
+        .array(z.object({ param: z.enum(CP_PARAMS), was: z.string(), now: z.string() }))
+        .optional(),
       debt: z.object({ before: Tyiyn, after: Tyiyn }).optional(),
       /**
        * «Месяц без обслуживания» с «Не создавать отчёты за этот месяц» (доработки 19.12.2026, П1; прототип v209

@@ -5,6 +5,7 @@ import {
   AssignmentList,
   ContractorInfoOut,
   ContractorSaved,
+  CpBulkParamsResult,
   ReportList,
   SincePreview,
 } from '@buhuchet/shared';
@@ -353,5 +354,95 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     expect((await notes(cp.id)).at(-1)).toMatch(
       /Отменено запланированное с января 2027: .+в архиве$/,
     );
+  });
+
+  it('«Изменить параметры»: сведения с месяца — план или сразу, пропуски по местам, «Отчёты не выбраны»', async () => {
+    const [a, late] = [await created(), await created({ startDate: '2026-09-01' })];
+    await pick(a.id, ['nds']);
+    const bulk = async (body: Record<string, unknown>) =>
+      okAs(
+        await call('POST', 'contractors/bulk-params', owner, { ids: [a.id, late.id], ...body }),
+        CpBulkParamsResult,
+      );
+    const past = { values: { size: 'medium', benOn: 'ЛЬГ-09' }, since: '2026-08' };
+    const seen = await bulk({ ...past, apply: false });
+    expect(seen.skipped.map((x) => [x.id, x.param, x.reason, x.month])).toEqual([
+      [late.id, 'size', 'since_start', '2026-09'],
+      [late.id, 'benOn', 'since_start', '2026-09'],
+    ]);
+    expect(seen.rows).toEqual([
+      expect.objectContaining({
+        id: a.id,
+        info: [
+          { param: 'size', was: 'Малый', now: 'Средний' },
+          expect.objectContaining({ param: 'benOn', was: 'нет' }),
+        ],
+      }),
+    ]);
+    const before = (await reportsOf(a.id)).map((r) => [r.id, r.dueDate]).sort();
+    expect((await bulk({ ...past, apply: true, check: seen.check })).applied).toBe(true);
+    expect((await reportsOf(a.id)).map((r) => [r.id, r.dueDate]).sort()).toEqual(before);
+    const card = await info(a.id);
+    expect(card.waitFrom).toBe('2026-08');
+    expect(card.journal.map((x) => [x.month, x.kind]).sort()).toEqual([
+      ['2026-08', 'benefits'],
+      ['2026-08', 'size'],
+    ]);
+    // «Подбор отчётов» закрывает плашку.
+    await pick(a.id, ['nds'], ['nds']);
+    expect((await info(a.id)).waitFrom).toBeNull();
+
+    // Будущий месяц — план у каждого; то же значение — пропуск.
+    const next = { values: { regime: '-', benOff: 'ЛЬГ-09' }, since: '2027-01' };
+    const plan = await bulk({ ...next, apply: true });
+    expect(plan.skipped.map((x) => [x.id, x.param, x.reason])).toEqual([
+      [late.id, 'benOff', 'same'],
+    ]);
+    expect((await info(a.id)).plans[0]!.fields).toEqual({
+      regimeCode: null,
+      regime2Code: null,
+      benefits: [],
+    });
+    expect((await info(late.id)).plans[0]!.what).toBe('не указан');
+    expect((await notes(late.id)).at(-1)).toMatch(
+      /^Запланировано с января 2027: .+ · массовое изменение$/,
+    );
+    // Сейчас: ждущая перемена остаётся, отчёты не выбраны.
+    await bulk({ values: { size: 'large' }, apply: true });
+    expect(await info(a.id)).toMatchObject({
+      plans: [{ month: '2027-01' }],
+      waitFrom: '2026-10',
+    });
+
+    const bad = async (body: Record<string, unknown>) =>
+      refused(
+        await call('POST', 'contractors/bulk-params', owner, {
+          ids: [a.id],
+          apply: false,
+          ...body,
+        }),
+      );
+    expect(await bad({ values: { size: 'small' }, since: '2029-01' })).toEqual({
+      status: 400,
+      code: 'since_too_far',
+    });
+    expect(await bad({ values: { form: 'ФС-99' } })).toEqual({
+      status: 400,
+      code: 'validation_failed',
+    });
+    // Режим запрещён для вида деятельности — пропуск с причиной.
+    const bank = await created({ gked: '64.19.1', gkedExtra: [], regimeCode: 'РЕЖ-01' });
+    const [blocked] = (
+      await okAs(
+        await call('POST', 'contractors/bulk-params', owner, {
+          ids: [bank.id],
+          values: { regime: 'РЕЖ-03' },
+          apply: false,
+        }),
+        CpBulkParamsResult,
+      )
+    ).skipped;
+    expect(blocked).toMatchObject({ param: 'regime', reason: 'blocked' });
+    expect(blocked!.text).not.toBe('');
   });
 });

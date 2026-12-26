@@ -142,33 +142,45 @@ export function checkSubject(
 export const gkedBlockText = (check: GkedCheck, t: Translate): string | null =>
   check.block.length ? (gkedCheckTexts(check, t).block[0] ?? null) : null;
 
-/** Сверка полей карточки с ГКЭД: сама проверка, подтверждено ли право на режим и чем его подписать. */
-export async function gkedCheckOf(
-  tx: Tx,
-  fields: ContractorFields,
-): Promise<{ check: GkedCheck; ok: boolean; sig: string }> {
-  const codes = [fields.gked, ...fields.gkedExtra].filter((c): c is string => !!c);
-  const [values, dicts] = [
-    await contractorDictValues(tx, {
-      forms: [fields.formCode],
-      regimes: [],
-      benefits: [],
-      bases: [],
-      taxOffices: [],
-      gked: [],
-    }),
-    await contractorGkedDicts(tx, codes),
-  ];
-  const form = values.forms.get(fields.formCode);
-  const subject = subjectFor(
-    { ...fields, benefits: fields.benefits.map((b) => b.code) },
-    form ? { code: fields.formCode, declarationFor: form.declarationFor } : null,
-  );
-  return {
-    ...checkSubject(dicts, subject, confirmationFor(fields.gkedConfirmation ?? null, '')),
-    sig: gkedSignature(subject, dicts.regimes),
+/** Поля карточки, по которым её сверяют с ГКЭД. */
+export type GkedCheckFields = Pick<
+  ContractorFields,
+  'gked' | 'gkedExtra' | 'formCode' | 'regimeCode' | 'regime2Code'
+> & {
+  benefits: readonly { code: string }[];
+  gkedConfirmation?: ContractorFields['gkedConfirmation'];
+};
+
+/**
+ * Сверка карточек с ГКЭД: сама проверка, подтверждено ли право на режим и чем его подписать. Справочники
+ * читаются один раз на весь список.
+ */
+export async function gkedChecker(tx: Tx, list: readonly GkedCheckFields[]) {
+  const codes = (f: GkedCheckFields) => [f.gked, ...f.gkedExtra].filter((c): c is string => !!c);
+  const values = await contractorDictValues(tx, {
+    forms: [...new Set(list.map((f) => f.formCode))],
+    regimes: [],
+    benefits: [],
+    bases: [],
+    taxOffices: [],
+    gked: [],
+  });
+  const dicts = await contractorGkedDicts(tx, [...new Set(list.flatMap(codes))]);
+  return (fields: GkedCheckFields) => {
+    const form = values.forms.get(fields.formCode);
+    const subject = subjectFor(
+      { ...fields, benefits: fields.benefits.map((b) => b.code) },
+      form ? { code: fields.formCode, declarationFor: form.declarationFor } : null,
+    );
+    return {
+      ...checkSubject(dicts, subject, confirmationFor(fields.gkedConfirmation ?? null, '')),
+      sig: gkedSignature(subject, dicts.regimes),
+    };
   };
 }
+
+export const gkedCheckOf = async (tx: Tx, fields: GkedCheckFields) =>
+  (await gkedChecker(tx, [fields]))(fields);
 
 /**
  * Карточка для ответа API: моменты — строкой ISO, ставка — только тому, кто видит плату за
