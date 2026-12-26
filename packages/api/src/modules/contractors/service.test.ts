@@ -821,6 +821,27 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
         ['2026-09', 100_000, 0, 100_000],
         ['2026-10', 100_000, 0, 0],
       ]);
+      // Названия сданных отчётов — только тем, кто видит отчёты.
+      const [role] = await f.t.admin.db
+        .select({ id: schema.employees.roleId })
+        .from(schema.employees)
+        .where(eq(schema.employees.id, employee('chief-a')));
+      const gone = await f.t.admin.db
+        .delete(schema.rolePermissions)
+        .where(
+          and(
+            eq(schema.rolePermissions.roleId, role!.id!),
+            eq(schema.rolePermissions.permissionId, 'repView'),
+          ),
+        )
+        .returning();
+      expect(gone).toHaveLength(1);
+      try {
+        const [less] = await impact(chief, { kind: 'pause', ids: [cp], from: '2026-08' });
+        expect(less).toMatchObject({ notRequired: 3, submitted: [] });
+      } finally {
+        await f.t.admin.db.insert(schema.rolePermissions).values(gone);
+      }
       // Проба ничего не записала.
       expect(await service(owner, cp)).toMatchObject({ version, status: 'active' });
       expect(await fees(cp)).toEqual(before);

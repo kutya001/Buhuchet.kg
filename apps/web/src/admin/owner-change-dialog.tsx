@@ -516,11 +516,13 @@ export function OwnerChangeDialog({
                   <Box title={t('orgs.owner.held')}>
                     <KeyValues
                       items={[
-                        ...(['contractors', 'reports', 'tasks', 'series', 'projects'] as const).map((k) => ({
-                          id: k,
-                          label: t(`orgs.owner.held.${k}`),
-                          value: info.held[k],
-                        })),
+                        ...(['contractors', 'reports', 'tasks', 'series', 'projects'] as const).map(
+                          (k) => ({
+                            id: k,
+                            label: t(`orgs.owner.held.${k}`),
+                            value: info.held[k],
+                          }),
+                        ),
                         {
                           id: 'money',
                           label: t('orgs.owner.held.money'),

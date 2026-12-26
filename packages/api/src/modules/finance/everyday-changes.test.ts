@@ -255,7 +255,7 @@ describe.skipIf(!databaseAvailable())(
         );
       });
 
-      it('оплату, из которой аванс уже вернули, не уменьшить и не удалить', async () => {
+      it('оплату, из которой аванс уже вернули, не удалить', async () => {
         const cp = await contractor('Возврат держит оплату');
         const id = await feePayment(cp, som(5_000), {});
         await ok(await refund(cp, som(1_000)), 201);
@@ -350,6 +350,36 @@ describe.skipIf(!databaseAvailable())(
         );
         await ok(await take(som(700), som(700)), 201);
         expect((await refused(await take(som(1), som(1)), 409)).code).toBe('receipt_archived_none');
+      });
+
+      it('возврат из архива с прошлого месяца: доначисленное — к оплате, но до дня оплаты не просрочено', async () => {
+        const cp = await contractor('Доначислено');
+        const version = async () =>
+          (
+            await f.t.admin.db
+              .select({ v: schema.contractors.version })
+              .from(schema.contractors)
+              .where(eq(schema.contractors.id, cp))
+          )[0]!.v;
+        await ok(
+          await call('POST', '/api/contractors/archive', owner, {
+            ids: [cp],
+            end: '2026-07',
+            reason: 'по ошибке',
+          }),
+        );
+        const before = await fees(cp);
+        await ok(
+          await call('POST', `/api/contractors/${cp}/unarchive`, owner, {
+            from: '2026-08',
+            reason: 'не уходил',
+            version: await version(),
+          }),
+        );
+        const after = await fees(cp);
+        expect(before.debt).toBe(som(1_000));
+        // Август–октябрь вернулись начислением, срок — следующий день оплаты.
+        expect([after.debt, after.soon]).toEqual([som(1_000), som(3_000)]);
       });
 
       it('список, карточка и напоминание: долг архивного виден, в «Активных» его нет', async () => {

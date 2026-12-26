@@ -92,6 +92,7 @@ async function dialogOf(page: Page, name: string | RegExp) {
 
 /** Поиск в открытом списке: ждёт ответ на своё слово, а не прежние строки. */
 async function searchList(page: Page, api: string, word: string) {
+  await expect(page.locator('[data-grid]')).toBeVisible();
   const found = page.waitForResponse((r) => {
     const url = new URL(r.url());
     return url.pathname === api && url.searchParams.get('q') === word;
@@ -377,14 +378,9 @@ test.describe('Версия 223: обычные перемены без обхо
         .getByRole('checkbox', { name: /Выбрать/ })
         .check();
     const bar = page.locator('[data-grid-bulk]');
-    const archive = bar.getByRole('button', { name: 'В архив' });
-    if (!(await archive.isVisible()))
-      await bar.getByRole('button', { name: /Ещё|Действия/ }).click();
-    await page
-      .getByRole('button', { name: 'В архив' })
-      .or(page.getByRole('menuitem', { name: 'В архив' }))
-      .first()
-      .click();
+    await expect(bar).toBeVisible();
+    await stillElement(bar);
+    await bar.getByRole('button', { name: 'В архив', exact: true }).click();
     const win = await dialogOf(page, /^Отправить в архив 2/);
     await win.locator('[data-service-month="end"]').fill(monthAt(-2));
     for (const cp of cps) await expect(win).toContainText(cp.name);
@@ -615,7 +611,7 @@ test.describe('Версия 223: обычные перемены без обхо
     ).toBe('service_back_over');
     await page.goto('/app/fin/proj');
     await expect(page.locator('[data-grid]')).toBeVisible();
-    await (await openSearch(page)).fill(word);
+    await searchList(page, '/api/fin/journal', word);
     await page.locator(`[data-grid] [data-id="svc:${service.id}"]`).getByText(name).first().click();
     const work = await dialogOf(page, `Услуга ${word}`);
     await work.locator('[data-svc-refund]').click();

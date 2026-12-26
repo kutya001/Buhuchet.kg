@@ -752,8 +752,8 @@ export function serviceImpactHandler(
       const fee = await feeVisible(tx, ctx.orgId, subject);
       // Названия сданных отчётов — тем, кто видит отчёты этого контрагента.
       const reportsSeen = (responsibleEmployeeId: string | null) =>
-        hasPermission(subject, 'repView') && 
-          canSeeContractor(subject, 'reports', { responsibleEmployeeId });
+        hasPermission(subject, 'repView') &&
+        canSeeContractor(subject, 'reports', { responsibleEmployeeId });
       const items: ServiceImpactResult['items'] = [];
       for (const id of [...new Set(body.ids)].sort()) {
         const row = await getContractor(tx, id, { scope, today });

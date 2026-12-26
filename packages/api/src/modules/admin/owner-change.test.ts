@@ -376,7 +376,14 @@ describe.skipIf(!databaseAvailable())('Админка → «Сменить вл�
     const acc = await signIn(f.app, 'acc-a', TEST_PASSWORD);
 
     const i = await info();
-    expect(i.held).toEqual({ contractors: 1, reports: 2, tasks: 2, series: 2, projects: 0, money: 500_000 });
+    expect(i.held).toEqual({
+      contractors: 1,
+      reports: 2,
+      tasks: 2,
+      series: 2,
+      projects: 0,
+      money: 500_000,
+    });
     expect(i.issued).toEqual({ tokens: 1, links: 1 });
     expect(i.owner).toMatchObject({ login: 'owner-a', telegram: true, ai: 1, sessions: 1 });
     expect(i.roles.map((r) => r.name)).not.toContain('Владелец организации');

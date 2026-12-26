@@ -254,7 +254,10 @@ export function pause(
   if (from < l.from) {
     const cut = periods
       .filter((p) => p.from < from)
-      .map((p) => ({ from: p.from, to: p.to !== null && p.to < from ? p.to : addMonths(from, -1) }));
+      .map((p) => ({
+        from: p.from,
+        to: p.to !== null && p.to < from ? p.to : addMonths(from, -1),
+      }));
     if (resume !== null) {
       for (const p of periods)
         if (p.to === null || p.to >= resume)

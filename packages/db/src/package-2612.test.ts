@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Tx } from './client';
@@ -377,6 +378,20 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
     ).rejects.toThrow(violates('fee_payments_moved_from_key'));
   });
 
+  it('чек переходит только к перенесённой операции, к другой записи — отказ', async () => {
+    const rows = await raw()<{ id: string }[]>`
+      insert into fee_payments (org_id, contractor_id, amount, paid_on, to_kind)
+      select ${a.orgId}, ${cp.full}, 100, '2026-12-20', 'org' from generate_series(1, 2) returning id`;
+    const id = randomUUID();
+    await raw()`
+      insert into files (id, org_id, contractor_id, source_kind, source_id, name, content_type, size_bytes, storage_key, state, created_by)
+      values (${id}, ${a.orgId}, ${cp.full}, 'fee_payment', ${rows[0]!.id}, 'чек.pdf', 'application/pdf', 5,
+        ${`org/${a.orgId}/files/${id}`}, 'ready', ${a.ownerUserId})`;
+    await expect(
+      run(a, sql`update files set source_id = ${rows[1]!.id} where id = ${id}`),
+    ).rejects.toThrow(denied);
+  });
+
   it('чужая организация новых строк не видит и к своим чужое не привязывает', async () => {
     await raw()`insert into contractor_planned_changes (org_id, contractor_id, month, fields) select ${a.orgId}, ${cp.phoneOnly}, '2027-01-01', '{"bizSize":"medium"}'`;
     for (const table of NEW_TABLES) {
@@ -386,9 +401,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
       // И не меняет: строк чужой организации для неё нет; журнал не меняет никто.
       const touch = [
         sql`delete from ${t} where org_id = ${a.orgId} returning 1`,
-        sql`update ${t} set contractor_id = contractor_id where org_id = ${a.orgId} returning 1`,
+        sql`update ${t} set version = version where org_id = ${a.orgId} returning 1`,
       ];
-      for (const q of table === 'employee_substitutions' ? touch.slice(0, 1) : touch) {
+      for (const q of table === 'contractor_info_months' ? touch.slice(0, 1) : touch) {
         const rows = await run(b, q).catch((e: { cause?: { code?: string } }) => {
           // Нет права на столбец или на удаление — тоже «не меняет».
           expect(e.cause?.code, table).toBe('42501');
