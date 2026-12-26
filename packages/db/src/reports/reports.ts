@@ -58,6 +58,7 @@ import {
   isNull,
   lte,
   ne,
+  notInArray,
   or,
   sql,
   type SQL,
@@ -2523,18 +2524,31 @@ export async function unfinishedReportsCount(
   return row?.n ?? 0;
 }
 
-/** Сколько незавершённых отчётов за сотрудником по любым контрагентам (смена владельца, В3). */
-export async function unfinishedReportsOf(tx: Tx, employeeId: string): Promise<number> {
+/** Сколько незавершённых отчётов за сотрудником — без контрагентов `except` («Передать дела»). */
+export async function unfinishedReportsOf(
+  tx: Tx,
+  employeeId: string,
+  except: readonly string[] = [],
+): Promise<number> {
   const [row] = await tx
     .select({ n: count() })
     .from(reports)
-    .where(and(eq(reports.responsibleEmployeeId, employeeId), unfinishedSql()));
+    .where(
+      and(
+        eq(reports.responsibleEmployeeId, employeeId),
+        unfinishedSql(),
+        except.length ? notInArray(reports.contractorId, [...except]) : undefined,
+      ),
+    );
   return row?.n ?? 0;
 }
 
-/** Все незавершённые отчёты сотрудника — и по чужим контрагентам, и в архиве — переходят к другому. */
-export async function moveEmployeeReports(tx: Tx, from: string, to: string): Promise<void> {
-  await tx
+/**
+ * «Передать дела»: незавершённые отчёты, которые остались за сотрудником (у чужих контрагентов, в том
+ * числе архивных), переходят к другому — с записью истории.
+ */
+export async function moveEmployeeReports(tx: Tx, from: string, to: string): Promise<number> {
+  const rows = await tx
     .update(reports)
     .set({
       responsibleEmployeeId: to,
@@ -2542,7 +2556,22 @@ export async function moveEmployeeReports(tx: Tx, from: string, to: string): Pro
       updatedAt: sql`now()`,
       updatedBy: sql`app.current_user_id()`,
     })
-    .where(and(eq(reports.responsibleEmployeeId, from), unfinishedSql()));
+    .where(and(eq(reports.responsibleEmployeeId, from), unfinishedSql()))
+    .returning({ id: reports.id, contractorId: reports.contractorId });
+  await writeHistory(
+    tx,
+    ...rows.map((r) => ({
+      entity: 'report' as const,
+      entityId: r.id,
+      action: 'update' as const,
+      contractorId: r.contractorId,
+      changes: [
+        { field: 'responsibleEmployeeId', from, to },
+        { field: 'handover', to: true },
+      ],
+    })),
+  );
+  return rows.length;
 }
 
 /** Причины пересчёта срока в истории отчёта (прототип cpRedue): шаблоны с `{name}` — название статуса. */

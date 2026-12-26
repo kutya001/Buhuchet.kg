@@ -376,7 +376,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Сменить вл�
     const acc = await signIn(f.app, 'acc-a', TEST_PASSWORD);
 
     const i = await info();
-    expect(i.held).toEqual({ contractors: 1, reports: 2, tasks: 2, series: 2, money: 500_000 });
+    expect(i.held).toEqual({ contractors: 1, reports: 2, tasks: 2, series: 2, projects: 0, money: 500_000 });
     expect(i.issued).toEqual({ tokens: 1, links: 1 });
     expect(i.owner).toMatchObject({ login: 'owner-a', telegram: true, ai: 1, sessions: 1 });
     expect(i.roles.map((r) => r.name)).not.toContain('Владелец организации');
@@ -478,7 +478,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Сменить вл�
     expect(text.replaceAll('\u00a0', ' ')).toBe(
       'Владелец организации сменён: Владелец owner-a (owner-a) → Сотрудник chief-a (chief-a). ' +
         'Основание: Приказ № 5 от 20.12.2026. Прежний владелец: отключён, роль «Бухгалтер»; новому ' +
-        'владельцу переданы контрагенты — 1, незавершённые отчёты — 2, открытые задачи — 2, серии задач — 2, ' +
+        'владельцу переданы контрагенты — 1, незавершённые отчёты — 2, открытые задачи — 2, серии задач — 2, проекты — 0, ' +
         'остаток на налоги — 5 000 сом. Закрыто сеансов — 2, подключений ИИ — 2, отменено предложений ИИ — 4, ' +
         'отозвано токенов — 1, ссылок — 1',
     );
@@ -587,6 +587,7 @@ describe.skipIf(!databaseAvailable())('Админка → «Сменить вл�
       reports: 2,
       tasks: 2,
       series: 2,
+      projects: 0,
       money: 500_000,
     });
     const bell = await db()

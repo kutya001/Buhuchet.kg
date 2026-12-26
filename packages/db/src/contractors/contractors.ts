@@ -69,7 +69,6 @@ import {
   reports,
   reportTypeRegimes,
   reportTypes,
-  roles,
   singleTaxRates,
   statusHistory,
   taxBenefitOffices,
@@ -80,24 +79,14 @@ import {
 } from '../schema';
 import {
   contractorReportCount,
-  moveEmployeeReports,
   moveUnfinishedReports,
   redueContractorReports,
   statusDueRules,
-  unfinishedReportsCount,
-  unfinishedReportsOf,
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
-import { employeeBalance } from '../finance/finance-journal';
-import { openSeriesOf } from '../tasks/task-series';
-import {
-  moveContractorTasks,
-  moveEmployeeTasks,
-  openTasksOf,
-  openTasksOfContractors,
-} from '../tasks/tasks';
+import { moveContractorTasks } from '../tasks/tasks';
 
 /**
  * Модуль «Контрагенты»: контрагенты организации из контекста `withOrgContext` (RLS) с дополнительными
@@ -1814,14 +1803,15 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * каждому — запись истории «Ответственный: было → стало». Тот же ответственный — без изменений. Все
  * контрагенты должны быть в области и не в архиве. Незавершённые отчёты, открытые задачи и деньги
  * переходят вместе с контрагентом в этой же транзакции. `bulk` — из окна «Изменить параметры» у
- * выбранных: в истории — пометка «массовое изменение» полем `bulk`.
+ * выбранных: в истории — пометка «массовое изменение» полем `bulk`. `handover` — из «Передать дела»:
+ * пометка «передача дел», а с `archived` переходят и архивные (версия 223, П3).
  */
 export async function assignContractors(
   tx: Tx,
   ids: readonly string[],
   employeeId: string,
   scope: SQL | undefined,
-  options: { bulk?: boolean } = {},
+  options: { bulk?: boolean; handover?: boolean; archived?: boolean } = {},
 ): Promise<{ changed: number; archived: string[] }> {
   const wanted = [...new Set(ids)];
   const bad = wanted.find((id) => !UUID_RE.test(id));
@@ -1846,7 +1836,9 @@ export async function assignContractors(
       wanted.find((id) => !found.has(id))!,
     );
   }
-  const archived = locked.filter((r) => r.serviceStatus === 'archived').map((r) => r.id);
+  const archived = options.archived
+    ? []
+    : locked.filter((r) => r.serviceStatus === 'archived').map((r) => r.id);
   if (archived.length) return { changed: 0, archived };
   const moving = locked.filter((r) => r.responsibleEmployeeId !== employeeId);
   if (moving.length === 0) return { changed: 0, archived: [] };
@@ -1873,6 +1865,7 @@ export async function assignContractors(
       changes: [
         { field: 'responsibleEmployeeId', from: r.responsibleEmployeeId, to: employeeId },
         ...(options.bulk ? [{ field: 'bulk', to: true }] : []),
+        ...(options.handover ? [{ field: 'handover', to: true }] : []),
       ],
       contractorId: r.id,
     })),
@@ -1896,95 +1889,26 @@ export async function assignContractors(
   return { changed: moving.length, archived: [] };
 }
 
-/** Контрагенты сотрудника на обслуживании (не в архиве) — для передачи дел. */
-async function employeeContractorIds(tx: Tx, employeeId: string): Promise<string[]> {
-  const rows = await tx
-    .select({ id: contractors.id })
+export interface EmployeeContractor {
+  id: string;
+  name: string;
+  archived: boolean;
+}
+
+/** Контрагенты сотрудника, в том числе архивные, — для «Передать дела». */
+export async function employeeContractors(
+  tx: Tx,
+  employeeId: string,
+): Promise<EmployeeContractor[]> {
+  return tx
+    .select({
+      id: contractors.id,
+      name: contractors.name,
+      archived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
+    })
     .from(contractors)
-    .where(
-      and(
-        eq(contractors.responsibleEmployeeId, employeeId),
-        ne(contractors.serviceStatus, 'archived'),
-      ),
-    );
-  return rows.map((r) => r.id);
-}
-
-/**
- * Что перейдёт при передаче дел (прототип transferDlg): число контрагентов, открытые задачи по ним,
- * незавершённые отчёты (`unfinishedReportsCount`) и «Кому» по умолчанию — активный сотрудник с ролью
- * из шаблона «Главный бухгалтер», иначе первый активный, кроме самого сотрудника. Деньги добавит их задача.
- */
-export async function transferPreview(
-  tx: Tx,
-  fromEmployeeId: string,
-): Promise<{ contractors: number; tasks: number; reports: number; defaultTo: string | null }> {
-  const ids = await employeeContractorIds(tx, fromEmployeeId);
-  const candidates = await tx
-    .select({ id: employees.id, chief: sql<boolean>`${roles.templateCode} = 'chief'` })
-    .from(employees)
-    .innerJoin(roles, eq(roles.id, employees.roleId))
-    .where(and(eq(employees.active, true), ne(employees.id, fromEmployeeId)))
-    .orderBy(asc(employees.createdAt), asc(employees.id));
-  const to = candidates.find((c) => c.chief) ?? candidates[0];
-  return {
-    contractors: ids.length,
-    tasks: await openTasksOfContractors(tx, ids, fromEmployeeId),
-    reports: await unfinishedReportsCount(tx, ids, fromEmployeeId),
-    defaultTo: to?.id ?? null,
-  };
-}
-
-/**
- * Передача дел (ТЗ «Передача дел»): все контрагенты сотрудника на обслуживании переходят к другому —
- * каждый с записью истории. Права «Сотрудники и роли» достаточно, область не сужает.
- */
-export async function transferContractors(
-  tx: Tx,
-  fromEmployeeId: string,
-  toEmployeeId: string,
-): Promise<number> {
-  const ids = await employeeContractorIds(tx, fromEmployeeId);
-  const { changed } = await assignContractors(tx, ids, toEmployeeId, undefined);
-  return changed;
-}
-
-/** Что числится за сотрудником и перейдёт к другому целиком (смена владельца организации, В3). */
-export interface EmployeeWork {
-  contractors: number;
-  /** Незавершённые отчёты — по любым контрагентам. */
-  reports: number;
-  /** Открытые задачи, с контрагентом и без. */
-  tasks: number;
-  series: number;
-  /** Деньги его контрагентов на его счёте, тыйыны. */
-  money: number;
-}
-
-export async function employeeWork(tx: Tx, employeeId: string): Promise<EmployeeWork> {
-  const ids = await employeeContractorIds(tx, employeeId);
-  const mine = ids.length ? inArray(contractors.id, ids) : sql`false`;
-  const [balance] = await tx
-    .select({ money: employeeBalance(mine) })
-    .from(employees)
-    .where(eq(employees.id, employeeId));
-  return {
-    contractors: ids.length,
-    reports: await unfinishedReportsOf(tx, employeeId),
-    tasks: await openTasksOf(tx, employeeId),
-    series: await openSeriesOf(tx, employeeId),
-    money: Number(balance?.money ?? 0),
-  };
-}
-
-/**
- * Передать всё: контрагентов — по правилам «Передать контрагентов» (`transferContractors`, вместе с их
- * отчётами, задачами и деньгами), затем оставшиеся за сотрудником отчёты, задачи и серии.
- */
-export async function transferEmployeeWork(tx: Tx, from: string, to: string): Promise<void> {
-  await transferContractors(tx, from, to);
-  await moveEmployeeReports(tx, from, to);
-  await moveEmployeeTasks(tx, from, to);
+    .where(eq(contractors.responsibleEmployeeId, employeeId))
+    .orderBy(sql`${contractors.name} collate app.ru_natural`, contractors.id);
 }
 
 /**

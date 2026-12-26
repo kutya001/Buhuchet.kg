@@ -1361,7 +1361,10 @@ export async function moveEmployeeTasks(tx: Tx, from: string, to: string): Promi
       entityId: r.id,
       action: 'update' as const,
       contractorId: r.contractorId,
-      changes: [{ field: 'executorEmployeeId', from, to }] as HistoryChange[],
+      changes: [
+        { field: 'executorEmployeeId', from, to },
+        { field: 'handover', to: true },
+      ] as HistoryChange[],
     })),
   );
   await moveEmployeeSeries(tx, from, to);

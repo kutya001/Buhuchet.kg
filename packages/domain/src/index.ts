@@ -31,6 +31,7 @@ export * from './calendar/view';
 export * from './calendar/slice-list';
 export * from './auth/login';
 export * from './auth/return-path';
+export * from './staff/handover';
 export * from './staff/names';
 export * from './staff/rules';
 export * from './staff/photo';

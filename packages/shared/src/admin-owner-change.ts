@@ -54,6 +54,7 @@ export const OwnerChangeInfo = z.object({
     reports: Count,
     tasks: Count,
     series: Count,
+    projects: Count,
     money: z.number().int(),
   }),
   /** Действующие API-токены и ссылки на дашборды, выданные владельцем. */

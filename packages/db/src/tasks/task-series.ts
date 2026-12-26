@@ -18,7 +18,23 @@ import {
   type TaskStatus,
   type TaskTerm,
 } from '@buhuchet/domain';
-import { and, asc, count, desc, eq, gt, gte, inArray, max, ne, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gt,
+  gte,
+  inArray,
+  isNull,
+  max,
+  ne,
+  notInArray,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { updateWithHistory, writeHistory } from '../history';
@@ -595,7 +611,7 @@ export async function moveContractorSeries(
   return n;
 }
 
-/** Все серии сотрудника, кроме завершённых, переходят к другому (смена владельца организации, В3). */
+/** Все серии сотрудника, кроме завершённых, переходят к другому («Передать дела»). */
 export async function moveEmployeeSeries(tx: Tx, from: string, to: string): Promise<number> {
   const rows = await tx
     .update(taskSeries)
@@ -614,19 +630,32 @@ export async function moveEmployeeSeries(tx: Tx, from: string, to: string): Prom
       entityId: r.id,
       action: 'update' as const,
       contractorId: r.contractorId,
-      changes: [{ field: 'executorEmployeeId', from, to }] as HistoryChange[],
+      changes: [
+        { field: 'executorEmployeeId', from, to },
+        { field: 'handover', to: true },
+      ] as HistoryChange[],
     })),
   );
   return rows.length;
 }
 
-/** Сколько незавершённых серий у сотрудника. */
-export async function openSeriesOf(tx: Tx, executorEmployeeId: string): Promise<number> {
+/** Сколько незавершённых серий у сотрудника — без серий по контрагентам `except`. */
+export async function openSeriesOf(
+  tx: Tx,
+  executorEmployeeId: string,
+  except: readonly string[] = [],
+): Promise<number> {
   const [row] = await tx
     .select({ n: count() })
     .from(taskSeries)
     .where(
-      and(eq(taskSeries.executorEmployeeId, executorEmployeeId), ne(taskSeries.state, 'finished')),
+      and(
+        eq(taskSeries.executorEmployeeId, executorEmployeeId),
+        ne(taskSeries.state, 'finished'),
+        except.length
+          ? or(isNull(taskSeries.contractorId), notInArray(taskSeries.contractorId, [...except]))
+          : undefined,
+      ),
     );
   return Number(row?.n ?? 0);
 }

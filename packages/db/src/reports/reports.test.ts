@@ -14,10 +14,10 @@ import {
   contractorUsage,
   createContractor,
   getContractor,
-  transferPreview,
   updateContractor,
   type ContractorFields,
 } from '../contractors/contractors';
+import { employeeHeld } from '../staff/handover';
 import { readHistory } from '../history';
 import { kbDoneFacts } from '../kb/kb';
 import {
@@ -1208,10 +1208,9 @@ describe.skipIf(!databaseAvailable())('Отчёты: назначения и о�
       chiefA,
     ]);
     // У Мээрим: Соцфонд за декабрь и январь, налог на прибыль за III квартал, НДС крупного за два месяца.
-    expect(await inA((tx) => transferPreview(tx, chiefA))).toMatchObject({
-      contractors: 2,
-      reports: 5,
-    });
+    const held = await inA((tx) => employeeHeld(tx, chiefA, TODAY, { tasks: true }));
+    expect(held.contractors).toHaveLength(2);
+    expect(held.with.reports).toBe(5);
     expect((await inA((tx) => contractorUsage(tx, cpA))).reports).toBeGreaterThan(0);
   });
 

@@ -956,22 +956,6 @@ export const CpBulkFillResult = z.object({
 });
 export type CpBulkFillResult = z.infer<typeof CpBulkFillResult>;
 
-/** Передача дел от сотрудника (прототип transferDlg). */
-export const TransferContractorsQuery = z.object({ from: Uuid });
-export const TransferContractorsPreview = z.object({
-  contractors: z.number().int().nonnegative(),
-  /** Незавершённые отчёты этих контрагентов, которые перейдут вместе с ними. */
-  reports: z.number().int().nonnegative(),
-  /** «Открытые задачи по ним» — исполнитель этот сотрудник. */
-  tasks: z.number().int().nonnegative(),
-  /** «Кому» по умолчанию — главный бухгалтер; null — передать некому. */
-  defaultTo: Uuid.nullable(),
-});
-export type TransferContractorsPreview = z.infer<typeof TransferContractorsPreview>;
-
-export const TransferContractorsRequest = z.object({ from: Uuid, to: Uuid });
-export type TransferContractorsRequest = z.infer<typeof TransferContractorsRequest>;
-
 /**
  * Значения для формы контрагента: действующие сотрудники для «Ответственный бухгалтер», ответственный
  * по умолчанию (сам сотрудник, если он видит только своих контрагентов), видит ли он плату за

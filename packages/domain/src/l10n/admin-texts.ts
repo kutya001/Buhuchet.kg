@@ -379,6 +379,7 @@ export const ADMIN_ORG_CARD_TEXTS = {
   'orgs.owner.held.reports': { ru: 'Незавершённые отчёты', section: S },
   'orgs.owner.held.tasks': { ru: 'Открытые задачи', section: S },
   'orgs.owner.held.series': { ru: 'Серии повторяющихся задач', section: S },
+  'orgs.owner.held.projects': { ru: 'Проекты', section: S },
   'orgs.owner.held.money': { ru: 'Остаток денег на налоги', section: S },
   'orgs.owner.reason': { ru: 'Основание', section: S },
   'orgs.owner.reason_example': { ru: 'Приказ № 5 от 20.12.2026', section: S },
@@ -406,7 +407,7 @@ export const ADMIN_ORG_CARD_TEXTS = {
   'orgs.owner.line.off': { ru: '{name}: учётная запись отключится, роль «{role}».', section: S },
   'orgs.owner.line.keep': { ru: '{name}: останется сотрудником с ролью «{role}».', section: S },
   'orgs.owner.line.held': {
-    ru: 'Новому владельцу перейдут контрагенты — {contractors}, незавершённые отчёты — {reports}, открытые задачи — {tasks}, серии задач — {series}, остаток на налоги — {money}.',
+    ru: 'Новому владельцу перейдут контрагенты — {contractors}, незавершённые отчёты — {reports}, открытые задачи — {tasks}, серии задач — {series}, проекты — {projects}, остаток на налоги — {money}.',
     section: S,
   },
   'orgs.owner.line.sessions_employee': {

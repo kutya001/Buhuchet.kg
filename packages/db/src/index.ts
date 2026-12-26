@@ -94,6 +94,7 @@ export * from './org/org';
 export * from './leads/onboarding';
 export * from './home/home';
 export * from './staff/activity';
+export * from './staff/handover';
 export * from './kb/kb';
 export * from './kb/kb-video';
 export * from './news/news';

@@ -10,7 +10,6 @@ import {
   ContractorList,
   ContractorTabCounts,
   ListValues,
-  TransferContractorsPreview,
 } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -635,42 +634,6 @@ describe.skipIf(!databaseAvailable())('Контрагенты: методы API'
       details: { ids: [two.id] },
     });
     expect((await card(owner, one.id)).responsible?.id).toBe(employee('chief-a'));
-  });
-
-  it('передача дел: все контрагенты сотрудника — другому, «Кому» по умолчанию — главный бухгалтер', async () => {
-    const from = employee('acc-a');
-    const preview = await get(hr, `/api/contractors/transfer?from=${from}`);
-    expect(preview.status).toBe(200);
-    const { contractors, defaultTo } = TransferContractorsPreview.parse(await preview.json());
-    expect(contractors).toBeGreaterThan(0);
-    expect(defaultTo).toBe(employee('chief-a'));
-
-    expect((await get(acc, `/api/contractors/transfer?from=${from}`)).status).toBe(403);
-    const unknown = await get(hr, `/api/contractors/transfer?from=${employee('acc-b')}`);
-    expect(unknown.status).toBe(404);
-    const unknownError = await failure(unknown);
-    expect(unknownError.code).toBe('employee_not_found');
-    expect(screen(unknownError)).toBe(unknownError.message);
-
-    const same = await apiRequest(f.app, 'POST', '/api/contractors/transfer', hr, {
-      from,
-      to: from,
-    });
-    expect(same.status).toBe(400);
-    const sameError = await failure(same);
-    expect(sameError.code).toBe('transfer_same');
-    expect(screen(sameError)).toBe(sameError.message);
-
-    const res = await apiRequest(f.app, 'POST', '/api/contractors/transfer', hr, {
-      from,
-      to: employee('chief-a'),
-    });
-    expect(res.status).toBe(200);
-    expect(AssignContractorsResult.parse(await res.json()).changed).toBe(contractors);
-    const left = TransferContractorsPreview.parse(
-      await (await get(hr, `/api/contractors/transfer?from=${from}`)).json(),
-    );
-    expect(left.contractors).toBe(0);
   });
 
   it('удалить: только с правом и без отчётов; история остаётся', async () => {

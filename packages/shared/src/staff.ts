@@ -183,6 +183,50 @@ export type PhotoAskSent = z.infer<typeof PhotoAskSent>;
 export const EmployeeVersionRequest = z.object({ version: RecordVersion });
 export type EmployeeVersionRequest = z.infer<typeof EmployeeVersionRequest>;
 
+const HeldCount = z.number().int().nonnegative();
+
+/** «Передать дела» (версия 223, П3): что числится за сотрудником и кому можно передать. */
+export const HandoverPreview = z.object({
+  /** Его контрагенты, в том числе архивные. */
+  contractors: z.array(z.object({ id: Uuid, name: z.string(), archived: z.boolean() })),
+  /** Вместе с контрагентами: незавершённые отчёты, открытые задачи; деньги — только с правом на финансы. */
+  with: z.object({ reports: HeldCount, tasks: HeldCount, money: Tyiyn.nullable() }),
+  /** Отчёты чужих контрагентов и назначения на будущее по ним. */
+  reports: HeldCount,
+  assignments: HeldCount,
+  tasks: HeldCount,
+  series: HeldCount,
+  projects: HeldCount,
+  /** Действующие сотрудники, кроме него. */
+  to: z.array(z.object({ id: Uuid, shortName: z.string() })),
+});
+export type HandoverPreview = z.infer<typeof HandoverPreview>;
+
+/** Кому что; у строки, которой у сотрудника нет, — null. `block` — «Передать и заблокировать». */
+export const HandoverRequest = z.object({
+  version: RecordVersion,
+  block: z.boolean(),
+  contractors: z.array(z.object({ id: Uuid, to: Uuid })).max(5000),
+  reports: Uuid.nullable(),
+  tasks: Uuid.nullable(),
+  projects: Uuid.nullable(),
+});
+export type HandoverRequest = z.infer<typeof HandoverRequest>;
+
+export const HandoverDone = z.object({
+  to: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      contractors: HeldCount,
+      reports: HeldCount,
+      tasks: HeldCount,
+      projects: HeldCount,
+    }),
+  ),
+});
+export type HandoverDone = z.infer<typeof HandoverDone>;
+
 const message = (key: UiTextKey) => ({ message: key });
 
 const employeeFields = z.object({
