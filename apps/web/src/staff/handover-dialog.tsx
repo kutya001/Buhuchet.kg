@@ -219,7 +219,7 @@ export function HandoverDialog({
               );
             })}
           </div>
-          <Hint>{t('staff.hand.hint', { name: employee.shortName })}</Hint>
+          <Hint>{t('staff.hand.hint', { name: employee.shortName.replace(/\.$/, '') })}</Hint>
         </div>
       </Modal>
       {picking ? (

@@ -810,7 +810,7 @@ test.describe('Этап 2: форма контрагента', () => {
     await save(form, isMobile);
     await back.click();
     // Окно «Вернуть из архива» спрашивает, с какого месяца обслуживать (версия 223, П2).
-    const again = page.locator('[data-service-dialog="unarchive"]');
+    const again = page.getByRole('dialog', { name: 'Вернуть из архива' });
     await again.locator('[data-service-ok]').click();
     await expect(form).toBeHidden();
     await expect(

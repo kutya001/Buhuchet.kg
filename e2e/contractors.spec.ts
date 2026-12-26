@@ -299,7 +299,7 @@ test.describe('Этап 2: контрагенты — список и карто
       .getByRole('menu', { name: 'Действия' })
       .getByRole('menuitem', { name: 'Передать дела' })
       .click();
-    const dialog = page.locator('[data-hand-dialog]');
+    const dialog = page.getByRole('dialog', { name: 'Передать дела' });
     await expect(dialog.locator('[data-hand-row="contractors"] [data-hand-count]')).toContainText(
       '2',
     );

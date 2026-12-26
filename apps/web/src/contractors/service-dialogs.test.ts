@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
 import { archivedReceiptEntries } from './contractor-menu';
 import { pauseStart, resumeMonths } from './service-dialogs';
-import { isPastMonth } from './service-impact';
+import { impactLines, isPastMonth, type ServiceImpactItem } from './service-impact';
 
 // Прошлый месяц в приостановке и возобновлении (версия 223, П2; прототип modules/svc-period.js) и
 // «Поступление денег» архивного (П1).
@@ -51,5 +51,41 @@ describe('«Поступление денег» архивного', () => {
     );
     expect(archivedReceiptEntries(t, 0, () => undefined)).toEqual([]);
     expect(archivedReceiptEntries(t, null, () => undefined)).toEqual([]);
+  });
+});
+
+describe('«Что изменится»: отчёты (версия 223, П2)', () => {
+  const item: ServiceImpactItem = {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'ОсОО «Альфа»',
+    refusal: null,
+    fee: null,
+    notRequired: 0,
+    restored: 0,
+    overdue: 0,
+    submitted: [],
+  };
+  const tr = makeTranslate(defaultUiTexts());
+
+  it('ничего не меняется — строк нет; иначе только ненулевые', () => {
+    expect(impactLines(tr, item)).toEqual([]);
+    expect(impactLines(tr, { ...item, notRequired: 3, restored: 2, overdue: 1 })).toEqual([
+      'Станет «Не требуется»: 3',
+      'Будет к сдаче: 2',
+      'Из них срок уже прошёл: 1',
+    ]);
+  });
+
+  it('сданных больше восьми — остальные числом', () => {
+    const submitted = Array.from({ length: 10 }, (_, i) => ({
+      id: item.id,
+      type: `Вид${i}`,
+      period: 'M' as const,
+      periodStart: '2026-09-01',
+      eventDate: null,
+    }));
+    const [line] = impactLines(tr, { ...item, submitted });
+    expect(line).toMatch(/^Останется сданным: Вид0 .*Вид7 .* и ещё 2$/);
+    expect(line).not.toContain('Вид8');
   });
 });
