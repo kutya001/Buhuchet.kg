@@ -9,6 +9,8 @@ const PASSWORD = 'Свой-пароль-e2e-1';
 
 /** Выйти из сеанса API и войти через страницу входа: после неё открывается приветствие. */
 async function logIn(page: Page, origin: string, login: string) {
+  // Открытый экран после выхода сам уходит на вход и обрывает переход теста.
+  await page.goto('about:blank');
   await page.request.post('/api/auth/logout', { headers: { origin } });
   await page.goto('/login');
   await page.getByLabel('Логин').fill(login);
@@ -254,6 +256,7 @@ test.describe('Этап 2: приветствие и опросник', () => {
     ).toBeVisible();
 
     // Сотрудник: сменил временный пароль и входит через страницу входа.
+    await page.goto('about:blank');
     await page.request.post('/api/auth/logout', { headers: { origin } });
     await page.request.post('/api/auth/login', {
       headers: { origin },
