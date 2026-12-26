@@ -760,7 +760,10 @@ function NewContractorForm({
                 disabled={unarchiving}
                 onClick={async () => {
                   setUnarchiving(true);
-                  await service.unarchive(archived.id);
+                  await service.unarchive({
+                    id: archived.id,
+                    name: `${t('cp.form.inn')} ${archived.inn}`,
+                  });
                   setUnarchiving(false);
                 }}
               >

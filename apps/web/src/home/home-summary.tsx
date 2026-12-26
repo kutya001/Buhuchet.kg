@@ -181,7 +181,10 @@ function platesOf(t: Translate, s: HomeSummary, repConfirm: boolean): PlateProps
       sub: s.debtors.count
         ? t(`home.plate.deb_sub.${pluralForm(s.debtors.count)}`, {
             n: formatCount(s.debtors.count),
-          })
+          }) +
+          (s.debtors.archived
+            ? t('home.plate.deb_archived', { n: formatCount(s.debtors.archived) })
+            : '')
         : t('home.plate.deb_none'),
       wide: true,
     });

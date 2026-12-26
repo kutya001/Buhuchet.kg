@@ -31,6 +31,7 @@ import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { FeeTelegramButton, feeTelegramQuery } from '../contractor-page/fee-telegram';
 import { FeePaymentWindowDialog } from '../finance/fee-payment-window';
+import { FeeRefundDialog } from '../finance/refund-dialog';
 import { useReportActions } from '../reports/report-actions';
 import { statusPillView } from '../status/status-view';
 import {
@@ -155,7 +156,11 @@ function MonthsBox({
                   className={`inline-flex flex-wrap items-center gap-1.5 md:justify-end ${dim}`}
                 >
                   {formatSom(m.got)}
-                  {m.fromAdvance ? (
+                  {m.fromAdvance < 0 ? (
+                    <Tag tone="caution" title={t('fee.months.returned_tip')}>
+                      {t('fee.months.returned')}
+                    </Tag>
+                  ) : m.fromAdvance ? (
                     <Tag
                       title={t('fee.months.from_advance_tip', {
                         amount: formatSomWithUnit(m.fromAdvance),
@@ -248,13 +253,19 @@ function PaymentsBox({
                 date: formatDateRu(p.date),
                 month: (
                   <span className="inline-flex flex-wrap items-center gap-1.5">
-                    {p.allocation[0] ? monthLabel(p.allocation[0].month) : t('fee.pays.advance')}
+                    {p.back ? (
+                      <Tag tone="caution">{t('fee.pays.back')}</Tag>
+                    ) : p.allocation[0] ? (
+                      monthLabel(p.allocation[0].month)
+                    ) : (
+                      t('fee.pays.advance')
+                    )}
                     {p.fromReceipt ? <Tag>{t('fee.pays.from_receipt')}</Tag> : null}
                     {p.edited ? <Tag tone="warn">{t('fin.j.edited_tag')}</Tag> : null}
                   </span>
                 ),
                 by: p.author ?? '—',
-                amount: formatSom(p.amount),
+                amount: `${p.back ? '−' : ''}${formatSom(p.amount)}`,
               },
             }))}
           />
@@ -357,6 +368,7 @@ export function ContractorFeesTab({
   const [payment, setPayment] = useState<DialogSlot<string> | null>(null);
   // Окна месяца (доработки 10.12.2026, блок 3): из меню «…» месяца и «Месяцы без обслуживания».
   const [monthAct, setMonthAct] = useState<DialogSlot<FeeMonthAction> | null>(null);
+  const [refund, setRefund] = useState<DialogSlot<null> | null>(null);
   const [offList, setOffList] = useState<DialogSlot<null> | null>(null);
   const reports = useReportActions();
   const f = query.data;
@@ -377,7 +389,8 @@ export function ContractorFeesTab({
       : t('fee.plate.soon', soonText)
     : t(f.debt ? 'fee.plate.debt_late' : 'fee.plate.debt_none');
   const iconsOnPhone =
-    f.canAccept || [f.canTariff, f.canOff, f.canRemind, telegram].filter(Boolean).length > 1;
+    f.canAccept ||
+    [f.canTariff, f.canOff, f.canRemind, f.canRefund, telegram].filter(Boolean).length > 1;
   const label = iconsOnPhone ? 'max-md:hidden' : undefined;
   return (
     <div data-fee-tab="" className="flex min-w-0 flex-col gap-3.5">
@@ -412,7 +425,7 @@ export function ContractorFeesTab({
         Прототип `.row.acts` (`mActsFit`): на телефоне одна строка; если кнопки с подписями не помещаются
         (есть главная «Принять оплату…» или обе другие), у кнопок кроме главной — только значок.
       */}
-      {f.canTariff || f.canOff || f.canRemind || f.canAccept || telegram ? (
+      {f.canRefund || f.canTariff || f.canOff || f.canRemind || f.canAccept || telegram ? (
         <div className="flex flex-wrap items-center justify-end gap-2 max-md:flex-nowrap max-md:[&>button]:min-h-10">
           {f.canTariff ? (
             <button
@@ -453,6 +466,19 @@ export function ContractorFeesTab({
               <span className={label}>{t('fee.btn.remind')}</span>
             </button>
           ) : null}
+          {f.canRefund ? (
+            <button
+              type="button"
+              data-cp-feeback=""
+              className={`${buttonClass('default', 'sm')} ${iconsOnPhone ? 'max-md:px-2.5' : ''}`}
+              title={t('fin.back.fee')}
+              aria-label={t('fin.back.fee')}
+              onClick={() => setRefund(openSlot(null))}
+            >
+              <Icon name="refresh" size="sm" />
+              <span className={label}>{t('fin.back.fee')}</span>
+            </button>
+          ) : null}
           <FeeTelegramButton contractorId={contractorId} iconOnPhone={iconsOnPhone} />
           {f.canAccept ? (
             <button
@@ -472,6 +498,14 @@ export function ContractorFeesTab({
         <PaymentsBox t={t} f={f} onOpen={(id) => setPayment(openSlot(id))} />
         <TariffsBox t={t} f={f} onEdit={(x) => setTariffEdit(openSlot(x))} />
       </div>
+      {refund ? (
+        <FeeRefundDialog
+          key={`refund-${refund.n}`}
+          contractorId={contractorId}
+          open={refund.open}
+          onClose={() => setRefund(closeSlot)}
+        />
+      ) : null}
       {tariff ? (
         <TariffDialog
           key={`tariff-${tariff.n}`}

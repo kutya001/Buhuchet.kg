@@ -460,6 +460,16 @@ export async function feeDebtorList(
   return out;
 }
 
+/** Сколько всего должны за обслуживание эти контрагенты — всё неоплаченное, как у архивного (версия 223, П1). */
+export async function feeOwedTotal(tx: Tx, ids: readonly string[], today: IsoDate): Promise<Tyiyn> {
+  if (!ids.length) return 0;
+  const [subjects, payments] = await Promise.all([feeSubjects(tx, ids), feePaymentsOf(tx, ids)]);
+  let total = 0;
+  for (const s of subjects.values())
+    total += feeOwed(contractorFees(s, payments.get(s.id) ?? [], today));
+  return total;
+}
+
 /** Журналы тарифов и периоды обслуживания контрагентов по id (карточка организации в Админке). */
 export function feeSubjectsOf(tx: Tx, ids: readonly string[]): Promise<Map<string, FeeSubject>> {
   return ids.length ? feeSubjects(tx, ids) : Promise.resolve(new Map());
@@ -492,25 +502,34 @@ export const FEE_DEBT = {
   charged: sql.raw('"fd"."charged"'),
   /** Всё неоплаченное, и со сроком впереди: долг архивного (версия 223, П1). */
   owed: sql.raw('"fd"."owed"'),
+  /** Аванс: «Вернуть аванс» в меню строки (версия 223, П8). */
+  advance: sql.raw('"fd"."advance"'),
 };
 
 /**
  * Долг за обслуживание контрагентов организации (прототип derive: `c.feeDebt`): считается доменом по
  * журналу тарифов, периодам и оплатам и подставляется в запрос списка таблицей `fd` (id, debt,
  * soon — досчитано задним числом со сроком впереди, charged — есть начисление больше 0, прототип
- * `feeAccOk`). Разовых и контрагентов без начислений и долга в таблице нет; должник — `debt > 0`.
+ * `feeAccOk`). Разовых и контрагентов без начислений, долга и аванса в таблице нет; должник — `debt > 0`.
  */
 export async function feeDebtTable(tx: Tx, today: IsoDate): Promise<SQL> {
   const [subjects, payments] = await Promise.all([feeSubjects(tx, null), feePaymentsOf(tx, null)]);
-  const out: { id: string; debt: number; soon: number; charged: boolean; owed: number }[] = [];
+  const out: {
+    id: string;
+    debt: number;
+    soon: number;
+    charged: boolean;
+    owed: number;
+    advance: number;
+  }[] = [];
   for (const s of subjects.values()) {
     const fees = contractorFees(s, payments.get(s.id) ?? [], today);
-    const { debt, soon, months } = fees;
+    const { debt, soon, months, advance } = fees;
     const charged = months.some((m) => m.charge > 0);
-    if (debt > 0 || soon > 0 || charged)
-      out.push({ id: s.id, debt, soon, charged, owed: feeOwed(fees) });
+    if (debt > 0 || soon > 0 || charged || advance > 0)
+      out.push({ id: s.id, debt, soon, charged, owed: feeOwed(fees), advance });
   }
-  return sql`jsonb_to_recordset(${JSON.stringify(out)}::jsonb) as fd(id uuid, debt bigint, soon bigint, charged boolean, owed bigint)`;
+  return sql`jsonb_to_recordset(${JSON.stringify(out)}::jsonb) as fd(id uuid, debt bigint, soon bigint, charged boolean, owed bigint, advance bigint)`;
 }
 
 /** «Что изменится» с тем, где действует ставка и какие месяцы она не пересчитывает (без контрагента «после»). */
@@ -1629,7 +1648,14 @@ export async function feePaymentFormOf(
   return {
     subject: found.subject,
     fees,
-    form: feePaymentForm(found.subject, found.payments, fees.debt, o.today),
+    form: feePaymentForm(
+      found.subject,
+      found.payments,
+      fees.debt,
+      o.today,
+      null,
+      found.subject.archived,
+    ),
   };
 }
 

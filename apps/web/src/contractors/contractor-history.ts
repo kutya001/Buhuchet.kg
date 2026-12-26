@@ -24,6 +24,7 @@ import {
   operationCreatedText,
   operationDeletedText,
   operationEditedText,
+  refundText,
   serviceHistoryText,
 } from '../finance/finance-history';
 import type { Translate } from '../l10n/translate';
@@ -652,6 +653,13 @@ export function feePaymentHistoryText(t: Translate, e: FeeEntry): string {
         ? feePaymentDeletedText(t, e.changes, e.reason)
         : null);
   if (own) return own;
+  if (e.action === 'create' && e.changes.some((c) => c.field === 'back' && c.to === true))
+    return refundText(
+      t,
+      'fin.back.hist_fee',
+      Number(e.changes.find((c) => c.field === 'amount')?.to ?? 0),
+      e.reason,
+    );
   const text = feePaymentLines(t, e).filter(Boolean).join('; ');
   if (!e.reason) return text || t('cp.hist.update');
   return text ? `${text} (${e.reason})` : e.reason;
@@ -667,6 +675,8 @@ function feePaymentLines(t: Translate, e: FeeEntry): string[] {
   if (e.action !== 'create') return [];
   const amount = e.changes.find((c) => c.field === 'amount')?.to;
   if (typeof amount !== 'number') return [];
+  if (e.changes.some((c) => c.field === 'back' && c.to === true))
+    return [t('fin.back.hist_fee', { amount: formatSomWithUnit(amount) })];
   const allocation = monthAmounts(e.changes.find((c) => c.field === 'allocation')?.to);
   return [
     t('fee.hist.payment', {

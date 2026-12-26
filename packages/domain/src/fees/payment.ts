@@ -61,6 +61,7 @@ export function feePaymentForm<P extends FeePayment>(
   debt: Tyiyn,
   today: IsoDate,
   edit: P | null = null,
+  archived = false,
 ): FeePaymentForm {
   const own = paidByMonth(edit ? [edit] : []);
   const paid = paidByMonth(payments);
@@ -86,7 +87,8 @@ export function feePaymentForm<P extends FeePayment>(
   const order = edit
     ? [...rows.filter((r) => own.has(r.month)), ...rows.filter((r) => !own.has(r.month))]
     : rows;
-  const amount = edit ? edit.amount : debt || unpaid || null;
+  // У архивного — сразу весь долг: новых начислений не будет (версия 223, П1; прототип `feePayDlg`).
+  const amount = edit ? edit.amount : (archived ? unpaid : debt) || unpaid || null;
   return {
     months: rows,
     unpaid,

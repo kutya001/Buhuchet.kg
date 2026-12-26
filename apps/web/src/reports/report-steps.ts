@@ -1,7 +1,7 @@
 import { OPEN_REPORT_STATUSES, reportHasAmount, reportWaiting } from '@buhuchet/domain';
 import type { IconName } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
-import { payFirstWhy } from '../money/report-money';
+import { payFirstWhy, reportReceivable } from '../money/report-money';
 import { confirmRefusal, reportFacts, type ReportActor, type ReportMenuRow } from './report-menu';
 
 /*
@@ -69,8 +69,9 @@ export function reportSteps(
   money?: ReportStepMoney | null,
 ): ReportStep[] {
   const na = r.status === 'not_required';
-  // Прежняя версия, «Не требуется» и контрагент в архиве — шагов не делают (прототип `off`).
-  const off = !!r.superseded || na || r.contractor.archived;
+  // Прежняя версия и «Не требуется» — шагов не делают (прототип `off`); у архивного шаги остаются: его налог
+  // ещё можно принять и оплатить (версия 223, П1).
+  const off = !!r.superseded || na;
   const nos = r.amount === null;
   const sum = r.amount ?? 0;
   const zero = r.amount === 0;
@@ -98,7 +99,7 @@ export function reportSteps(
     const got = zero || na || (sum > 0 && r.received + r.selfPaid >= sum);
     const receiveRight = money ? money.canReceive : listMoney(actor, r);
     // Прототип canRecv: есть что принимать и отчёт ещё ждёт оплаты.
-    const canReceive = receiveRight && sum > 0 && r.paid < sum && !off;
+    const canReceive = receiveRight && reportReceivable(r) && !off;
     steps.push({
       key: 'got',
       done: got && !nos,

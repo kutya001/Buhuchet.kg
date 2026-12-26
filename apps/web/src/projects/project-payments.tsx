@@ -1204,7 +1204,7 @@ export function ProjectPaymentEditDialog({
             )}
           </Field>
         </FormGrid>
-        <Note icon="info">{t('fin.edit.info')}</Note>
+        <Note icon="info">{t(p.back ? 'fin.edit.info' : 'fin.edit.info_move')}</Note>
       </div>
     </Modal>
   );

@@ -228,5 +228,7 @@ export const ArchiveContractorsResult = z.object({
    * нет или они не видны.
    */
   rest: z.object({ total: Tyiyn, items: z.array(ArchiveRestItem).nullable() }).nullable(),
+  /** Долг за обслуживание отправленных (версия 223, П1): его можно принять и из архива; null — плата не видна. */
+  debt: Tyiyn.nullable(),
 });
 export type ArchiveContractorsResult = z.infer<typeof ArchiveContractorsResult>;

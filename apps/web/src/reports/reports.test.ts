@@ -425,14 +425,16 @@ describe('шаги отчёта (доработки 05.12.2026, П1–П4; пр�
     expect(stepOf(reportSteps(t, waiting, actor({}, { confirmOn: false })), 'conf')).toBeNull();
   });
 
-  it('прежняя версия, «Не требуется» и контрагент в архиве шагов не делают; у «Уплаты» нет сдачи', () => {
+  it('прежняя версия и «Не требуется» шагов не делают; у «Уплаты» нет сдачи', () => {
     const r = report();
     const none = (steps: ReturnType<typeof reportSteps>) => steps.every((s) => !s.button && !s.fix);
     expect(none(reportSteps(t, { ...r, superseded: true }, money))).toBe(true);
     expect(none(reportSteps(t, report({ status: 'not_required' }), money))).toBe(true);
-    expect(
-      none(reportSteps(t, { ...r, contractor: { ...r.contractor, archived: true } }, money)),
-    ).toBe(true);
+    // Версия 223, П1: у архивного шаги остаются, а «Принять» — пока под отчёт получено не всё.
+    const gone = { ...r, contractor: { ...r.contractor, archived: true } };
+    const got = (x: typeof r) => stepOf(reportSteps(t, x, money), 'got')?.button?.why;
+    expect(got({ ...gone, amount: 1000, received: 400, paid: 0 })).toBe('');
+    expect(none(reportSteps(t, gone, money))).toBe(false);
     expect(reportSteps(t, report({ act: 'pay' }), money).map((s) => s.key)).toEqual([
       'sum',
       'got',

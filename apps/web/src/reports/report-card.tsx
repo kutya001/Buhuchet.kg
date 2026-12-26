@@ -857,7 +857,7 @@ function CardBody({
   // «Сначала оплатите налог: осталось …» — только у ждущего оплаты (прототип v190 subPayNote: subNeedPay).
   const needPay = OPEN_REPORT_STATUSES.has(r.status) && payFirstNeedsPay(r, r.taxpay && r.payFirst);
   // Сумма ссылкой «Изменить сумму к уплате» (прототип v195 шаг `sum`, `st`).
-  const off = !!r.superseded || r.status === 'not_required' || r.contractor.archived;
+  const off = !!r.superseded || r.status === 'not_required';
   const amount =
     r.amount === null ? null : !off && actor?.can.changeSum ? (
       <button

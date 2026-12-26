@@ -4,8 +4,13 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import {
   ApiError,
   ContractorFees,
+  ContractorList,
+  ContractorMoney,
+  ContractorSummary,
+  FeePaymentForm,
   FeePaymentWindow,
   FeeRefundForm,
+  FeeReminder,
   FileUploadTicket,
   OperationMoved,
   OperationMoveForm,
@@ -331,6 +336,66 @@ describe.skipIf(!databaseAvailable())(
         );
         await ok(await take(som(700), som(700)), 201);
         expect((await refused(await take(som(1), som(1)), 409)).code).toBe('receipt_archived_none');
+      });
+
+      it('список, карточка и напоминание: долг архивного виден, в «Активных» его нет', async () => {
+        const cp = await contractor('Архив в списке');
+        await nds(cp, som(700));
+        await archive(cp);
+        const service = encodeURIComponent(
+          JSON.stringify({
+            service: { type: 'enum', vals: ['archived'] },
+            debt: { type: 'num', from: 1, to: null },
+          }),
+        );
+        const list = async (query: string, cookie = owner) =>
+          ContractorList.parse(await ok(await call('GET', `/api/contractors?${query}`, cookie)));
+        const find = async (query: string) =>
+          (await list(query)).items.find((r) => r.id === cp) ?? null;
+        expect(await find('size=all')).toBeNull();
+        const row = await find(`size=all&filters=${service}`);
+        const fees = ContractorFees.parse(
+          await ok(await call('GET', `/api/contractors/${cp}/fees`, owner)),
+        );
+        expect(fees.owed).toBeGreaterThan(0);
+        expect(row).toMatchObject({ taxOwed: som(700), feeDebt: fees.owed, feeAdvance: 0 });
+        expect(await find('size=all&tab=debtors')).not.toBeNull();
+        const money = ContractorMoney.parse(
+          await ok(await call('GET', `/api/contractors/${cp}/money`, owner)),
+        );
+        expect(money).toMatchObject({ canReceive: true, taxOwed: som(700) });
+
+        const summary = async () =>
+          ContractorSummary.parse(await ok(await call('GET', '/api/contractors/summary', owner)))
+            .archivedDebtors!;
+        const before = await summary();
+        expect(before.sum).toBeGreaterThanOrEqual(fees.owed);
+        const reminder = FeeReminder.parse(
+          await ok(await call('GET', `/api/contractors/${cp}/fee-reminder`, owner)),
+        );
+        expect(reminder.contractor.id).toBe(cp);
+
+        // Окно оплаты подставляет весь долг; оплатили — плашка меньше, пунктов нет.
+        const form = FeePaymentForm.parse(
+          await ok(await call('GET', `/api/contractors/${cp}/fee-payment-form`, owner)),
+        );
+        expect(form).toMatchObject({ amount: fees.owed, contractor: { archived: true } });
+        await ok(
+          await call('POST', `/api/contractors/${cp}/fee-payments`, owner, {
+            amount: form.amount,
+            date: DAY,
+            to: 'org',
+            allocation: form.allocation,
+          }),
+          201,
+        );
+        expect(await summary()).toEqual({
+          count: before.count - 1,
+          sum: before.sum - fees.owed,
+        });
+        expect((await list('size=all&tab=debtors', ownerB)).items.some((r) => r.id === cp)).toBe(
+          false,
+        );
       });
     });
 

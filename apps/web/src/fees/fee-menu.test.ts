@@ -2,7 +2,7 @@ import { defaultUiTexts } from '@buhuchet/domain';
 import type { ActionEntry } from '@buhuchet/ui';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
-import { feeMenuEntries, type FeeMenuContractor } from './fee-menu';
+import { feeMenuEntries, feeRefundEntries, type FeeMenuContractor } from './fee-menu';
 
 // Пункты меню «…» контрагента о плате за обслуживание (прототип modules/contractors.js, cpActions,
 // feeAccOk; ТЗ п. 64: «Принять оплату за обслуживание» в меню строки контрагента с долгом).
@@ -47,19 +47,28 @@ describe('пункты меню о плате за обслуживание', ()
     ).toEqual([]);
   });
 
-  it('без права «Менять журнал тарифов» — только напоминание; без «Видеть плату», архив — ничего', () => {
+  it('без права «Менять журнал тарифов» — только напоминание; без «Видеть плату» — ничего', () => {
     expect(ids(feeMenuEntries({ c: base, rights: { fee: true, tariff: false }, t, run }))).toEqual([
       'fee-remind',
     ]);
     expect(feeMenuEntries({ c: base, rights: { fee: false, tariff: true }, t, run })).toEqual([]);
-    expect(
-      feeMenuEntries({
-        c: { ...base, archived: true },
-        rights: { fee: true, tariff: true },
-        t,
-        run,
-      }),
-    ).toEqual([]);
+  });
+
+  it('архивный: пункты есть, пока есть долг (версия 223, П1)', () => {
+    const rights = { fee: true, tariff: true };
+    const gone = { ...base, archived: true };
+    expect(ids(feeMenuEntries({ c: gone, rights, t, run }))).toEqual(['fee-accept', 'fee-remind']);
+    expect(feeMenuEntries({ c: { ...gone, feeDebt: 0 }, rights, t, run })).toEqual([]);
+  });
+
+  it('«Вернуть аванс»: оба права и есть аванс (версия 223, П8)', () => {
+    const both = { fee: true, tariff: true };
+    const of = (advance: number | null, rights = both) =>
+      ids(feeRefundEntries({ advance, rights, t, run: () => undefined }));
+    expect(of(5000)).toEqual(['fee-refund']);
+    expect(of(0)).toEqual([]);
+    expect(of(null)).toEqual([]);
+    expect(of(5000, { fee: true, tariff: false })).toEqual([]);
   });
 
   it('без начислений — без «Принять оплату»', () => {

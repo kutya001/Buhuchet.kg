@@ -38,6 +38,7 @@ import { FeePaymentDeleteDialog, WhyButton } from './finance-dialogs';
 import { feePaymentQuery } from './journal-data';
 import { OpHistoryFold, OpMoreButton, OpWindowSub } from './op-window-parts';
 import { OperationWindowDialog } from './operation-window';
+import { FeeRefundEditDialog } from './refund-dialog';
 
 /*
  * Окно оплаты за обслуживание (задача 2.22; ТЗ «Финансовые операции по контрагентам» → «Окно оплаты»;
@@ -50,6 +51,7 @@ import { OperationWindowDialog } from './operation-window';
 
 /** «За что» (прототип fpWhat): «Обслуживание за октябрь 2026, ноябрь 2026 · аванс 2 000 сом». */
 function whatOf(t: Translate, p: FeePaymentWindow): string {
+  if (p.back) return t('fin.j.fee_back');
   const allocated = p.allocation.reduce((a, x) => a + x.amount, 0);
   if (!p.allocation.length) return t('fin.j.fee_adv');
   const months = p.allocation.map((x) => monthLabel(x.month as `${number}-${number}`)).join(', ');
@@ -115,7 +117,7 @@ export function FeePaymentWindowDialog({
       { id: 'what', label: t('fin.op.what'), value: what },
       {
         id: 'to',
-        label: t('fin.fee.to'),
+        label: t(p.back ? 'fin.back.from' : 'fin.fee.to'),
         value: (
           <span className="inline-flex items-center gap-1">
             <Icon name={p.toOwner ? 'user' : 'building'} size="sm" />
@@ -196,7 +198,12 @@ export function FeePaymentWindowDialog({
       kind="card"
       size="mid"
       title={
-        p ? t('fin.op.title', { kind: t('fin.fee.kind'), amount: formatSomWithUnit(p.amount) }) : ''
+        p
+          ? t('fin.op.title', {
+              kind: t(p.back ? 'fin.fee.back' : 'fin.fee.kind'),
+              amount: formatSomWithUnit(p.amount),
+            })
+          : ''
       }
       label={p ? undefined : t('fin.fee.open')}
       sub={
@@ -286,6 +293,13 @@ export function FeePaymentWindowDialog({
           onClose={() => setEdit(closeSlot)}
           onDone={refresh}
           onOpenOperation={(next) => setChild(openSlot(next))}
+        />
+      ) : edit?.data.back ? (
+        <FeeRefundEditDialog
+          key={`edit-${edit.n}`}
+          payment={edit.data}
+          open={edit.open}
+          onClose={() => setEdit(closeSlot)}
         />
       ) : edit ? (
         <FeePaymentEditDialog

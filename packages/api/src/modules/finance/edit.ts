@@ -591,7 +591,7 @@ export function feePaymentEditFormHandler(
     const { payment } = out.locked;
     const { subject: cp, fees, form, to, current, refund } = out.form;
     const res: FeePaymentEditForm = {
-      contractor: { id: cp.id, name: cp.name },
+      contractor: { id: cp.id, name: cp.name, archived: cp.archived },
       debt: fees.debt,
       advance: fees.advance,
       unpaid: form.unpaid,

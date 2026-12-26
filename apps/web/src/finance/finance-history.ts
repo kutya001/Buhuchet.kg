@@ -242,6 +242,17 @@ function detailText(
   return list.join('; ') || t('fin.hist.alloc_none');
 }
 
+/** «Возвращён аванс за обслуживание …», «Возврат по услуге …. Причина: …» (версия 223, П8). */
+export const refundText = (
+  t: Translate,
+  key: 'fin.back.hist_fee' | 'fin.back.hist_svc',
+  amount: number,
+  reason: string | null,
+) => {
+  const text = t(key, { amount: formatSomWithUnit(amount) });
+  return reason ? t('fin.back.why', { text, reason }) : text;
+};
+
 const withReason = (t: Translate, parts: readonly string[], reason: string | null) =>
   reason
     ? t('fin.hist.edited_why', { what: parts.join('; '), reason })
@@ -370,6 +381,10 @@ export function feePaymentDeletedText(
   const date = valueOf(changes, 'paidOn', 'from');
   if (amount === null || typeof date !== 'string') return null;
   const params = { amount: formatSomWithUnit(amount), date: formatDateRu(date) };
+  if (valueOf(changes, 'back', 'from')) {
+    const text = t('fin.back.hist_del', params);
+    return reason ? t('fin.back.why', { text, reason }) : text;
+  }
   return reason
     ? t('fin.hist.fee_deleted_why', { ...params, reason })
     : t('fin.hist.fee_deleted', params);
@@ -398,7 +413,10 @@ export function serviceHistoryText(
   const payment = e.entity === 'one_off_service_payment';
   const amountTo = numberOf(valueOf(e.changes, 'amount', 'to'));
   if (e.action === 'create') {
-    if (payment) return t('fin.svc.hist.pay', { amount: formatSomWithUnit(amountTo ?? 0) });
+    if (payment)
+      return valueOf(e.changes, 'back', 'to')
+        ? refundText(t, 'fin.back.hist_svc', amountTo ?? 0, e.reason)
+        : t('fin.svc.hist.pay', { amount: formatSomWithUnit(amountTo ?? 0) });
     const name = valueOf(e.changes, 'name', 'to');
     const created = t(
       valueOf(e.changes, 'paid', 'to') ? 'fin.svc.hist.created_paid' : 'fin.svc.hist.created',
@@ -416,7 +434,13 @@ export function serviceHistoryText(
     const date = valueOf(e.changes, payment ? 'paidOn' : 'serviceDate', 'from');
     const params = {
       done: t('fin.del.done'),
-      kind: t(payment ? 'fin.sp.kind' : 'files.kind.one_off_service').toLowerCase(),
+      kind: t(
+        !payment
+          ? 'files.kind.one_off_service'
+          : valueOf(e.changes, 'back', 'from')
+            ? 'fin.back.svc'
+            : 'fin.sp.kind',
+      ).toLowerCase(),
       amount: formatSomWithUnit(amount ?? 0),
       date: typeof date === 'string' ? formatDateRu(date) : '—',
     };

@@ -791,7 +791,7 @@ export function FeePaymentDeleteDialog({
     if (!res.ok) return fail(res.error);
     onDone();
     onClose();
-    toast(t('fin.del.done'), { icon: 'trash' });
+    toast(t(payment.back ? 'fin.back.del_done' : 'fin.del.done'), { icon: 'trash' });
   };
 
   return (
@@ -800,9 +800,9 @@ export function FeePaymentDeleteDialog({
       onClose={onClose}
       kind="form"
       dirty={!!reason}
-      title={t('fin.del.title')}
+      title={t(payment.back ? 'fin.back.del_title' : 'fin.del.title')}
       sub={t('fin.del.sub', {
-        kind: t('fin.fee.kind'),
+        kind: t(payment.back ? 'fin.fee.back' : 'fin.fee.kind'),
         name: payment.contractor.name,
         amount,
         date: formatDateRu(payment.date),
@@ -822,7 +822,11 @@ export function FeePaymentDeleteDialog({
     >
       <div className="flex flex-col gap-3" data-fee-delete={payment.id}>
         <Note icon="history">
-          {months ? t('fin.del.cons.fee', { months }) : t('fin.del.cons.fee_adv')}{' '}
+          {payment.back
+            ? t('fin.back.del_fee')
+            : months
+              ? t('fin.del.cons.fee', { months })
+              : t('fin.del.cons.fee_adv')}{' '}
           {t('fin.del.keep')}
         </Note>
         <Field id={`${id}-reason`} label={t('fin.del.reason')} required full error={errors.reason}>

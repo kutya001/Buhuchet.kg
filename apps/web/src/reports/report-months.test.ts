@@ -325,10 +325,12 @@ describe('«Принять деньги» за месяц и за весь пе�
   });
 
   it('кнопки есть только при «Учёте оплаты налогов», праве «Учёт денег» и не в архиве', () => {
-    expect(receiveShown({ taxpay: true, canReceive: true, archived: false })).toBe(true);
-    expect(receiveShown({ taxpay: false, canReceive: true, archived: false })).toBe(false);
-    expect(receiveShown({ taxpay: true, canReceive: false, archived: false })).toBe(false);
-    expect(receiveShown({ taxpay: true, canReceive: true, archived: true })).toBe(false);
+    expect(receiveShown({ taxpay: true, canReceive: true, archived: false, owed: 0 })).toBe(true);
+    expect(receiveShown({ taxpay: false, canReceive: true, archived: false, owed: 1 })).toBe(false);
+    expect(receiveShown({ taxpay: true, canReceive: false, archived: false, owed: 1 })).toBe(false);
+    // Версия 223, П1: у архивного — пока есть неоплаченные налоги.
+    expect(receiveShown({ taxpay: true, canReceive: true, archived: true, owed: 0 })).toBe(false);
+    expect(receiveShown({ taxpay: true, canReceive: true, archived: true, owed: 2 })).toBe(true);
   });
 });
 

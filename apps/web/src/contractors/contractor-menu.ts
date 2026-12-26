@@ -1,3 +1,4 @@
+import { formatSomWithUnit } from '@buhuchet/domain';
 import type { ContractorRow, ContractorService } from '@buhuchet/shared';
 import type { ActionEntry } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
@@ -34,6 +35,8 @@ export interface ContractorMenuRun {
  * бледным с причиной, если по контрагенту есть отчёты. «Разовая услуга» и «Новый проект» — `projects`.
  * `card` — кнопка «Действия» карточки: без «Открыть карточку» и «Подобрать отчёты» (в карточке это
  * вкладка).
+ * У архивного (версия 223, П1): «Поступление денег» (`taxIn`), пункты платы — пока есть долг — и «Вернуть из
+ * архива»; «Вернуть аванс» (`refund`) — у любого, у кого есть аванс.
  */
 export function contractorMenuEntries({
   c,
@@ -43,6 +46,8 @@ export function contractorMenuEntries({
   service,
   fee = [],
   projects = [],
+  taxIn = [],
+  refund = [],
   card = false,
 }: {
   c: MenuContractor;
@@ -58,6 +63,10 @@ export function contractorMenuEntries({
    * оплату…», перед «Напомнить о долге…».
    */
   projects?: readonly ActionEntry[];
+  /** «Поступление денег» архивного с неоплаченными налогами (`archivedReceiptEntries`). */
+  taxIn?: readonly ActionEntry[];
+  /** «Вернуть аванс» (`feeRefundEntries`). */
+  refund?: readonly ActionEntry[];
   card?: boolean;
 }): ActionEntry[] {
   const items: ActionEntry[] = card
@@ -81,8 +90,9 @@ export function contractorMenuEntries({
     // Порядок прототипа: «Принять оплату за обслуживание», «Разовая услуга», «Напомнить о долге…».
     const remind = fee.filter((e) => !('separator' in e) && e.id === 'fee-remind');
     items.push(...fee.filter((e) => !remind.includes(e)), ...projects, ...remind);
-  }
+  } else items.push(...taxIn, ...fee);
   if (service.length) items.push({ id: 'sep-service', separator: true }, ...service);
+  items.push(...refund);
   if (!c.archived && rights.cpArchive) {
     items.push(
       { id: 'sep-delete', separator: true },
@@ -97,6 +107,25 @@ export function contractorMenuEntries({
     );
   }
   return items;
+}
+
+/** «Поступление денег» архивного: «Неоплаченные налоги N» (версия 223, П1; прототип `cpInOk`). */
+export function archivedReceiptEntries(
+  t: Translate,
+  owed: number | null | undefined,
+  run: () => void,
+): ActionEntry[] {
+  return owed
+    ? [
+        {
+          id: 'tax-in',
+          label: t('cp.menu.tax_in'),
+          icon: 'wallet',
+          sub: t('cp.menu.tax_owed', { amount: formatSomWithUnit(owed) }),
+          run,
+        },
+      ]
+    : [];
 }
 
 /** Строка списка как контрагент меню. */

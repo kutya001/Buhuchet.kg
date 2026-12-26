@@ -23,6 +23,8 @@ import {
 } from '@buhuchet/db';
 import {
   canAcceptFeePayment,
+  feeOwed,
+  feeToRemind,
   oneOffSince,
   contractorFees,
   FEE_WHATSAPP_TEMPLATE,
@@ -195,6 +197,7 @@ export function contractorFeesHandler(
       })),
       debt: fees.debt,
       soon: fees.soon,
+      owed: feeOwed(fees),
       advance: fees.advance,
       payments: payments.slice(0, PAYMENTS_SHOWN).map((p) => ({
         id: p.id,
@@ -230,7 +233,7 @@ export function contractorFeesHandler(
       canRefund: tariffRight && fees.advance > 0,
       canTariff,
       canEditTariff,
-      canRemind: fees.debt > 0,
+      canRemind: feeToRemind(cp.archived, fees) > 0,
       tariffForm: defaults && { ...defaults, hasTariff: cp.tariffs.length > 0 },
       canOff,
       canOwn,
@@ -641,7 +644,7 @@ export function feePaymentFormHandler(
     if (!out) contractorNotFound();
     const { subject: cp, fees, form, to } = out;
     const body: FeePaymentForm = {
-      contractor: { id: cp.id, name: cp.name },
+      contractor: { id: cp.id, name: cp.name, archived: cp.archived },
       debt: fees.debt,
       advance: fees.advance,
       unpaid: form.unpaid,
@@ -863,7 +866,7 @@ export function feeReminderHandler(deps: ApiDeps): RouteHandler<typeof feeRemind
       const found = await feeSubject(tx, id, scopeSqlOf(subject));
       if (!found) return null;
       const fees = contractorFees(found.subject, found.payments, today);
-      if (fees.debt <= 0) feeFail(409, 'fee_no_debt');
+      if (feeToRemind(found.subject.archived, fees) <= 0) feeFail(409, 'fee_no_debt');
       const [templates, requisite, codes] = await Promise.all([
         messageTemplates(tx),
         mainFeeRequisite(tx, t),
@@ -873,7 +876,7 @@ export function feeReminderHandler(deps: ApiDeps): RouteHandler<typeof feeRemind
     });
     if (!out) contractorNotFound();
     const { cp, fees, requisite } = out;
-    const r = feeReminder(fees, cp.feeDay, today);
+    const r = feeReminder(fees, cp.feeDay, today, cp.archived);
     const body: FeeReminder = {
       contractor: { id: cp.id, name: cp.name },
       phone: cp.phone || null,
@@ -931,7 +934,7 @@ export function feeReminderSentHandler(
       const found = await feeSubject(tx, id, scopeSqlOf(subject));
       if (!found) return false;
       const fees = contractorFees(found.subject, found.payments, today);
-      if (fees.debt <= 0) feeFail(409, 'fee_no_debt');
+      if (feeToRemind(found.subject.archived, fees) <= 0) feeFail(409, 'fee_no_debt');
       if (!found.subject.phone) feeFail(409, 'fee_no_phone');
       await logFeeReminder(tx, id);
       return true;

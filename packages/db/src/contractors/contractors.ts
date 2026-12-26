@@ -59,6 +59,7 @@ import {
   employees,
   files,
   gkedItems,
+  moneyAllocations,
   moneyOperations,
   oneOffServices,
   ownershipForms,
@@ -237,8 +238,12 @@ export interface ContractorRow {
   feeSoon: number | null;
   /** Есть начисление больше 0 (прототип `feeAccOk`); null — плата не видна. */
   feeCharged: boolean | null;
+  /** Аванс за обслуживание (версия 223, П8); null — плата не видна. */
+  feeAdvance: number | null;
   /** «Свободный остаток» (Н-98); null — столбца нет или контрагент вне области денег. */
   free: number | null;
+  /** Неоплаченные налоги архивного (версия 223, П1); null — не архивный или вне области денег. */
+  taxOwed: number | null;
   /** «Платит одной суммой»: налоги и обслуживание вместе (задача 2.21). */
   oneSum: boolean;
   /** «Файл при поступлении обязателен» (задача 2.19). */
@@ -347,6 +352,12 @@ function overdueCount(today: IsoDate): SQL<number> {
 const FREE_AVAILABLE = sql`(select coalesce(sum(case when ${moneyOperations.kind} in ('in', 'back', 'corr') then ${moneyOperations.amount} else -${moneyOperations.amount} end) filter (where ${moneyOperations.kind} <> 'xfer' and not ${moneyOperations.self}), 0) from ${moneyOperations} where ${moneyOperations.orgId} = ${contractors.orgId} and ${moneyOperations.contractorId} = ${contractors.id} and ${moneyOperations.cancelledAt} is null)`;
 const FREE_NEEDS = sql`(select coalesce(sum(greatest(0, ${reports.amount} - ${reports.paid})), 0) from ${reports} where ${reports.orgId} = ${contractors.orgId} and ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.act} <> 'sub' and ${reports.status} <> 'not_required' and ${reports.amount} > 0)`;
 export const CONTRACTOR_FREE = sql<number>`(select case when n.needs = 0 then n.avail else greatest(0, n.avail - n.needs) end from (select ${FREE_AVAILABLE} as avail, ${FREE_NEEDS} as needs) n)`;
+
+/**
+ * Неоплаченные налоги, которые ещё не получены (версия 223, П1): то же, что сумма `taxLeftOf` (money/money-tax.ts)
+ * по отчётам контрагента, одним выражением для списка. Совпадение проверяет тест.
+ */
+const ARCHIVED_TAX_OWED = sql<number>`(select coalesce(sum(greatest(0, r.amount - greatest(r.paid, coalesce((select sum(a.amount) from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id where a.report_id = r.id and o.kind = 'in' and o.cancelled_at is null), 0)))), 0) from ${reports} r where r.org_id = ${contractors.orgId} and r.contractor_id = ${contractors.id} and not r.superseded and r.act <> 'sub' and r.status <> 'not_required' and r.amount > 0)`;
 
 /** Незавершённых отчётов (как при передаче дел): ещё не «Сдан» и не «Не требуется». */
 const OPEN_REPORTS = sql<number>`(select count(*)::int from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.status} not in ('submitted', 'not_required'))`;
@@ -567,7 +578,9 @@ type RowData = Record<keyof ReturnType<typeof rowFields>, unknown> & {
   feeDebt?: unknown;
   feeSoon?: unknown;
   feeCharged?: unknown;
+  feeAdvance?: unknown;
   free?: unknown;
+  taxOwed?: unknown;
 } & Partial<Record<keyof ReturnType<typeof auditRowFields>, unknown>>;
 
 type PhoneCodes = Awaited<ReturnType<typeof phoneCodes>>;
@@ -612,7 +625,9 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     feeDebt: r.feeDebt == null ? null : Number(r.feeDebt),
     feeSoon: r.feeSoon == null ? null : Number(r.feeSoon),
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
+    feeAdvance: r.feeAdvance == null ? null : Number(r.feeAdvance),
     free: r.free == null ? null : Number(r.free),
+    taxOwed: r.taxOwed == null ? null : Number(r.taxOwed),
     oneSum: Boolean(r.oneSum),
     needReceiptFile: Boolean(r.needReceiptFile),
     needPayFile: Boolean(r.needPayFile),
@@ -884,6 +899,12 @@ function freeOf(free: { scope: SQL | undefined }): SQL<number | null> {
     : sql<number | null>`${CONTRACTOR_FREE}`;
 }
 
+/** Неоплаченные налоги архивного (`ARCHIVED_TAX_OWED`) в той же области, что «Свободный остаток». */
+const taxOwedOf = (free: { scope: SQL | undefined }): SQL<number | null> =>
+  sql<
+    number | null
+  >`case when ${and(sql`${contractors.serviceStatus} = 'archived'`, free.scope)} then ${ARCHIVED_TAX_OWED} end`;
+
 /**
  * Вкладки модуля (прототип cpsTabs): все контрагенты в области, закреплённые за собой и «Должники» —
  * с долгом за обслуживание (только тем, кто видит плату).
@@ -960,9 +981,14 @@ export async function listContractorsPage(
     ...auditRowFields(o.today, o.audit),
     ...SOCFUND_ROW,
     ...(tables.fd
-      ? { feeDebt: FEE_DEBT_VALUE, feeSoon: FEE_SOON_VALUE, feeCharged: FEE_CHARGED_VALUE }
+      ? {
+          feeDebt: FEE_DEBT_VALUE,
+          feeSoon: FEE_SOON_VALUE,
+          feeCharged: FEE_CHARGED_VALUE,
+          feeAdvance: sql<number>`coalesce(${FEE_DEBT.advance}, 0)`,
+        }
       : {}),
-    ...(o.free ? { free: freeOf(o.free) } : {}),
+    ...(o.free ? { free: freeOf(o.free), taxOwed: taxOwedOf(o.free) } : {}),
   };
   const page = await selectListPage({
     query,

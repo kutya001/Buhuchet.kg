@@ -2,7 +2,7 @@ import { defaultUiTexts } from '@buhuchet/domain';
 import type { FeePaymentForm } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
-import { feePayAmountHint, feePresetAllocation, feePresetSum } from './fee-pay-preset';
+import { feePayAmountHint, feePaySub, feePresetAllocation, feePresetSum } from './fee-pay-preset';
 
 // «Принять оплату за обслуживание» по чеку из Telegram (доработки 14.11.2026, блок 4, пункт 4, этап 2;
 // прототип v115 modules/contractor-card.js: feePayDlg с `pre`).
@@ -10,7 +10,11 @@ import { feePayAmountHint, feePresetAllocation, feePresetSum } from './fee-pay-p
 const t = makeTranslate(defaultUiTexts());
 
 const form = (): FeePaymentForm => ({
-  contractor: { id: '00000000-0000-4000-8000-000000000001', name: 'ОсОО «Ала-Тоо»' },
+  contractor: {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'ОсОО «Ала-Тоо»',
+    archived: false,
+  },
   debt: 1_200_000,
   advance: 0,
   unpaid: 1_800_000,
@@ -46,6 +50,16 @@ describe('«Принять оплату за обслуживание» по ч�
       { month: '2026-09', amount: 400_000 },
       { month: '2026-10', amount: 600_000 },
     ]);
+  });
+
+  it('подзаголовок: у архивного — весь неоплаченный долг, при изменении — как у всех (версия 223, П1)', () => {
+    const text = (x: string) => x.replaceAll('\u00a0', ' ');
+    const gone = { ...form(), contractor: { ...form().contractor, archived: true } };
+    expect(text(feePaySub(t, gone))).toBe('в архиве · долг 18 000 сом');
+    expect(text(feePaySub(t, gone, true))).toBe('долг 12 000 сом');
+    expect(text(feePaySub(t, form()))).toBe('долг 12 000 сом');
+    expect(text(feePaySub(t, { ...form(), debt: 0 }))).toBe('к оплате 18 000 сом');
+    expect(feePaySub(t, { ...form(), debt: 0, unpaid: 0 })).toBe('долгов нет');
   });
 
   it('подсказка у суммы: по чеку — из сообщения в Telegram, иначе — долг', () => {

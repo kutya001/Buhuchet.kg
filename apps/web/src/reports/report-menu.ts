@@ -11,7 +11,7 @@ import { formatSomWithUnit, monthLabel, type YearMonth } from '@buhuchet/domain'
 import type { ReportRow } from '@buhuchet/shared';
 import type { ActionEntry, ActionItem } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
-import { payFirstWhy, reportWaitsPayment } from '../money/report-money';
+import { payFirstWhy, reportReceivable, reportWaitsPayment } from '../money/report-money';
 import { statusName } from '../status/status-view';
 
 /** Действия с отчётом из меню, кнопок карточки и шагов шкалы. */
@@ -219,13 +219,16 @@ export function reportMenuEntries({
     if (actor.taxpay && reportWaitsPayment(r)) {
       const money = locked(actor.can.money, t('report.act.money_no'));
       const f = r.funds;
+      if (reportReceivable(r))
+        items.push(
+          item('receive', {
+            label: t('report.act.receive'),
+            icon: 'download',
+            sub: t('report.act.receive_sub'),
+            ...money,
+          }),
+        );
       items.push(
-        item('receive', {
-          label: t('report.act.receive'),
-          icon: 'download',
-          sub: t('report.act.receive_sub'),
-          ...money,
-        }),
         item('pay', {
           label: t('report.act.mark_paid'),
           icon: 'wallet',

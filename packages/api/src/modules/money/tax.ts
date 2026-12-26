@@ -209,6 +209,7 @@ export function contractorMoneyHandler(
       months,
       balance,
       free: view.money.free,
+      taxOwed: view.reports.reduce((sum, r) => sum + taxLeftOf(r), 0),
       owe: [...view.money.reports.values()].reduce(
         (sum, r) => sum + (r.funds && r.funds.state !== 'paid' ? r.funds.need : 0),
         0,

@@ -416,6 +416,10 @@ export const TAX_MONEY_TEXTS = {
     ru: 'Излишек останется авансом.',
     section: S,
   },
+  'money.in.hint_archived': {
+    ru: 'Контрагент в архиве: принять можно только на неоплаченные налоги, аванс не создаётся.',
+    section: S,
+  },
   'money.in.files': { ru: 'Файлы: платёжка, чек, скрин перевода', section: S },
   'money.in.files_need': { ru: 'Для этого контрагента файл обязателен', section: S },
   'money.in.files_need_have': {

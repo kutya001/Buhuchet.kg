@@ -424,6 +424,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
       skipped: 0,
       notRequired: 2,
       rest: null,
+      debt: 0,
     });
     expect(await socOf(cp)).toEqual([
       '2026-07 todo',
@@ -435,7 +436,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: обслужив�
     const twice = ArchiveContractorsResult.parse(
       await (await call(owner, '/archive', { ids: [cp] })).json(),
     );
-    expect(twice).toEqual({ archived: 0, skipped: 1, notRequired: 0, rest: null });
+    expect(twice).toEqual({ archived: 0, skipped: 1, notRequired: 0, rest: null, debt: 0 });
 
     // Архивного не приостанавливают и не правят — тот же ответ, что у «Изменить».
     const archived = await service(owner, cp);

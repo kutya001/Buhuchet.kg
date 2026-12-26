@@ -161,6 +161,7 @@ function accText(t: Translate, acc: FinJournalRow['acc']): string {
 
 /** Название и цвет вида (прототип OPK, OP_SELF, OP_OWN). */
 function kindOf(t: Translate, r: FinJournalRow) {
+  if (r.src === 'fee' && r.back) return { label: t('fin.fee.back'), tone: 'caution' as const };
   if (r.src === 'fee') return { label: t('fin.fee.kind'), tone: 'violet' as const };
   if (r.src === 'svc') return { label: t('files.kind.one_off_service'), tone: 'caution' as const };
   // Возврат по проекту — «Возврат по проекту», оранжевый (П9 аудита 06.12; прототип v196 OP_PTB).
@@ -179,7 +180,7 @@ function kindOf(t: Translate, r: FinJournalRow) {
  */
 function signOf(r: FinJournalRow): string {
   if (r.src === 'pt') return r.signed < 0 ? '−' : '+';
-  if (r.src === 'fee') return '+';
+  if (r.src === 'fee') return r.back ? '−' : '+';
   if (r.src === 'svc') return '';
   if ((r.self && r.kind === 'pay') || r.kind === 'xfer') return '';
   if (r.kind === 'corr') return r.signed < 0 ? '−' : '+';
@@ -224,7 +225,9 @@ function journalColumns(t: Translate): GridColumn<FinJournalRow>[] {
             <Pill tone={k.tone} size="sm">
               {k.label}
             </Pill>
-            {r.deleted ? (
+            {r.deleted && r.moved ? (
+              <Tag>{t('fin.j.moved_tag')}</Tag>
+            ) : r.deleted ? (
               <Tag tone="bad">{t('fin.j.deleted_tag')}</Tag>
             ) : r.edited ? (
               <Tag tone="warn">{t('fin.j.edited_tag')}</Tag>
@@ -264,6 +267,14 @@ function journalColumns(t: Translate): GridColumn<FinJournalRow>[] {
         r.service ? (
           <span className="inline-flex items-center gap-1.5">
             <StatusPill {...statusPillView(t, 'payment', r.service.status)} />
+            {r.service.back > 0 ? (
+              <Tag
+                tone="caution"
+                title={t('fin.back.tag_tip', { amount: formatSomWithUnit(r.service.back) })}
+              >
+                {t('fin.back.tag')}
+              </Tag>
+            ) : null}
             {r.service.status === 'partial' ? (
               <span className="text-faint tabular-nums">{formatSom(r.service.paid, 'auto')}</span>
             ) : null}
@@ -461,6 +472,20 @@ function JournalTab({ tab }: { tab: FinJournalTab }) {
                 left: r.amount - service.paid,
               },
             }),
+          refund:
+            r.service && r.service.paid > 0 && r.locks.edit?.code !== 'op_view_only'
+              ? () =>
+                  runSvc({
+                    act: 'refund',
+                    service: {
+                      id: r.id,
+                      name: r.what,
+                      contractor: r.contractor.name,
+                      contractorId: r.contractor.id,
+                      paid: service.paid,
+                    },
+                  })
+              : undefined,
           edit: () => runSvc({ act: 'edit', id: r.id }),
           del: () => runSvc({ act: 'delete', id: r.id }),
           card,

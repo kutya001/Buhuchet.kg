@@ -9,6 +9,19 @@ import type { Translate } from '../l10n/translate';
  */
 export type FeePaymentPreset = { amount: number | null; note: string; receipt?: SentReceipt };
 
+/** Подзаголовок окна о долге (прототип `feePayDlg`): у архивного — «в архиве · долг N» (версия 223, П1). */
+export function feePaySub(
+  t: Translate,
+  form: Pick<FeePaymentForm, 'debt' | 'unpaid'> & { contractor: { archived: boolean } },
+  editing = false,
+): string {
+  if (form.contractor.archived && !editing)
+    return t('fee.pay.sub_archived', { amount: formatSomWithUnit(form.unpaid) });
+  if (form.debt) return t('fee.pay.sub_debt', { amount: formatSomWithUnit(form.debt) });
+  if (form.unpaid) return t('fee.pay.sub_unpaid', { amount: formatSomWithUnit(form.unpaid) });
+  return t('fee.pay.sub_none');
+}
+
 /** Месяцы окна в порядке распределения суммы (от старых к новым, как прислал сервер). */
 export function feeOrderedMonths(form: FeePaymentForm) {
   const byMonth = new Map(form.months.map((m) => [m.month, m]));

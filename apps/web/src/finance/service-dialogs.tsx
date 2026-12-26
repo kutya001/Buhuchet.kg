@@ -686,7 +686,7 @@ export function ServiceDeleteDialog({
     ? svc.payments.length
       ? t('fin.del.cons.svc', { n: svc.payments.length, amount: formatSomWithUnit(svc.paid) })
       : ''
-    : t('fin.del.cons.sp');
+    : t(pay?.back ? 'fin.back.del_svc' : 'fin.del.cons.sp');
 
   const save = async () => {
     if (!reason.trim()) return setErrors({ reason: t('err.op_reason_required') });
@@ -698,7 +698,7 @@ export function ServiceDeleteDialog({
     if (!res.ok) return fail(res.error);
     onDone();
     onClose();
-    toast(t('fin.del.done'), { icon: 'trash' });
+    toast(t(pay?.back ? 'fin.back.del_done' : 'fin.del.done'), { icon: 'trash' });
   };
 
   return (
@@ -707,9 +707,9 @@ export function ServiceDeleteDialog({
       onClose={onClose}
       kind="form"
       dirty={!!reason}
-      title={t('fin.del.title')}
+      title={t(pay?.back ? 'fin.back.del_title' : 'fin.del.title')}
       sub={t('fin.del.sub', {
-        kind: t(svc ? 'files.kind.one_off_service' : 'fin.sp.kind'),
+        kind: t(svc ? 'files.kind.one_off_service' : pay?.back ? 'fin.back.svc' : 'fin.sp.kind'),
         name: rec.contractor.name,
         amount,
         date: formatDateRu(rec.date),
@@ -785,13 +785,17 @@ export function ServicePaymentEditDialog({
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const fail = useFail(setErrors);
-  const kind = t('fin.sp.kind');
+  const kind = t(p.back ? 'fin.back.svc' : 'fin.sp.kind');
 
   const save = async () => {
     const n = parseSom(amount);
     if (n === null || n <= 0) return setErrors({ amount: t('err.op_amount_required') });
     if (n > p.max)
-      return setErrors({ amount: t('err.op_service_over', { max: formatSomWithUnit(p.max) }) });
+      return setErrors({
+        amount: t(p.back ? 'err.op_service_back_over' : 'err.op_service_over', {
+          max: formatSomWithUnit(p.max),
+        }),
+      });
     if (!date) return setErrors({ date: t('fin.edit.date_required') });
     if (date > p.today) return setErrors({ date: t('fin.edit.date_future') });
     const parts: ChangedPart[] = [];
@@ -968,7 +972,7 @@ export function ServicePaymentEditDialog({
             )}
           </Field>
         </FormGrid>
-        <Note icon="info">{t('fin.edit.info')}</Note>
+        <Note icon="info">{t(p.back ? 'fin.edit.info' : 'fin.edit.info_move')}</Note>
       </div>
     </Modal>
   );

@@ -35,7 +35,12 @@ describe('«Передать дела»', () => {
 
   it('список контрагентов изменился: пропал, появился, заменён', () => {
     const two = held({ contractors: [{ id: 'a' }, { id: 'b' }] });
-    for (const contractors of [{ a: 'x' }, { a: 'x', b: 'x', c: 'x' }, { a: 'x', c: 'x' }])
+    const changed: Record<string, string>[] = [
+      { a: 'x' },
+      { a: 'x', b: 'x', c: 'x' },
+      { a: 'x', c: 'x' },
+    ];
+    for (const contractors of changed)
       expect(handoverProblem('me', two, plan({ contractors }))).toEqual({ code: 'changed' });
     expect(handoverProblem('me', two, plan({ contractors: { a: 'x', b: 'y' } }))).toBeNull();
   });

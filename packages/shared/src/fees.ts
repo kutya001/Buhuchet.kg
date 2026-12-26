@@ -123,6 +123,8 @@ export const ContractorFees = z.object({
   debt: Tyiyn,
   /** Досчитано задним числом, срок впереди: в долге, но не красное. */
   soon: Tyiyn,
+  /** Всё неоплаченное: у архивного это и есть долг (версия 223, П1). */
+  owed: Tyiyn,
   advance: Tyiyn,
   /** Оплаты — последние 24, от новых к старым. */
   payments: z.array(
@@ -395,7 +397,7 @@ export type FeeImpactResult = z.infer<typeof FeeImpactResult>;
 
 /** Окно «Принять оплату за обслуживание». */
 export const FeePaymentForm = z.object({
-  contractor: z.object({ id: Uuid, name: z.string() }),
+  contractor: z.object({ id: Uuid, name: z.string(), archived: z.boolean() }),
   debt: Tyiyn,
   advance: Tyiyn,
   /** Неоплаченное по месяцам окна. */

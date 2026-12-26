@@ -22,7 +22,6 @@ describe.skipIf(!databaseAvailable())('Контрагенты: методы API'
   let owner: string;
   let chief: string;
   let acc: string;
-  let hr: string;
   let senior: string;
   let ownerB: string;
   let innSeq = 100;
@@ -83,11 +82,10 @@ describe.skipIf(!databaseAvailable())('Контрагенты: методы API'
       .update(schema.orgSettings)
       .set({ features: { fee: true } })
       .where(eq(schema.orgSettings.orgId, f.a.orgId));
-    [owner, chief, acc, hr, senior, ownerB] = await Promise.all([
+    [owner, chief, acc, senior, ownerB] = await Promise.all([
       signIn(f.app, 'owner-a', TEST_PASSWORD),
       signIn(f.app, 'chief-a', TEST_PASSWORD),
       signIn(f.app, 'acc-a', TEST_PASSWORD),
-      signIn(f.app, 'hr-a', TEST_PASSWORD),
       signIn(f.app, 'senior-a', TEST_PASSWORD),
       signIn(f.app, 'owner-b', TEST_PASSWORD),
     ]);

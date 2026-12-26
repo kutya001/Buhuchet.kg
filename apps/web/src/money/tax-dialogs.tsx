@@ -817,7 +817,7 @@ function ReceiptModal({
             ) : null}
           </div>
           <span className="text-[12px] leading-[1.4] text-muted">
-            {t('money.in.hint')}
+            {t(c?.archived ? 'money.in.hint_archived' : 'money.in.hint')}
             {feeRows.length ? ` ${t('fee.receipt.hint')}` : ''}
           </span>
         </section>

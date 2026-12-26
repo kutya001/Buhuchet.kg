@@ -19,6 +19,7 @@ import {
   StatusMini,
   StatusMiniNone,
   StatusPill,
+  Tag,
   type GridAudit,
   type GridColumn,
   type GridRowTone,
@@ -356,6 +357,7 @@ export function contractorColumns(
         // Н-94: строка в одну линию, длинное имя — с «…» (прототип: ячейка `nowrap; ellipsis`).
         <span className="inline-flex max-w-full min-w-0 items-center gap-1">
           <span className="min-w-0 truncate font-semibold">{r.name}</span>
+          {live(r) ? null : <Tag>{t('cp.tag.archived')}</Tag>}
           {!r.responsible && live(r) ? (
             <Pill tone="caution" size="sm" icon="alert">
               {t('cp.no_responsible')}

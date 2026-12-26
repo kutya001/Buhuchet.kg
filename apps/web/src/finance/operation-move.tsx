@@ -205,6 +205,12 @@ const accountOption = (t: Translate, o: NonNullable<Plan['account']>['options'][
     ? t('fin.move.acc_org')
     : t(o.responsible ? 'fin.move.acc_emp_resp' : 'fin.move.acc_emp', { name: o.name });
 
+/** «счёт организации» / «счёт Иванова А.» — в подсказке поля «Счёт»; ключ счёта — из ответа сервера. */
+const accountName = (t: Translate, account: NonNullable<Plan['account']>, key: string) => {
+  const name = account.options.find((o) => o.key === key)?.name;
+  return name ? t('fin.move.acc_name', { name }) : t('fin.move.acc_org').toLowerCase();
+};
+
 function OperationMoveDialog({
   kind,
   id,
@@ -409,8 +415,8 @@ function OperationMoveDialog({
             required
             error={errors.account}
             hint={t('fin.move.acc_hint', {
-              current: plan.account.current,
-              wanted: plan.account.wanted,
+              current: accountName(t, plan.account, plan.account.current),
+              wanted: accountName(t, plan.account, plan.account.wanted),
             })}
           >
             {(control) => (

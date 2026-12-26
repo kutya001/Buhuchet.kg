@@ -2,12 +2,12 @@
 
 import { formatSomWithUnit, monthLabel, monthLabelGen, type TariffPeriod } from '@buhuchet/domain';
 import {
-  ArchiveContractorsResult,
   ContractorServiceSaved,
-  ContractorUnarchived,
   ToOneoffImpact,
+  type ArchiveContractorsResult,
   type ArchiveRestItem,
   type ContractorService,
+  type ContractorUnarchived,
   type TaxRegime,
 } from '@buhuchet/shared';
 import {
@@ -31,10 +31,13 @@ import { rollbackLabels, rollbackTitle, statusPillView } from '../status/status-
 import { useSeatGuard } from './seat-dialog';
 import { activeRegimesQuery, serviceQuery, useServiceRefresh } from './service-data';
 import {
+  ArchiveDialog,
   PauseServiceDialog,
   ResumeServiceDialog,
   ToOneoffDialog,
   ToRegularDialog,
+  UnarchiveDialog,
+  type ArchiveTarget,
 } from './service-dialogs';
 import { serviceMenuEntries, servicePlanNote, type ServiceMenuAction } from './service-menu';
 import { servicePeriodsText } from './service-periods-text';
@@ -62,6 +65,12 @@ type Dialog =
       impact: ToOneoffImpact;
     };
 
+/** Окно «В архив»: кого и что сделать после (снять галочки списка). */
+interface ArchiveSlot {
+  list: readonly ArchiveTarget[];
+  done?: (() => void) | undefined;
+}
+
 /**
  * Действия обслуживания контрагента (задача 2.12; прототип cpActions, pauseDlg, resumeDlg, unpauseCp,
  * rollbackDlg('svc'), archiveDlg, unarchiveCp, toRegularDlg): пункты меню «…» (`actions`), окна
@@ -79,8 +88,8 @@ export function useServiceActions(
 ): {
   actions: (contractor: ServiceContractor, service: ContractorService) => ActionEntry[];
   /** «В архив» выбранных: после вопроса; `done` — снять галочки, когда отправлено. */
-  archive: (contractors: readonly { id: string; name: string }[], done?: () => void) => void;
-  unarchive: (contractorId: string) => Promise<void>;
+  archive: (contractors: readonly ArchiveTarget[], done?: () => void) => void;
+  unarchive: (contractor: { id: string; name: string }) => Promise<void>;
   dialogs: ReactNode;
 } {
   const t = useT();
@@ -100,10 +109,11 @@ export function useServiceActions(
   const [dialog, setDialog] = useState<DialogSlot<Dialog> | null>(null);
   const [askCancel, setAskCancel] = useState<ContractorService | null>(null);
   const [rest, setRest] = useState<DialogSlot<ArchiveRestItem[]> | null>(null);
-  const [askArchive, setAskArchive] = useState<{
-    list: readonly { id: string; name: string }[];
-    done?: () => void;
-  } | null>(null);
+  const [toArchive, setToArchive] = useState<DialogSlot<ArchiveSlot> | null>(null);
+  const [fromArchive, setFromArchive] = useState<DialogSlot<{
+    name: string;
+    service: ContractorService;
+  }> | null>(null);
   const [back, setBack] = useState<DialogSlot<{
     contractor: ServiceContractor;
     service: ContractorService;
@@ -205,46 +215,36 @@ export function useServiceActions(
     toast(t('svc.rollback.done'), { icon: 'history' });
   };
 
-  const archive = async (list: readonly { id: string }[]) => {
-    const res = await callApi(() =>
-      api.api.contractors.archive.$post({ json: { ids: list.map((c) => c.id) } }),
-    );
+  const archived = ({ rest: left, debt }: ArchiveContractorsResult) => {
     refresh();
-    if (!res.ok) return toast(errorText(res.error), { bad: true });
-    const done = ArchiveContractorsResult.safeParse(res.data);
-    if (!done.success) return toast(t('err.unknown'), { bad: true });
     // Остаток денег у отправленных в архив (задача 2.20; прототип archiveDlg и restDlg).
-    const left = done.data.rest;
     if (left?.items) return setRest(openSlot(left.items));
     toast(
       left
         ? t('fin.rest.owner_decides', { amount: formatSomWithUnit(left.total) })
-        : t('svc.archive.done'),
+        : debt
+          ? t('svc.archive.done_debt', { amount: formatSomWithUnit(debt) })
+          : t('svc.archive.done'),
       { icon: 'archive' },
     );
   };
 
-  const unarchive = async (contractorId: string) => {
+  const unarchive = async (contractor: { id: string; name: string }) => {
     // Возвращённый занимает место в пакете (прототип v152: unarchiveCp → seatOk).
     if (!(await seat.ask())) return;
-    const res = await callApi(() =>
-      api.api.contractors[':id'].unarchive.$post({ param: { id: contractorId }, json: {} }),
-    );
+    const service = await load(() => fresh(contractor.id));
+    if (service) setFromArchive(openSlot({ name: contractor.name, service }));
+  };
+  const unarchived = (card: ContractorUnarchived) => {
+    client.setQueryData(serviceQuery(card.id).queryKey, card.service);
     refresh();
-    if (!res.ok) {
-      if (seat.fromError(res.error)) return;
-      return toast(errorText(res.error), { bad: true });
-    }
-    const card = ContractorUnarchived.safeParse(res.data);
-    if (!card.success) return toast(t('err.unknown'), { bad: true });
-    client.setQueryData(serviceQuery(contractorId).queryKey, card.data.service);
     toast(
-      card.data.kind === 'oneoff'
+      card.kind === 'oneoff'
         ? t('svc.unarchive.done')
-        : t('svc.unarchive.done_open', { n: card.data.effect.open }),
+        : t('svc.unarchive.done_open', { n: card.effect.open }),
       { icon: 'refresh' },
     );
-    options.onUnarchived?.(card.data);
+    options.onUnarchived?.(card);
   };
 
   const actions = (contractor: ServiceContractor, service: ContractorService) => {
@@ -264,8 +264,20 @@ export function useServiceActions(
           setBack(openSlot({ contractor, service: next }));
         });
       },
-      archive: () => setAskArchive({ list: [{ id: contractor.id, name: contractor.name }] }),
-      unarchive: () => void unarchive(contractor.id),
+      archive: (s) =>
+        setToArchive(
+          openSlot<ArchiveSlot>({
+            list: [
+              {
+                id: contractor.id,
+                name: contractor.name,
+                oneOff: s.kind === 'oneoff',
+                start: s.periods[0]?.from,
+              },
+            ],
+          }),
+        ),
+      unarchive: () => void unarchive(contractor),
     };
     return serviceMenuEntries({ service, rights, t, run });
   };
@@ -324,23 +336,29 @@ export function useServiceActions(
         ok={t('svc.cancel.ok')}
         onConfirm={() => askCancel && void cancelPause(askCancel)}
       />
-      <ConfirmDialog
-        open={askArchive !== null}
-        onClose={() => setAskArchive(null)}
-        title={
-          askArchive && askArchive.list.length > 1
-            ? t('svc.archive.title_many', { n: askArchive.list.length })
-            : t('svc.archive.title_one', { name: askArchive?.list[0]?.name ?? '' })
-        }
-        text={t('svc.archive.text')}
-        ok={t('svc.archive.ok')}
-        danger
-        onConfirm={() => {
-          if (!askArchive) return;
-          askArchive.done?.();
-          void archive(askArchive.list);
-        }}
-      />
+      {toArchive ? (
+        <ArchiveDialog
+          key={`svc-archive-${toArchive.n}`}
+          targets={toArchive.data.list}
+          open={toArchive.open}
+          onClose={() => setToArchive(closeSlot)}
+          onDone={(result) => {
+            toArchive.data.done?.();
+            archived(result);
+          }}
+        />
+      ) : null}
+      {fromArchive ? (
+        <UnarchiveDialog
+          key={`svc-unarchive-${fromArchive.n}`}
+          name={fromArchive.data.name}
+          service={fromArchive.data.service}
+          open={fromArchive.open}
+          onClose={() => setFromArchive(closeSlot)}
+          onDone={unarchived}
+          onFail={(error) => seat.fromError(error)}
+        />
+      ) : null}
       {back ? (
         <RollbackDialog
           key={`svc-back-${back.n}`}
@@ -394,7 +412,7 @@ export function useServiceActions(
 
   return {
     actions,
-    archive: (list, done) => setAskArchive({ list, done }),
+    archive: (list, done) => setToArchive(openSlot<ArchiveSlot>({ list, done })),
     unarchive,
     dialogs,
   };

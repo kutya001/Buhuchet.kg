@@ -5,6 +5,7 @@ import {
   serviceImpact,
   changeService,
   ContractorArchivedError,
+  feeOwedTotal,
   lockContractor,
   readContractorFields,
   type ContractorFields,
@@ -685,7 +686,13 @@ export function archiveContractorsHandler(
           serviceFail(err);
         }
       }
-      return { ...result, rest: await archiveRest(tx, ctx.orgId, subject, archived) };
+      return {
+        ...result,
+        rest: await archiveRest(tx, ctx.orgId, subject, archived),
+        debt: (await feeVisible(tx, ctx.orgId, subject))
+          ? await feeOwedTotal(tx, archived, today)
+          : null,
+      };
     });
     return c.json(out, 200);
   };

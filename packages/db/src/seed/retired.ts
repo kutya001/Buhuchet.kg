@@ -42,6 +42,9 @@ export const RETIRED = {
     'tgBtnCpReqFee',
   ],
   uiTexts: [
+    // Версия 223 (П2): подсказки полей месяца заменены «Можно выбрать прошлый месяц…».
+    'svc.pause.from_hint',
+    'svc.resume.from_hint',
     // Прототип v222 (П1): таблицы «Что доступно ИИ» и «Что ИИ может менять» переехали в права роли.
     'ai.acc.all',
     'ai.acc.aria_r',

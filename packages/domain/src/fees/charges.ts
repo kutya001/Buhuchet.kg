@@ -264,10 +264,13 @@ export function contractorFees(
     payments.reduce((a, p) => a + paymentAdvance(p), 0) + over - advanceReturned(payments);
   // Аванс вернули, а потом начисления выросли задним числом (версия 223, П8): возвращённых денег у нас нет —
   // они снимаются с оплаченных месяцев от новых к старым, и месяц снова становится долгом.
+  // «Возвращено» у такого месяца (прототип: из аванса — с минусом) — `returned`.
   let short = Math.max(0, -pool);
+  const returned = new Map<YearMonth, Tyiyn>();
   for (const m of short ? [...paid.keys()].sort().reverse() : []) {
     const take = Math.min(short, paidOf(m));
     paid.set(m, paidOf(m) - take);
+    if (take) returned.set(m, take);
     short -= take;
   }
   const split = advanceSplit(months, chargeOf, paidOf, Math.max(0, pool));
@@ -275,8 +278,9 @@ export function contractorFees(
   let soon = 0;
   const rows = months.map((month): FeeMonth => {
     const charge = charges.get(month)!;
-    const fromAdvance = split.use.get(month) ?? 0;
-    const got = paidOf(month) + fromAdvance;
+    const back = returned.get(month) ?? 0;
+    const fromAdvance = (split.use.get(month) ?? 0) - back;
+    const got = paidOf(month) + back + fromAdvance;
     const due = feeDue(c, month);
     // Прототип v202 `feeLeftAt`: досчитанная часть со сроком впереди — `soon`, остальное — просрочено.
     const left = due <= today ? Math.max(0, charge - got) : 0;
@@ -287,7 +291,7 @@ export function contractorFees(
     return {
       month,
       charge,
-      paid: paidOf(month),
+      paid: paidOf(month) + back,
       fromAdvance,
       got,
       due,
@@ -305,6 +309,12 @@ export function contractorFees(
 /** Всё неоплаченное по начислениям, в том числе месяц, срок оплаты которого ещё впереди. */
 export const feeOwed = (fees: Pick<ContractorFees, 'months'>): Tyiyn =>
   fees.months.reduce((a, m) => a + Math.max(0, m.charge - m.got), 0);
+
+/** О каком долге напоминать: у архивного — всё неоплаченное (версия 223, П1), у остальных — просроченное. */
+export const feeToRemind = (
+  archived: boolean,
+  fees: Pick<ContractorFees, 'months' | 'debt'>,
+): Tyiyn => (archived ? feeOwed(fees) : fees.debt);
 
 /**
  * «Принять оплату за обслуживание» есть у контрагента, у которого хотя бы одно начисление больше 0 (прототип
@@ -351,10 +361,18 @@ export function feeReminder(
   fees: ContractorFees,
   feeDay: number,
   today: IsoDate,
+  archived = false,
 ): { months: YearMonth[]; amount: Tyiyn; payBy: IsoDate } {
-  // Досчитанное задним числом до своего срока в напоминание не попадает (доработки 10.12.2026, блок 2, п. 6).
-  const months = fees.months.filter((m) => m.over > 0 && m.due <= today).map((m) => m.month);
+  // Досчитанное задним числом до своего срока в напоминание не попадает (доработки 10.12.2026, блок 2, п. 6);
+  // у архивного долг — всё неоплаченное (версия 223, П1).
+  const months = fees.months
+    .filter((m) => (archived ? m.charge > m.got : m.over > 0 && m.due <= today))
+    .map((m) => m.month);
   const last = months.at(-1);
   const payBy = last ? monthDay(addMonths(last, 1), feeDay) : today;
-  return { months, amount: fees.debt, payBy: payBy < today ? addDays(today, 1) : payBy };
+  return {
+    months,
+    amount: archived ? feeOwed(fees) : fees.debt,
+    payBy: payBy < today ? addDays(today, 1) : payBy,
+  };
 }
