@@ -31,6 +31,7 @@ import {
   useToast,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
+import { MovedFromNote, MovedPill, MovedToNote, useOperationMove } from './operation-move';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { ApiFailure } from '../api-client';
 import { openContractorCard } from '../contractors/card-store';
@@ -619,6 +620,7 @@ export function ServicePaymentWindowDialog({
   const t = useT();
   const errorText = useErrorText();
   const refresh = useFinanceRefresh();
+  const move = useOperationMove('sp');
   const query = useQuery(servicePaymentQuery(id));
   const [del, setDel] = useState<DialogSlot<ServicePaymentWindow> | null>(null);
   const [edit, setEdit] = useState<DialogSlot<ServicePaymentWindow> | null>(null);
@@ -692,6 +694,7 @@ export function ServicePaymentWindowDialog({
           reason: p.locks.edit?.text,
           run: () => setEdit(openSlot(p)),
         },
+        ...move.entry(p),
         source,
         { id: 's1', separator: true },
         {
@@ -746,7 +749,9 @@ export function ServicePaymentWindowDialog({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {p && (p.deleted || p.edited) ? (
           <div className="flex flex-wrap gap-1.5">
-            {p.deleted ? (
+            {p.moved.to ? (
+              <MovedPill t={t} />
+            ) : p.deleted ? (
               <Pill tone="bad" icon="trash">
                 {t('fin.op.deleted_pill')}
               </Pill>
@@ -758,7 +763,9 @@ export function ServicePaymentWindowDialog({
             ) : null}
           </div>
         ) : null}
-        {p?.deleted ? (
+        {p?.deleted && p.moved.to ? (
+          <MovedToNote t={t} to={p.moved.to} deleted={p.deleted} onOpen={move.openMoved} />
+        ) : p?.deleted ? (
           <Note tone="bad" icon="trash">
             <b>{t('fin.op.deleted_pill')}</b>
             {' · '}
@@ -771,6 +778,7 @@ export function ServicePaymentWindowDialog({
         ) : lock ? (
           <Note icon="lock">{lock.text}</Note>
         ) : null}
+        {p?.moved.from && !p.deleted ? <MovedFromNote t={t} from={p.moved.from} /> : null}
         {p ? (
           <Box>
             <KeyValues items={items} />
@@ -799,6 +807,7 @@ export function ServicePaymentWindowDialog({
           onClose={() => setMore(null)}
         />
       ) : null}
+      {move.dialogs}
       {del ? (
         <ServiceDeleteDialog
           key={`del-${del.n}`}

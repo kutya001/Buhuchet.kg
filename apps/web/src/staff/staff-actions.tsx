@@ -1,9 +1,8 @@
 'use client';
 
-import { pluralForm, roleScopeLock } from '@buhuchet/domain';
 import {
   TemporaryPasswordResponse,
-  TransferContractorsPreview,
+  type HandoverPreview,
   type Employee,
   type PhoneCodes,
   type RoleListItem,
@@ -17,12 +16,11 @@ import {
   type ActionEntry,
   type BoardValue,
 } from '@buhuchet/ui';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
-import { api, apiFailure, callApi } from '../api-client';
-import { responsibleCountsQuery } from '../contractors/contractor-data';
-import { TransferDialog } from '../contractors/responsible-dialogs';
+import { api, callApi } from '../api-client';
+import { useContractorsRefresh } from '../contractors/contractor-data';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { usePasswordEye } from '../auth/fields';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
@@ -30,13 +28,16 @@ import { policyQuery } from '../org/org-data';
 import { useShell } from '../shell/context';
 import { EmployeeCard } from './employee-card';
 import { ChangeRoleDialog, EditEmployeeDialog, NewEmployeeDialog } from './employee-forms';
-import { allRolesQuery, phoneCodesQuery, useStaffRefresh } from './staff-data';
+import { HandoverDialog } from './handover-dialog';
+import { visibleRows } from './handover-model';
+import { allRolesQuery, handoverQuery, phoneCodesQuery, useStaffRefresh } from './staff-data';
 import { staffMove } from './staff-board';
 import { canEditEmployee, staffMenu } from './staff-menu';
 
-/** «Передать контрагентов»; `block` — после передачи заблокировать («Передать и заблокировать»). */
-interface TransferSlot {
+/** «Передать дела»; `block` — вместе с блокировкой («Передать и заблокировать»). */
+interface HandoverSlot {
   employee: Employee;
+  preview: HandoverPreview;
   block: boolean;
 }
 
@@ -54,9 +55,8 @@ interface NewEmployeeData {
  * «Сменить роль»; «Сбросить пароль» — окно с временным
  * паролем; «Заблокировать» — после подтверждения; «Разблокировать» — сразу; «Новый сотрудник».
  * Отказ сервера (роль с правами, которые выдаёт только владелец, или шире ваших) — уведомлением с
- * текстом из словаря. «Передать контрагентов» — окно передачи (модуль «Контрагенты»); «Заблокировать»
- * сотрудника с контрагентами сначала предлагает их передать (ТЗ «Сотрудники»: «система предлагает это
- * при блокировке»; прототип blockDlg — «Передать и заблокировать»). Перенос карточки на доске
+ * текстом из словаря. «Передать дела» — окно передачи; «Заблокировать» сотрудника, за которым что-то
+ * числится, открывает то же окно с «Передать и заблокировать» (версия 223, П3; прототип blockDlg). Перенос карточки на доске
  * (прототип v85 `staffKanban.drop`) — `drop`: в столбец роли — «Сменить роль?» и смена роли.
  */
 export function useStaffActions(): {
@@ -74,6 +74,7 @@ export function useStaffActions(): {
   const failText = useFailText();
   const client = useQueryClient();
   const refresh = useStaffRefresh();
+  const refreshContractors = useContractorsRefresh();
   const { access, employeeId, editor } = useShell();
   const router = useRouter();
   const canManage = access.can('staff');
@@ -89,14 +90,7 @@ export function useStaffActions(): {
   }> | null>(null);
   const [askBlock, setAskBlock] = useState<Employee | null>(null);
   const [askRole, setAskRole] = useState<{ employee: Employee; to: BoardValue } | null>(null);
-  const [askTransfer, setAskTransfer] = useState<{ employee: Employee; n: number } | null>(null);
-  const [transfer, setTransfer] = useState<DialogSlot<TransferSlot> | null>(null);
-  // Число закреплённых — только когда видны все контрагенты организации: иначе неизвестно.
-  const countsOn =
-    canManage && access.can('cpView') && editor !== null && roleScopeLock(editor, 'cps') === null;
-  const counts = useQuery({ ...responsibleCountsQuery, enabled: countsOn }).data;
-  const cps = (e: Employee) =>
-    counts ? (counts.counts.get(e.id) ?? (counts.complete ? 0 : null)) : null;
+  const [handover, setHandover] = useState<DialogSlot<HandoverSlot> | null>(null);
   const [reset, setReset] = useState<{ employee: Employee; password: string } | null>(null);
   // Сотрудники, по которым запрос ещё идёт: повторное действие над ними не шлёт второй запрос
   // (иначе окно могло бы показать уже недействительный временный пароль).
@@ -193,16 +187,13 @@ export function useStaffActions(): {
       setHire(openSlot({ roles: data[0], defaultRoleId: data[1].defaultRoleId, codes: data[2] }));
   };
 
-  /** «Заблокировать»: у кого есть контрагенты — сначала «Передать и заблокировать». */
-  const block = async (e: Employee) => {
-    const preview = await load(e.id, async () => {
-      const res = await api.api.contractors.transfer.$get({ query: { from: e.id } });
-      if (!res.ok) throw await apiFailure(res);
-      return TransferContractorsPreview.parse(await res.json());
-    });
+  /** «Передать дела» и «Заблокировать»: пока за сотрудником что-то числится — одно и то же окно. */
+  const handOver = async (e: Employee, block: boolean) => {
+    const preview = await load(e.id, () => client.fetchQuery(handoverQuery(e.id)));
     if (!preview) return;
-    if (preview.contractors > 0) setAskTransfer({ employee: e, n: preview.contractors });
-    else setAskBlock(e);
+    if (visibleRows(preview).length > 0) setHandover(openSlot({ employee: e, preview, block }));
+    else if (block) setAskBlock(e);
+    else toast(t('err.handover_empty'), { icon: 'check' });
   };
 
   // В карточке — свежая запись (версия для «Заблокировать»); в списке — строка списка.
@@ -211,13 +202,13 @@ export function useStaffActions(): {
     edit: (e: Employee) => void editEmployee(e),
     changeRole: (e: Employee) => void changeRole(e),
     resetPassword: (e: Employee) => void resetPassword(e),
-    block: (e: Employee) => void block(e),
+    block: (e: Employee) => void handOver(e, true),
     unblock: (e: Employee) => void setActive(e, true),
-    transfer: (e: Employee) => setTransfer(openSlot<TransferSlot>({ employee: e, block: false })),
+    handover: (e: Employee) => void handOver(e, false),
   };
   const isOwner = editor?.isOwner ?? false;
-  const actions = staffMenu({ canManage, isOwner, employeeId, t, run, cps });
-  const cardActions = staffMenu({ canManage, isOwner, employeeId, t, run, cps, card: true });
+  const actions = staffMenu({ canManage, isOwner, employeeId, t, run });
+  const cardActions = staffMenu({ canManage, isOwner, employeeId, t, run, card: true });
 
   const dialogs = (
     <>
@@ -230,37 +221,23 @@ export function useStaffActions(): {
           onClose={() => setCard(closeSlot)}
           actions={cardActions}
           onEdit={(e) => (canEditEmployee(canManage, employeeId, e) ? () => run.edit(e) : null)}
-          onTransfer={(e) => (canManage && !e.role.isOwner ? () => run.transfer(e) : null)}
+          onHandover={(e) => (canManage && !e.role.isOwner ? () => run.handover(e) : null)}
         />
       ) : null}
-      {transfer ? (
-        <TransferDialog
-          key={`transfer-${transfer.n}`}
-          from={{ id: transfer.data.employee.id, name: transfer.data.employee.shortName }}
-          open={transfer.open}
-          onClose={() => setTransfer(closeSlot)}
+      {handover ? (
+        <HandoverDialog
+          key={`handover-${handover.n}`}
+          {...handover.data}
+          open={handover.open}
+          onClose={() => setHandover(closeSlot)}
           onDone={() => {
             refresh();
-            if (transfer.data.block) void setActive(transfer.data.employee, false);
+            refreshContractors();
+            void client.invalidateQueries({ queryKey: ['tasks'] });
+            void client.invalidateQueries({ queryKey: ['projects'] });
           }}
         />
       ) : null}
-      <ConfirmDialog
-        open={askTransfer !== null}
-        onClose={() => setAskTransfer(null)}
-        title={
-          askTransfer
-            ? t(`staff.block.transfer.${pluralForm(askTransfer.n)}`, { n: askTransfer.n })
-            : ''
-        }
-        text={t('staff.block.transfer_text')}
-        ok={t('staff.block.transfer_ok')}
-        danger
-        onConfirm={() =>
-          askTransfer &&
-          setTransfer(openSlot<TransferSlot>({ employee: askTransfer.employee, block: true }))
-        }
-      />
       {role ? (
         <ChangeRoleDialog
           key={`role-${role.n}`}

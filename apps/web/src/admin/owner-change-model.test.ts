@@ -31,7 +31,7 @@ const info = {
     },
   ],
   roles: [{ id: 'r', name: 'Бухгалтер' }],
-  held: { contractors: 3, reports: 5, tasks: 2, series: 1, money: 125_050 },
+  held: { contractors: 3, reports: 5, tasks: 2, series: 1, projects: 0, money: 125_050 },
   issued: { tokens: 1, links: 2 },
   phoneCodes: [],
 } satisfies OwnerChangeInfo;

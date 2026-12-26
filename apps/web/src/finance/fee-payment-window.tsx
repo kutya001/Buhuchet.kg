@@ -22,6 +22,7 @@ import {
   type TimelineItem,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
+import { MovedFromNote, MovedPill, MovedToNote, useOperationMove } from './operation-move';
 import { useState } from 'react';
 import { ApiFailure } from '../api-client';
 import { feePaymentHistoryText } from '../contractors/contractor-history';
@@ -86,6 +87,7 @@ export function FeePaymentWindowDialog({
   const t = useT();
   const errorText = useErrorText();
   const refresh = useFinanceRefresh();
+  const move = useOperationMove('fee');
   const query = useQuery(feePaymentQuery(id));
   const [del, setDel] = useState<DialogSlot<FeePaymentWindow> | null>(null);
   const [edit, setEdit] = useState<DialogSlot<FeePaymentWindow> | null>(null);
@@ -153,6 +155,7 @@ export function FeePaymentWindowDialog({
           reason: p.locks.edit?.text,
           run: () => setEdit(openSlot(p)),
         },
+        ...move.entry(p),
         source,
         { id: 's1', separator: true },
         {
@@ -207,7 +210,9 @@ export function FeePaymentWindowDialog({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {p && (p.deleted || p.edited) ? (
           <div className="flex flex-wrap gap-1.5">
-            {p.deleted ? (
+            {p.moved.to ? (
+              <MovedPill t={t} />
+            ) : p.deleted ? (
               <Pill tone="bad" icon="trash">
                 {t('fin.op.deleted_pill')}
               </Pill>
@@ -219,7 +224,9 @@ export function FeePaymentWindowDialog({
             ) : null}
           </div>
         ) : null}
-        {p?.deleted ? (
+        {p?.deleted && p.moved.to ? (
+          <MovedToNote t={t} to={p.moved.to} deleted={p.deleted} onOpen={move.openMoved} />
+        ) : p?.deleted ? (
           <Note tone="bad" icon="trash">
             <b>{t('fin.op.deleted_pill')}</b>
             {' · '}
@@ -232,6 +239,7 @@ export function FeePaymentWindowDialog({
         ) : lock ? (
           <Note icon="lock">{lock.text}</Note>
         ) : null}
+        {p?.moved.from && !p.deleted ? <MovedFromNote t={t} from={p.moved.from} /> : null}
         {p?.receipt ? (
           <Note icon="info">
             {t('fin.fee.receipt_note', {
@@ -260,6 +268,7 @@ export function FeePaymentWindowDialog({
           onClose={() => setMore(null)}
         />
       ) : null}
+      {move.dialogs}
       {del ? (
         <FeePaymentDeleteDialog
           key={`del-${del.n}`}

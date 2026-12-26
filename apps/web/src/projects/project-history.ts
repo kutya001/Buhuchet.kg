@@ -7,6 +7,7 @@ import {
 } from '@buhuchet/domain';
 import type { TimelineItem } from '@buhuchet/ui';
 import { fileHistoryText } from '../files/file-history';
+import { movedText } from '../finance/finance-history';
 import type { Translate } from '../l10n/translate';
 
 /** Запись истории проекта: что сделано и поля «было → стало»; `paymentId` — запись о транше. */
@@ -49,6 +50,8 @@ export function projectPaymentHistoryText(t: Translate, e: ProjectHistoryEntry):
       return note ? t('proj.hist.back_note', { amount, note }) : t('proj.hist.back', { amount });
     return note ? t('proj.hist.pay_note', { amount, note }) : t('proj.hist.pay', { amount });
   }
+  const moved = movedText(t, e);
+  if (moved) return moved;
   if (e.action === 'delete') {
     const date = str(valueOf(e, 'paidOn', 'from'));
     const params = {

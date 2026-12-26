@@ -1,6 +1,13 @@
 'use client';
 
-import { Employee, ListValues, PhoneCodes, RoleList, StaffTabCounts } from '@buhuchet/shared';
+import {
+  Employee,
+  HandoverPreview,
+  ListValues,
+  PhoneCodes,
+  RoleList,
+  StaffTabCounts,
+} from '@buhuchet/shared';
 import type { ShellCount } from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
@@ -26,6 +33,17 @@ export const phoneCodesQuery = queryOptions({
   queryFn: async () => json(await api.api['phone-codes'].$get(), (v) => PhoneCodes.parse(v).items),
   staleTime: Infinity,
 });
+
+/** «Передать дела»: что числится за сотрудником и кому можно передать (право «Сотрудники и роли»). */
+export const handoverQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['staff', 'handover', id],
+    queryFn: async () =>
+      json(await api.api.staff[':id'].handover.$get({ param: { id } }), (v) =>
+        HandoverPreview.parse(v),
+      ),
+    staleTime: 0,
+  });
 
 /** Все роли организации по названию — для «Роль» в формах (только с правом «Сотрудники и роли»). */
 export const allRolesQuery = queryOptions({

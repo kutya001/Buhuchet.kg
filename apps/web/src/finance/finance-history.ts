@@ -48,6 +48,32 @@ export const signedSom = (amount: number) =>
 const valueOf = (changes: readonly HistoryChange[], field: string, key: 'from' | 'to') =>
   changes.find((c) => c.field === field)?.[key];
 
+/**
+ * Перенос другому контрагенту (версия 223, П7; прототип opMoveDo, opLog): у прежней операции — «Перенесена
+ * контрагенту ОсОО «…»: 5 000 сом от 17.10.2026. Причина: …», у новой — «Перенесена от контрагента …».
+ * Запись не о переносе — null.
+ */
+export function movedText(
+  t: Translate,
+  e: { changes: readonly HistoryChange[]; reason: string | null },
+): string | null {
+  const reason = e.reason ?? '—';
+  const from = valueOf(e.changes, 'movedFrom', 'to');
+  if (typeof from === 'string') return t('fin.hist.moved_from', { name: from, reason });
+  const to = valueOf(e.changes, 'movedTo', 'to');
+  if (typeof to !== 'string') return null;
+  const amount = numberOf(valueOf(e.changes, 'amount', 'from')) ?? 0;
+  // Часть поступления за обслуживание — тому, кто видит плату.
+  const fee = numberOf(valueOf(e.changes, 'feeTotal', 'from')) ?? 0;
+  const date = valueOf(e.changes, 'opDate', 'from') ?? valueOf(e.changes, 'paidOn', 'from');
+  return t('fin.hist.moved_to', {
+    name: to,
+    amount: formatSomWithUnit(amount + fee),
+    date: typeof date === 'string' ? formatDateRu(date) : '—',
+    reason,
+  });
+}
+
 /** Строки «сотрудник — сумма» из записи истории услуги. */
 const bonusLines = (v: unknown) =>
   (Array.isArray(v) ? v : []).filter(
@@ -367,6 +393,8 @@ export function serviceHistoryText(
   fileText: () => string,
 ): string {
   if (e.action.startsWith('file_')) return fileText();
+  const moved = movedText(t, e);
+  if (moved) return moved;
   const payment = e.entity === 'one_off_service_payment';
   const amountTo = numberOf(valueOf(e.changes, 'amount', 'to'));
   if (e.action === 'create') {

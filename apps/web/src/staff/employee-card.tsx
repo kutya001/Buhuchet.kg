@@ -27,7 +27,8 @@ import type { Translate } from '../l10n/translate';
 import { EmployeeWalletsBox } from '../money/wallets';
 import { EmployeePhotoRow } from '../profile/profile-photo';
 import { useShell } from '../shell/context';
-import { useEmployee } from './staff-data';
+import { visibleRows } from './handover-model';
+import { handoverQuery, useEmployee } from './staff-data';
 
 type CardTabId = 'main' | 'cps' | 'acc';
 
@@ -49,7 +50,7 @@ export function EmployeeCard({
   onClose,
   actions,
   onEdit,
-  onTransfer,
+  onHandover,
 }: {
   id: string;
   /** Строка списка — показывается, пока карточка не загрузилась. */
@@ -61,7 +62,7 @@ export function EmployeeCard({
   /** Кнопка «Изменить» (ФИО и телефон) у этого сотрудника; null — кнопки нет. */
   onEdit: (e: Employee) => (() => void) | null;
   /** «Передать контрагентов» во вкладке «Контрагенты»; null — кнопки нет. */
-  onTransfer: (e: Employee) => (() => void) | null;
+  onHandover: (e: Employee) => (() => void) | null;
 }) {
   const t = useT();
   const query = useEmployee(id);
@@ -140,7 +141,7 @@ export function EmployeeCard({
           </>
         ) : null}
         {employee && shownTab === 'cps' ? (
-          <ContractorsTab t={t} employeeId={employee.id} onTransfer={onTransfer(employee)} />
+          <ContractorsTab t={t} employeeId={employee.id} onHandover={onHandover(employee)} />
         ) : null}
         {employee && shownTab === 'acc' ? <EmployeeAccountTab employeeId={employee.id} /> : null}
       </div>
@@ -253,13 +254,14 @@ function MainTab({ t, e, canRemovePhoto }: { t: Translate; e: Employee; canRemov
 function ContractorsTab({
   t,
   employeeId,
-  onTransfer,
+  onHandover,
 }: {
   t: Translate;
   employeeId: string;
-  onTransfer: (() => void) | null;
+  onHandover: (() => void) | null;
 }) {
   const query = useQuery(employeeContractorsQuery(employeeId));
+  const held = useQuery({ ...handoverQuery(employeeId), enabled: !!onHandover });
   if (query.isError) return <Note tone="bad">{t('staff.card.load_error')}</Note>;
   const list = query.data;
   if (!list) return null;
@@ -271,15 +273,15 @@ function ContractorsTab({
           {t('staff.card.cps_count', { n: rows.length })}
         </span>
         <div className="flex-1" />
-        {rows.length && onTransfer ? (
+        {onHandover && held.data && visibleRows(held.data).length > 0 ? (
           <button
             type="button"
-            data-employee-transfer=""
+            data-employee-handover=""
             className={buttonClass('cta', 'sm')}
-            onClick={onTransfer}
+            onClick={onHandover}
           >
             <Icon name="refresh" size="sm" />
-            {t('cp.transfer.title')}
+            {t('staff.hand.title')}
           </button>
         ) : null}
       </div>

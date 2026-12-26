@@ -20,6 +20,7 @@ import { sentHistoryActor, sentHistoryText } from '../files/sent-history';
 import {
   feePaymentDeletedText,
   feePaymentEditedText,
+  movedText,
   operationCreatedText,
   operationDeletedText,
   operationEditedText,
@@ -644,11 +645,12 @@ type FeeEntry = Pick<Entry, 'at' | 'actor' | 'action' | 'changes' | 'reason'>;
  */
 export function feePaymentHistoryText(t: Translate, e: FeeEntry): string {
   const own =
-    e.action === 'update'
+    movedText(t, e) ??
+    (e.action === 'update'
       ? feePaymentEditedText(t, e.changes, e.reason)
       : e.action === 'delete'
         ? feePaymentDeletedText(t, e.changes, e.reason)
-        : null;
+        : null);
   if (own) return own;
   const text = feePaymentLines(t, e).filter(Boolean).join('; ');
   if (!e.reason) return text || t('cp.hist.update');
@@ -741,13 +743,14 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
       // Удаление и изменение операции — с причиной в тексте (прототип opLog, задача 2.22); ввод
       // списания, возврата, перевода и обратной записи — без причины, как в прототипе `log('cp', …)`.
       const op =
-        e.action === 'delete'
+        movedText(t, e) ??
+        (e.action === 'delete'
           ? operationDeletedText(t, e.changes, e.reason)
           : e.action === 'create'
             ? operationCreatedText(t, e.changes)
             : e.action === 'update'
               ? operationEditedText(t, e.changes, e.reason)
-              : null;
+              : null);
       if (op) return op;
       lines = moneyLines(t, e);
       break;

@@ -36,6 +36,7 @@ import type { Translate } from '../l10n/translate';
 import { ReceiptEditDialog } from '../money/tax-dialogs';
 import { CorrectionDialog, OperationDeleteDialog, WhyButton } from './finance-dialogs';
 import {
+  movedText,
   operationDeletedText,
   operationEditedText,
   receiptCreatedText,
@@ -43,6 +44,7 @@ import {
 } from './finance-history';
 import { OpHistoryFold, OpMoreButton, OpWindowSub } from './op-window-parts';
 import { OperationEditDialog } from './operation-edit';
+import { MovedFromNote, MovedPill, MovedToNote, useOperationMove } from './operation-move';
 import { operationQuery, useFinanceRefresh } from './finance-data';
 
 /*
@@ -65,6 +67,8 @@ type HistoryRow = OperationWindow['history'][number];
  */
 export function operationHistoryText(t: Translate, op: OperationWindow, h: HistoryRow): string {
   if (h.action === 'create') return receiptCreatedText(t, h.changes) ?? t('cp.hist.update');
+  const moved = movedText(t, h);
+  if (moved) return moved;
   // Файлы операции (прототип opLog: «Прикреплены файлы: …»).
   const file = (key: 'from' | 'to') =>
     String(h.changes.find((c) => c.field === 'file')?.[key] ?? '');
@@ -131,6 +135,7 @@ export function OperationWindowDialog({
   const t = useT();
   const errorText = useErrorText();
   const refresh = useFinanceRefresh();
+  const move = useOperationMove('in');
   const query = useQuery(operationQuery(id));
   const [del, setDel] = useState<DialogSlot<OperationWindow> | null>(null);
   const [corr, setCorr] = useState<DialogSlot<OperationWindow> | null>(null);
@@ -251,6 +256,7 @@ export function OperationWindowDialog({
           reason: op.locks.edit?.text,
           run: () => setCorr(openSlot(op)),
         });
+      if (op.kind === 'in') actions.push(...move.entry(op));
       actions.push(source, { id: 's1', separator: true });
       actions.push({
         id: 'delete',
@@ -326,28 +332,37 @@ export function OperationWindowDialog({
         {op?.deleted ? (
           <>
             <div className="flex flex-wrap gap-1.5">
-              <Pill tone="bad" icon="trash">
-                {t('fin.op.deleted_pill')}
-              </Pill>
+              {op.moved.to ? (
+                <MovedPill t={t} />
+              ) : (
+                <Pill tone="bad" icon="trash">
+                  {t('fin.op.deleted_pill')}
+                </Pill>
+              )}
               {op.edited ? (
                 <Pill tone="warn" icon="edit">
                   {t('fin.op.edited_pill')}
                 </Pill>
               ) : null}
             </div>
-            <Note tone="bad" icon="trash">
-              <b>{t('fin.op.deleted_pill')}</b>
-              {' · '}
-              {t('fin.op.deleted', {
-                name: op.deleted.name ?? '—',
-                at: formatMomentRu(new Date(op.deleted.at)),
-                reason: op.deleted.reason,
-              })}
-            </Note>
+            {op.moved.to ? (
+              <MovedToNote t={t} to={op.moved.to} deleted={op.deleted} onOpen={move.openMoved} />
+            ) : (
+              <Note tone="bad" icon="trash">
+                <b>{t('fin.op.deleted_pill')}</b>
+                {' · '}
+                {t('fin.op.deleted', {
+                  name: op.deleted.name ?? '—',
+                  at: formatMomentRu(new Date(op.deleted.at)),
+                  reason: op.deleted.reason,
+                })}
+              </Note>
+            )}
           </>
         ) : lock ? (
           <Note icon="lock">{lock.text}</Note>
         ) : null}
+        {op?.moved.from && !op.deleted ? <MovedFromNote t={t} from={op.moved.from} /> : null}
         {op && items.length ? (
           <Box>
             <KeyValues items={items} />
@@ -452,6 +467,7 @@ export function OperationWindowDialog({
           onClose={() => setMore(null)}
         />
       ) : null}
+      {move.dialogs}
       {del ? (
         <OperationDeleteDialog
           key={`del-${del.n}`}

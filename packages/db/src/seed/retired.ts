@@ -582,6 +582,23 @@ export const RETIRED = {
     'video.sub_on',
     // Подключение ИИ, этап 3 (25.12.2026): вход администратора открыт, отказ «позже» не нужен.
     'ai.stop.admin_later',
+    // Версия 223, П3: вместо «Передать контрагентов» — «Передать дела» (staff.hand.*).
+    'cp.transfer.cps',
+    'cp.transfer.done',
+    'cp.transfer.from',
+    'cp.transfer.hint',
+    'cp.transfer.none',
+    'cp.transfer.ok',
+    'cp.transfer.reports',
+    'cp.transfer.tasks',
+    'cp.transfer.title',
+    'cp.transfer.to',
+    'cp.transfer.what',
+    'staff.block.transfer.few',
+    'staff.block.transfer.many',
+    'staff.block.transfer.one',
+    'staff.block.transfer_ok',
+    'staff.block.transfer_text',
   ],
 } as const;
 

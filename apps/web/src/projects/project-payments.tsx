@@ -43,6 +43,7 @@ import {
   FormFooter,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
+import { MovedFromNote, MovedPill, MovedToNote, useOperationMove } from '../finance/operation-move';
 import { useEffect, useEffectEvent, useId, useState } from 'react';
 import { ApiFailure } from '../api-client';
 import { openContractorCard } from '../contractors/card-store';
@@ -770,6 +771,7 @@ export function ProjectPaymentWindowDialog({
   const t = useT();
   const errorText = useErrorText();
   const refresh = usePaymentsRefresh();
+  const move = useOperationMove('pt');
   const query = useQuery(projectPaymentQuery(id));
   const [del, setDel] = useState<DialogSlot<ProjectPaymentWindow> | null>(null);
   const [edit, setEdit] = useState<DialogSlot<ProjectPaymentWindow> | null>(null);
@@ -850,6 +852,7 @@ export function ProjectPaymentWindowDialog({
           reason: p.locks.edit?.text,
           run: () => setEdit(openSlot(p)),
         },
+        ...move.entry(p),
         source,
         { id: 's1', separator: true },
         {
@@ -902,7 +905,9 @@ export function ProjectPaymentWindowDialog({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {p && (p.deleted || p.edited) ? (
           <div className="flex flex-wrap gap-1.5">
-            {p.deleted ? (
+            {p.moved.to ? (
+              <MovedPill t={t} />
+            ) : p.deleted ? (
               <Pill tone="bad" icon="trash">
                 {t('fin.op.deleted_pill')}
               </Pill>
@@ -914,7 +919,9 @@ export function ProjectPaymentWindowDialog({
             ) : null}
           </div>
         ) : null}
-        {p?.deleted ? (
+        {p?.deleted && p.moved.to ? (
+          <MovedToNote t={t} to={p.moved.to} deleted={p.deleted} onOpen={move.openMoved} />
+        ) : p?.deleted ? (
           <Note tone="bad" icon="trash">
             <b>{t('fin.op.deleted_pill')}</b>
             {' · '}
@@ -927,6 +934,7 @@ export function ProjectPaymentWindowDialog({
         ) : lock ? (
           <Note icon="lock">{lock.text}</Note>
         ) : null}
+        {p?.moved.from && !p.deleted ? <MovedFromNote t={t} from={p.moved.from} /> : null}
         {p ? (
           <Box>
             <KeyValues items={items} />
@@ -952,6 +960,7 @@ export function ProjectPaymentWindowDialog({
           onClose={() => setMore(null)}
         />
       ) : null}
+      {move.dialogs}
       {del ? (
         <ProjectPaymentDeleteDialog
           key={`del-${del.n}`}
