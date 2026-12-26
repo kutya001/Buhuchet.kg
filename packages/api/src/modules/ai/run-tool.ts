@@ -43,9 +43,9 @@ import {
  * запрос ни кончился. Инструмент без строки журнала не ответит: не записалось — ответа нет.
  */
 
-const CALLS: RateLimit = { kind: 'ai_call', max: AI_RATE_PER_MINUTE, windowSeconds: 60 };
+export const AI_CALLS: RateLimit = { kind: 'ai_call', max: AI_RATE_PER_MINUTE, windowSeconds: 60 };
 /** Отказов по пределу в журнал — не больше стольких в минуту: сам отказ ответится, журнал не раздуется. */
-const REFUSAL_LOG: RateLimit = { kind: 'ai_call_log', max: 3, windowSeconds: 60 };
+export const AI_REFUSAL_LOG: RateLimit = { kind: 'ai_call_log', max: 3, windowSeconds: 60 };
 
 export async function textsOf(deps: ApiDeps): Promise<Tr> {
   const text = await serverTexts(deps);
@@ -191,10 +191,10 @@ export async function runAiTool(
     return { text, failed: result === 'refused' || result === 'error' };
   };
 
-  const take = await takeRateLimit(deps.db, CALLS, caller.userId);
+  const take = await takeRateLimit(deps.db, AI_CALLS, caller.userId);
   if (!take.ok) {
     const text = t('ai.stop.rate', { n: AI_RATE_PER_MINUTE });
-    const room = await takeRateLimit(deps.db, REFUSAL_LOG, caller.userId);
+    const room = await takeRateLimit(deps.db, AI_REFUSAL_LOG, caller.userId);
     return room.ok ? finish('refused', text, { t: text }) : { text, failed: true };
   }
   const refusal = await refusalOf(deps, caller, tool, t);

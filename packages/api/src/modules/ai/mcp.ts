@@ -81,10 +81,10 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             },
           },
           async (args: Record<string, unknown>, ctx) => {
-            const answered = await chat.answer(ctx);
+            const answered = await chat.answer(ctx, tool);
             if (answered) return answered;
             const { text, failed, waits } = await runAiTool(deps, fetchApp, caller, tool, args);
-            const window = waits ? await chat.ask(waits, ctx) : null;
+            const window = waits ? await chat.ask(waits, ctx, tool) : null;
             if (window) return window;
             return { content: [{ type: 'text' as const, text }], isError: failed };
           },

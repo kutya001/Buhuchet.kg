@@ -435,7 +435,7 @@ export async function acceptProposal(
   id: string,
   lineIds: readonly string[],
   where: AiDecisionPlace = 'site',
-): Promise<{ written: number; why: string | null }> {
+): Promise<{ written: number; why: string | null; left: string[] }> {
   const t = await textsOf(deps);
   const { kind } = await inCallerContext(deps, caller, (tx) => requireProposal(tx, id, kindOf));
   if (kind.steps) return apiFail(409, 'ai_proposal_steps', 'Сообщение клиенту принимают по шагам');
@@ -447,14 +447,16 @@ export async function acceptProposal(
     async (tx) => {
       const { p } = await requireProposal(tx, id, kindOf, { lock: true });
       if (aiProposalOver(p, deps.clock.now())) {
-        return { result: { written: 0, why: t('ai.prop.over') }, queued: [] };
+        return { result: { written: 0, why: t('ai.prop.over'), left: [] }, queued: [] };
       }
       const applied = await applyLines(contextOf(deps, tx, caller, t), kind, p, new Set(lineIds));
+      // Отмеченные, но не записанные — с причиной: в чате таблицы с причинами нет.
+      const left = applied.left.map((l) => `${l.line.cells[0] ?? ''} — ${l.why}`);
       if (!applied.done.length) {
         const why = applied.held
           ? limitWhy(caller, applied.held, t)
           : (applied.left[0]?.why ?? null);
-        return { result: { written: 0, why }, queued: [] };
+        return { result: { written: 0, why, left }, queued: [] };
       }
       await logDecision(tx, caller, p, kind, {
         title: t('ai.prop.log.title', { что: p.title }),
@@ -467,7 +469,7 @@ export async function acceptProposal(
         lineIds: applied.done.map((l) => l.id),
       });
       const why = applied.held ? limitWhy(caller, applied.held, t) : null;
-      return { result: { written: applied.done.length, why }, queued: applied.queued };
+      return { result: { written: applied.done.length, why, left }, queued: applied.queued };
     },
     { via: true },
   );
@@ -533,20 +535,20 @@ export async function takeLineByForm(
   };
 }
 
-/** «Отклонить»: ничего не записано; уже решённое не меняется. */
+/** «Отклонить»: ничего не записано; уже решённое не меняется — тогда `false`. */
 export async function rejectProposal(
   deps: ApiDeps,
   caller: AiCaller,
   kindOf: (code: string) => AiProposalKind | undefined,
   id: string,
   where: AiDecisionPlace = 'site',
-): Promise<void> {
+): Promise<boolean> {
   const t = await textsOf(deps);
-  await inCallerContext(deps, caller, async (tx) => {
+  return inCallerContext(deps, caller, async (tx) => {
     const { p, kind } = await requireProposal(tx, id, kindOf, { lock: true });
     const now = deps.clock.now();
     // Часть клиентов уже получила сообщение — отклонять поздно.
-    if (aiProposalOver(p, now) || p.lines.some((l) => l.state === 'sent')) return;
+    if (aiProposalOver(p, now) || p.lines.some((l) => l.state === 'sent')) return false;
     const rest = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
     for (const line of rest) await setAiLine(tx, line, { state: 'rejected', now });
     // Часть уже записана, а остальное ждало из-за предела в сутки: записанное остаётся.
@@ -569,6 +571,7 @@ export async function rejectProposal(
       },
       open: { k: 'prop', id: p.id },
     });
+    return true;
   });
 }
 

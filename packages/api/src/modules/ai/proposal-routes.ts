@@ -81,8 +81,14 @@ export const acceptHandler =
   async (c) => {
     const { id } = c.req.valid('param');
     const caller = await callerOf(deps, c);
-    const done = await acceptProposal(deps, caller, kindOf, id, c.req.valid('json').lines);
-    return c.json({ ...done, proposal: await view(deps, caller, id) }, 200);
+    const { written, why } = await acceptProposal(
+      deps,
+      caller,
+      kindOf,
+      id,
+      c.req.valid('json').lines,
+    );
+    return c.json({ written, why, proposal: await view(deps, caller, id) }, 200);
   };
 
 export const rejectRoute = createRoute({

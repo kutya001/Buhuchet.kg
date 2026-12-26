@@ -1,9 +1,9 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { desc, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { and, desc, eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 
 /* Окно одобрения в чате (версия 224, П1, этап 0): протокол 2026-07-28, ответ человека — повтором запроса. */
@@ -40,6 +40,8 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   let clientId: string;
   let token: string;
   let other: string;
+  let second: string;
+  let roleId: string;
   const admin = () => f.t.admin.db;
 
   async function connect(login: string): Promise<string> {
@@ -133,7 +135,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   beforeAll(async () => {
     f = await createStaffFixture();
     await seedAllPlatformDictionaries(admin());
-    const roleId = f.templateRole(f.a, 'acc');
+    roleId = f.templateRole(f.a, 'acc');
     await admin()
       .insert(schema.rolePermissions)
       .values(
@@ -156,6 +158,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     });
     clientId = ((await reg.json()) as { client_id: string }).client_id;
     token = await connect('acc-a');
+    second = await connect('acc-a');
     other = await connect('owner-a');
   }, 120_000);
 
@@ -174,8 +177,8 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(message).toContain('Новые задачи: 2');
     const options = lines.items.anyOf;
     expect(options.map((o) => o.title)).toEqual([
-      expect.stringMatching(/^Дело 1 · .+ · 23\.10\.2026$/),
-      expect.stringMatching(/^Дело 2 · .+ · 23\.10\.2026$/),
+      expect.stringMatching(/^Дело 1 · .+: .+: 23\.10\.2026$/),
+      expect.stringMatching(/^Дело 2 · .+: .+: 23\.10\.2026$/),
     ]);
     expect(lines.default).toEqual(options.map((o) => o.const));
     expect(await titles()).toEqual([]);
@@ -206,11 +209,23 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(await titles()).toEqual([]);
   });
 
-  it('чужой, испорченный и просроченный ответ ничего не пишет', async () => {
+  it('ответ другого человека, другого подключения, испорченный и просроченный ничего не пишет', async () => {
     const { state, lines } = await shown();
     const all = yes(lines.default);
     expect((await answer(state, all, { as: other })).error?.code).toBe(-32602);
-    expect((await answer(`${state.slice(0, -3)}AAA`, all)).error?.code).toBe(-32602);
+    expect((await answer(state, all, { as: second })).error?.code).toBe(-32602);
+    const dot = state.lastIndexOf('.') + 1;
+    const forged = `${state.slice(0, dot)}${state[dot] === 'A' ? 'B' : 'A'}${state.slice(dot + 1)}`;
+    expect((await answer(forged, all)).error?.code).toBe(-32602);
+    // Срок окна библиотека считает по настоящим часам.
+    const late = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 11 * 60_000);
+    try {
+      expect((await answer(state, all)).error?.code).toBe(-32602);
+    } finally {
+      late.mockRestore();
+    }
+    // Номер не из окна не принимается.
+    expect(text(await answer(state, yes([randomUUID()])))).toContain('/app?ai=');
     // Ответ без состояния окна — обычный вызов: новое окно, а не запись.
     const bare = await call({ inputResponses: { approve: all } });
     expect(bare.result!.resultType).toBe('input_required');
@@ -225,9 +240,88 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     try {
       const res = await answer(state, yes(lines.default));
       expect(res.result!.isError).toBe(true);
-      expect(text(res)).not.toBe('');
+      expect(text(res)).toMatch(/выключ|не включ/);
+      expect(await lastLog()).toMatchObject({ args: 'Ответ в окне чата', result: 'refused' });
     } finally {
       await admin().update(schema.orgSettings).set({ aiEnabled: was!.aiEnabled }).where(where);
+    }
+    expect(await titles()).toEqual([]);
+  });
+
+  it('право сняли, пока окно открыто, — не записано, причина названа', async () => {
+    const { state, lines } = await shown();
+    const right = { orgId: f.a.orgId, roleId, permissionId: 'tasksCreate' };
+    await admin()
+      .delete(schema.rolePermissions)
+      .where(
+        and(
+          eq(schema.rolePermissions.roleId, roleId),
+          eq(schema.rolePermissions.permissionId, right.permissionId),
+        ),
+      );
+    try {
+      const res = await answer(state, yes(lines.default));
+      expect(res.result!.isError).toBe(true);
+      expect(text(res)).toContain('прав');
+    } finally {
+      await admin().insert(schema.rolePermissions).values(right);
+    }
+    expect(await titles()).toEqual([]);
+  });
+
+  it('решённое раньше: отказ и закрытое окно не говорят «ничего не записано» и «ждёт»', async () => {
+    const { state, lines } = await shown();
+    await answer(state, yes(lines.default));
+    for (const action of ['decline', 'cancel']) {
+      expect(text(await answer(state, { action }))).toBe('Предложение уже закрыто');
+    }
+    expect(await titles()).toHaveLength(2);
+  });
+
+  it('не вошедшее названо в окне и после одобрения; текст строки её не подделывает', async () => {
+    const tasks = [
+      { title: 'Дело · ООО\u202e А', due: '2026-10-23' },
+      { title: 'Чужое', due: '2026-10-23', executor: 'Никто Н.' },
+    ];
+    const { result } = await call({ arguments: { tasks } });
+    const { params } = result!.inputRequests!.approve!;
+    expect(params.message).toContain('Никто Н.');
+    const { anyOf } = params.requestedSchema.properties.lines.items;
+    expect(anyOf[0]!.title).toMatch(/^Дело , ООО А · /);
+    const done = await answer(result!.requestState!, yes([anyOf[0]!.const]));
+    expect(text(done)).toContain('Никто Н.');
+  });
+
+  it('сверх предела дня окна нет; предел уменьшили при открытом окне — причина названа', async () => {
+    const limit = (aiDayLimit: number) =>
+      admin()
+        .update(schema.orgSettings)
+        .set({ aiDayLimit })
+        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    const { state, lines } = await shown();
+    await limit(1);
+    try {
+      expect((await call({})).result!.resultType).not.toBe('input_required');
+      const done = text(await answer(state, yes(lines.default)));
+      expect(done).toContain('записано строк: 1 из 2');
+      expect(done).toMatch(/[Пп]редел/);
+    } finally {
+      await limit(200);
+    }
+    expect(await titles()).toHaveLength(1);
+  });
+
+  it('сбой базы не уходит в чат текстом ошибки', async () => {
+    const { state, lines } = await shown();
+    await admin().execute(
+      sql`alter table tasks add constraint probe_fail check (title = '') not valid`,
+    );
+    try {
+      const res = await answer(state, yes(lines.default));
+      expect(res.result!.isError).toBe(true);
+      expect(text(res)).not.toMatch(/insert|Failed query|probe_fail/i);
+    } finally {
+      await admin().execute(sql`alter table tasks drop constraint probe_fail`);
     }
     expect(await titles()).toEqual([]);
   });
