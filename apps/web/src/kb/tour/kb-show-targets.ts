@@ -87,6 +87,11 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   // v137 `details.cp-pgd`): облачко блока встаёт у него самого — он виден и свёрнутым; облачко кнопок у
   // свёрнутого блока — у его строки-заголовка, по которой блок раскрывается.
   '#cp-resp': '[data-cp-resp]',
+  // «Вернуть аванс» на вкладке «Обслуживание» (версия 223, П8).
+  '#cp-feeback || .mb .box': '[data-cp-feeback] || [role=dialog] [role=tabpanel]',
+  // Плашка «В архиве с долгом» есть, только когда архивные должны; без неё — «В архиве» (П1).
+  '#mbody .plate[data-plate="arcd"] || #mbody .plate[data-plate="arc"]':
+    '[data-plate="arcd"] || [data-plate="arc"]',
   '#cp-page': '[data-cp-page-fold]',
   '#cp-page .acts':
     '[data-cp-page] > div:has([data-cp-page-action]) || [data-cp-page-fold] > summary',

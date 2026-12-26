@@ -40,6 +40,13 @@ export const reportWaitsPayment = (r: ReportRow & { superseded?: boolean }) =>
   r.status !== 'not_required' &&
   !r.superseded;
 
+/**
+ * Можно ли принимать деньги под отчёт (прототип canRecv): у архивного — пока получено не всё (версия 223, П1).
+ */
+export const reportReceivable = (r: ReportRow & { superseded?: boolean }) =>
+  reportWaitsPayment(r) &&
+  (!r.contractor.archived || (r.amount ?? 0) > Math.max(r.paid, r.received));
+
 /** «Сдан» ждёт оплаты налога (прототип subNeedPay): у отчёта без суммы — нет, ему сначала нужна сумма. */
 export const payFirstNeedsPay = (r: ReportRow & { superseded?: boolean }, payFirst: boolean) =>
   submitNeedsPayment({ ...r, sum: r.amount, superseded: r.superseded ?? false }, payFirst);

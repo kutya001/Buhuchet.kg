@@ -22,6 +22,7 @@ import {
   type TimelineItem,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
+import { MovedFromNote, MovedPill, MovedToNote, useOperationMove } from './operation-move';
 import { useState } from 'react';
 import { ApiFailure } from '../api-client';
 import { feePaymentHistoryText } from '../contractors/contractor-history';
@@ -37,6 +38,7 @@ import { FeePaymentDeleteDialog, WhyButton } from './finance-dialogs';
 import { feePaymentQuery } from './journal-data';
 import { OpHistoryFold, OpMoreButton, OpWindowSub } from './op-window-parts';
 import { OperationWindowDialog } from './operation-window';
+import { FeeRefundEditDialog } from './refund-dialog';
 
 /*
  * Окно оплаты за обслуживание (задача 2.22; ТЗ «Финансовые операции по контрагентам» → «Окно оплаты»;
@@ -49,6 +51,7 @@ import { OperationWindowDialog } from './operation-window';
 
 /** «За что» (прототип fpWhat): «Обслуживание за октябрь 2026, ноябрь 2026 · аванс 2 000 сом». */
 function whatOf(t: Translate, p: FeePaymentWindow): string {
+  if (p.back) return t('fin.j.fee_back');
   const allocated = p.allocation.reduce((a, x) => a + x.amount, 0);
   if (!p.allocation.length) return t('fin.j.fee_adv');
   const months = p.allocation.map((x) => monthLabel(x.month as `${number}-${number}`)).join(', ');
@@ -86,6 +89,7 @@ export function FeePaymentWindowDialog({
   const t = useT();
   const errorText = useErrorText();
   const refresh = useFinanceRefresh();
+  const move = useOperationMove('fee');
   const query = useQuery(feePaymentQuery(id));
   const [del, setDel] = useState<DialogSlot<FeePaymentWindow> | null>(null);
   const [edit, setEdit] = useState<DialogSlot<FeePaymentWindow> | null>(null);
@@ -113,7 +117,7 @@ export function FeePaymentWindowDialog({
       { id: 'what', label: t('fin.op.what'), value: what },
       {
         id: 'to',
-        label: t('fin.fee.to'),
+        label: t(p.back ? 'fin.back.from' : 'fin.fee.to'),
         value: (
           <span className="inline-flex items-center gap-1">
             <Icon name={p.toOwner ? 'user' : 'building'} size="sm" />
@@ -153,6 +157,7 @@ export function FeePaymentWindowDialog({
           reason: p.locks.edit?.text,
           run: () => setEdit(openSlot(p)),
         },
+        ...move.entry(p),
         source,
         { id: 's1', separator: true },
         {
@@ -193,7 +198,12 @@ export function FeePaymentWindowDialog({
       kind="card"
       size="mid"
       title={
-        p ? t('fin.op.title', { kind: t('fin.fee.kind'), amount: formatSomWithUnit(p.amount) }) : ''
+        p
+          ? t('fin.op.title', {
+              kind: t(p.back ? 'fin.fee.back' : 'fin.fee.kind'),
+              amount: formatSomWithUnit(p.amount),
+            })
+          : ''
       }
       label={p ? undefined : t('fin.fee.open')}
       sub={
@@ -207,7 +217,9 @@ export function FeePaymentWindowDialog({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {p && (p.deleted || p.edited) ? (
           <div className="flex flex-wrap gap-1.5">
-            {p.deleted ? (
+            {p.moved.to ? (
+              <MovedPill t={t} />
+            ) : p.deleted ? (
               <Pill tone="bad" icon="trash">
                 {t('fin.op.deleted_pill')}
               </Pill>
@@ -219,7 +231,9 @@ export function FeePaymentWindowDialog({
             ) : null}
           </div>
         ) : null}
-        {p?.deleted ? (
+        {p?.deleted && p.moved.to ? (
+          <MovedToNote t={t} to={p.moved.to} deleted={p.deleted} onOpen={move.openMoved} />
+        ) : p?.deleted ? (
           <Note tone="bad" icon="trash">
             <b>{t('fin.op.deleted_pill')}</b>
             {' · '}
@@ -232,6 +246,7 @@ export function FeePaymentWindowDialog({
         ) : lock ? (
           <Note icon="lock">{lock.text}</Note>
         ) : null}
+        {p?.moved.from && !p.deleted ? <MovedFromNote t={t} from={p.moved.from} /> : null}
         {p?.receipt ? (
           <Note icon="info">
             {t('fin.fee.receipt_note', {
@@ -260,6 +275,7 @@ export function FeePaymentWindowDialog({
           onClose={() => setMore(null)}
         />
       ) : null}
+      {move.dialogs}
       {del ? (
         <FeePaymentDeleteDialog
           key={`del-${del.n}`}
@@ -277,6 +293,13 @@ export function FeePaymentWindowDialog({
           onClose={() => setEdit(closeSlot)}
           onDone={refresh}
           onOpenOperation={(next) => setChild(openSlot(next))}
+        />
+      ) : edit?.data.back ? (
+        <FeeRefundEditDialog
+          key={`edit-${edit.n}`}
+          payment={edit.data}
+          open={edit.open}
+          onClose={() => setEdit(closeSlot)}
         />
       ) : edit ? (
         <FeePaymentEditDialog

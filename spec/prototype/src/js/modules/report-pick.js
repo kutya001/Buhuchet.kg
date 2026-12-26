@@ -238,7 +238,7 @@ function pkChangesHtml(c,add,rem){return [add.length?`<b>Будет добавл
 function pkApply(c,sel,{rates,forced,drop}={}){const st=drop||{cur:true,past:false};const cur=new Set(c.assign.filter(a=>!a.to).map(a=>a.t));const add=[...sel].filter(x=>!cur.has(x)),rem=[...cur].filter(x=>!sel.has(x));let del=0,past=0;
   rem.forEach(id=>{const a=c.assign.find(a=>a.t===id&&!a.to);const x=pkDrop(c,id,st);del+=x.del;past+=x.past;if(a)a.to=TODAY;
     log('cp',c.id,`Снят отчёт: ${T[id].name}${x.del?` (${pkDelTxt(x.del,x.past)})`:''}${forced&&forced[id]?` — снял, хотя отчёт ${forced[id]}`:''}`,c.id)});
-  if(add.length)assignTypes(c,add,null,rates||{});touch(c);derive();return {add,rem,del,past}}
+  if(add.length)assignTypes(c,add,null,rates||{});delete c.pkWait;touch(c);derive();return {add,rem,del,past}}
 // Основание включили или выключили в «Изменить» контрагента: какие отчёты предложить добавить и какие снять (ТЗ «Основания для отчётов», решение заказчика 30.10.2026, продукт п. А-7).
 // Добавить — отчёты, которые отмечаются сами из-за нового основания; снять — назначенные отчёты выключенного основания, если их не требует оставшееся
 function pkBaseDiff(c,bases0){const b1=c.bases||[],on=b1.filter(k=>!bases0.includes(k)),off=bases0.filter(k=>!b1.includes(k));const cur=new Set(c.assign.filter(a=>!a.to).map(a=>a.t));
@@ -262,7 +262,7 @@ function pkConfirm(c,sel,opts,done){const cur=new Set(c.assign.filter(a=>!a.to).
     foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn ${rem.length?'danger':'cta'}" id="cf-ok">Сохранить</button>`,
     mount(el){pkDropBind(el,st,m);$('#cf-ok',el).onclick=()=>{m.close();const r=pkApply(c,sel,Object.assign({},opts,{drop:st}));done&&done(r)}}})});m0.el.classList.add('cfm')}
 // С областью «Свои» в «Отчетах для сдачи» назначать отчёты можно только своим контрагентам (ТЗ «Роли», решение заказчика 27.10.2026)
-const pkEdit=c=>!c.archived&&(can('createCp')||can('assign'))&&(seeAll('reports')||c.resp===S.me);
+const pkEdit=c=>!c.archived&&(can('createCp')||can('assign'))&&(seeAll('reports')||isMine(c.resp));
 // «Подобрать отчёты» из списка и меню открывает карточку контрагента на вкладке «Подбор отчётов»
 function pickForCp(c){openCp(c,'pick')}
 // Назначенные отчёты, которые статусы контрагента делают ненужными

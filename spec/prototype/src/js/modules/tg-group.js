@@ -35,7 +35,7 @@ function tgGrpMsg(at){const G=tgGrpRows();if(!G.today&&!G.over)return null;
     btns:[[{t:tgBtnT('tgBtnGrpMine','Мои'),act:'grpMine',icon:'user'}]]}}
 // «Мои»: свой список скрытым сообщением. В макете нажимает тот, кто вошёл
 tgAct('grpMine',{perm:'repView',noLink:'tgGrpNoLink',run:u=>{const L=[];
-  REPORTS.forEach(r=>{if(r.superseded||r.resp!==u.id||!CPM[r.cp]||CPM[r.cp].archived)return;
+  REPORTS.forEach(r=>{if(r.superseded||depNow(r.resp)!==u.id||!CPM[r.cp]||cpMute(CPM[r.cp]))return;
     if(tgRepOpen(r)&&r.due<=TODAY)L.push({r,due:r.due,pay:false});if(tgPayOpen(r)&&r.payDue<TODAY)L.push({r,due:r.payDue,pay:true})});
   L.sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.r.id-b.r.id);
   toast(tplFill('tgGrpMineToast',{}),'tg');

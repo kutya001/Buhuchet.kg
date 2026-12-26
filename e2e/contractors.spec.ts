@@ -252,7 +252,7 @@ test.describe('Этап 2: контрагенты — список и карто
     await expect(card).toContainText('Укажите основной вид деятельности (ГКЭД)');
   });
 
-  test('(передача дел) «Передать контрагентов» в карточке сотрудника переводит всех его контрагентов и их несданные отчёты, в том числе будущих периодов, к другому сотруднику', async ({
+  test('(передача дел) «Передать дела» в карточке сотрудника переводит всех его контрагентов и их несданные отчёты, в том числе будущих периодов, к другому сотруднику', async ({
     page,
     baseURL,
     isMobile,
@@ -297,16 +297,16 @@ test.describe('Этап 2: контрагенты — список и карто
     await card.getByRole('button', { name: 'Действия' }).click();
     await page
       .getByRole('menu', { name: 'Действия' })
-      .getByRole('menuitem', { name: /^Передать контрагентов/ })
+      .getByRole('menuitem', { name: 'Передать дела' })
       .click();
-    const dialog = page.getByRole('dialog', { name: 'Передать контрагентов' });
-    await expect(dialog.locator('[data-transfer-cps]')).toHaveText('2');
-    await dialog.getByLabel('Кому').selectOption(to);
-    await dialog.getByRole('button', { name: 'Передать', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Передать дела' });
+    await expect(dialog.locator('[data-hand-row="contractors"] [data-hand-count]')).toContainText(
+      '2',
+    );
+    await dialog.locator('[data-hand-all]').selectOption(to);
+    await dialog.locator('[data-hand-ok]').click();
     await expect(dialog).toBeHidden();
-    await expect(
-      page.getByRole('status').filter({ hasText: /Передано 2 контрагентов/ }),
-    ).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: /^Дела переданы/ })).toBeVisible();
 
     for (const cp of cps) {
       const got = (await (await api.get(`/api/contractors/${cp.id}`)).json()) as {

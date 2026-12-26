@@ -4,14 +4,13 @@ import {
   PROJECT_DESCRIPTION_MAX,
   PROJECT_MEMBERS_MAX,
   PROJECT_WORKS_MAX,
-  projectCancelable,
+  projectStatusAllowed,
   projectOfferedForTask,
   projectProblems,
   projectWorksClean,
   RecordChangedError,
   RecordNotFoundError,
   scaleBack,
-  scaleNext,
   scaleStatuses,
   type IsoDate,
   type ProjectNewStatus,
@@ -21,7 +20,7 @@ import {
   type ListQuery,
   type Tyiyn,
 } from '@buhuchet/domain';
-import { and, asc, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
@@ -121,7 +120,7 @@ const lead = alias(employees, 'project_lead');
 const creator = alias(employees, 'project_creator');
 const updater = alias(employees, 'project_updater');
 
-const ACTIVE = sql`${projects.status} in ('planned', 'in_progress')`;
+const ACTIVE = sql`${projects.status} in ('planned', 'in_progress', 'paused')`;
 const WORKS_TOTAL = sql<number>`(select count(*)::int from ${projectWorks} w where w.project_id = ${projects.id})`;
 const WORKS_DONE = sql<number>`(select count(*)::int from ${projectWorks} w where w.project_id = ${projects.id} and w.done)`;
 const FILES_COUNT = sql<number>`(select count(*)::int from ${files} f where f.source_kind = 'project' and f.source_id = ${projects.id} and f.state = 'ready')`;
@@ -263,6 +262,8 @@ export interface ProjectRow {
   name: string;
   contractor: { id: string; name: string };
   status: ProjectStatus;
+  /** Статус до паузы (версия 223, П9); не на паузе — null. */
+  pausedFrom: ProjectNewStatus | null;
   startsOn: IsoDate;
   endsOn: IsoDate;
   lead: { id: string; name: string };
@@ -289,6 +290,7 @@ function rowFields(today: IsoDate) {
     contractorId: projects.contractorId,
     contractorName: contractors.name,
     status: projects.status,
+    pausedFrom: projects.pausedFrom,
     startsOn: projects.startsOn,
     endsOn: projects.endsOn,
     leadId: projects.leadEmployeeId,
@@ -322,6 +324,7 @@ function toRow(r: RowData, money: boolean): ProjectRow {
     name: r.name as string,
     contractor: { id: r.contractorId as string, name: r.contractorName as string },
     status: r.status as ProjectStatus,
+    pausedFrom: (r.pausedFrom as ProjectNewStatus | null) ?? null,
     startsOn: r.startsOn as IsoDate,
     endsOn: r.endsOn as IsoDate,
     lead: { id: r.leadId as string, name: (r.leadName as string | null) ?? '' },
@@ -400,12 +403,14 @@ export function exportProjects(
 
 /** Числа вкладок и плашек (прототип `projTabs`, `renderProjects`) — по всем видимым проектам. */
 export interface ProjectSummary {
-  /** «Активные»: «Планируется» и «В работе». */
+  /** «Активные»: «Планируется», «В работе» и на паузе. */
   active: number;
   /** «Мои»: активные, где я ответственный. */
   mine: number;
   inProgress: number;
   planned: number;
+  /** На паузе (версия 223, П9). */
+  paused: number;
   /** «Срок прошёл»: «В работе» с окончанием раньше сегодня. */
   overdue: number;
   /** «Осталось получить» по активным проектам с планом; null — денег не видно. */
@@ -429,6 +434,7 @@ export async function projectSummary(
       mine: sql<number>`count(*) filter (where ${ACTIVE} and ${mine})::int`,
       inProgress: sql<number>`count(*) filter (where ${projects.status} = 'in_progress')::int`,
       planned: sql<number>`count(*) filter (where ${projects.status} = 'planned')::int`,
+      paused: sql<number>`count(*) filter (where ${projects.status} = 'paused')::int`,
       overdue: sql<number>`count(*) filter (where ${overdue(today)})::int`,
       left: sql<number>`coalesce(sum(coalesce(${LEFT}, 0)) filter (where ${ACTIVE}), 0)`,
     })
@@ -441,6 +447,7 @@ export async function projectSummary(
     mine: row?.mine ?? 0,
     inProgress: row?.inProgress ?? 0,
     planned: row?.planned ?? 0,
+    paused: row?.paused ?? 0,
     overdue: row?.overdue ?? 0,
     left: money ? Number(row?.left ?? 0) : null,
     any: !!any,
@@ -669,6 +676,62 @@ export async function projectPaid(tx: Tx, projectId: string): Promise<Tyiyn> {
 }
 
 /**
+ * Новый контрагент проекта (версия 223, П9): в области `scope`, не в архиве, а по проекту нет ни одной неудалённой
+ * оплаты и возврата (то же держит база — `app.contractor_change_guard`).
+ */
+async function newContractorOf(
+  tx: Tx,
+  projectId: string,
+  contractorId: string,
+  scope: SQL | undefined,
+): Promise<ProjectContractor> {
+  if (await projectHasPayments(tx, projectId))
+    throw refuse('project_contractor_paid', 409, 'contractor');
+  if (!UUID.test(contractorId)) throw refuse('project_contractor_required', 400, 'contractor');
+  const [c] = await tx
+    .select(contractorFields)
+    .from(contractors)
+    .where(and(eq(contractors.id, contractorId), scope))
+    .for('no key update');
+  if (!c) throw refuse('project_contractor_required', 400, 'contractor');
+  if (c.archived) throw refuse('project_contractor_required', 409, 'contractor');
+  return c;
+}
+
+/** Есть ли по проекту неудалённая оплата или возврат. */
+export async function projectHasPayments(tx: Tx, projectId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: projectPayments.id })
+    .from(projectPayments)
+    .where(and(eq(projectPayments.projectId, projectId), isNull(projectPayments.deletedAt)))
+    .limit(1);
+  return !!row;
+}
+
+/** Файлы проекта, его удалённых оплат и его задач — к новому контрагенту. */
+async function moveProjectFiles(tx: Tx, projectId: string, contractorId: string): Promise<void> {
+  await tx
+    .update(files)
+    .set({ contractorId })
+    .where(
+      and(
+        ne(files.state, 'deleted'),
+        or(
+          and(eq(files.sourceKind, 'project'), eq(files.sourceId, projectId)),
+          and(
+            eq(files.sourceKind, 'project_payment'),
+            sql`${files.sourceId} in (select pp.id from ${projectPayments} pp where pp.project_id = ${projectId})`,
+          ),
+          and(
+            eq(files.sourceKind, 'task'),
+            sql`${files.sourceId} in (select tk.id from ${tasks} tk where tk.project_id = ${projectId})`,
+          ),
+        ),
+      ),
+    );
+}
+
+/**
  * «Сохранить» в окне «Изменить проект» (прототип `projectDlg` с `p0`): поля, ответственные и работы;
  * статус здесь не меняется. Стоимость — не меньше уже полученного. Сделанную работу из проекта не
  * убирают (прототип: у неё вместо корзины — «сделано»). История: «Проект изменён» с полями «было →
@@ -677,10 +740,15 @@ export async function projectPaid(tx: Tx, projectId: string): Promise<Tyiyn> {
 export async function updateProject(
   tx: Tx,
   { project, contractor, members }: LockedProject,
-  input: ProjectInput & { version: number },
+  input: ProjectInput & { version: number; contractorId?: string },
+  ctx: { scope: SQL | undefined } = { scope: undefined },
 ): Promise<{ changed: boolean }> {
   if (project.version !== input.version)
     throw new RecordChangedError('project', project.id, project.version);
+  const target =
+    input.contractorId && input.contractorId !== contractor.id
+      ? await newContractorOf(tx, project.id, input.contractorId, ctx.scope)
+      : null;
   const current = await tx
     .select()
     .from(projectWorks)
@@ -709,6 +777,14 @@ export async function updateProject(
       changes.push({ field, from: from as never, to: to as never });
   };
   diff('name', project.name, name);
+  if (target) {
+    diff('contractor', contractor.name, target.name);
+    const [moving] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(eq(tasks.projectId, project.id));
+    if (moving?.n) diff('tasksMoved', 0, moving.n);
+  }
   diff('startsOn', project.startsOn, input.startsOn);
   diff('endsOn', project.endsOn, input.endsOn);
   diff('description', project.description, description);
@@ -742,6 +818,7 @@ export async function updateProject(
     .update(projects)
     .set({
       name,
+      ...(target ? { contractorId: target.id } : {}),
       startsOn: input.startsOn,
       endsOn: input.endsOn,
       description,
@@ -752,6 +829,8 @@ export async function updateProject(
       updatedBy: sql`app.current_user_id()`,
     })
     .where(eq(projects.id, project.id));
+  // Задачи и повторы проекта переводит ключ базы, файлы — здесь.
+  if (target) await moveProjectFiles(tx, project.id, target.id);
   if (JSON.stringify(members) !== JSON.stringify(input.members))
     await writeMembers(tx, project.id, input.members);
   if (removed.length)
@@ -801,19 +880,24 @@ export async function updateProject(
       await tx.update(projectWorks).set({ position }).where(eq(projectWorks.id, w.id));
     position++;
   }
-  await writeHistory(tx, {
-    entity: 'project',
-    entityId: project.id,
-    action: 'update',
-    changes,
-    contractorId: contractor.id,
-  });
+  // Сменился контрагент — запись есть в истории обоих.
+  await writeHistory(
+    tx,
+    ...[contractor.id, ...(target ? [target.id] : [])].map((contractorId) => ({
+      entity: 'project' as const,
+      entityId: project.id,
+      action: 'update' as const,
+      changes,
+      contractorId,
+    })),
+  );
   return { changed: changes.length > 0 };
 }
 
 /**
  * Смена статуса (прототип `setProjStatus`, `stepTo` для `proj`, «Отменить проект», `rollbackDlg`): шаг
- * вперёд по шкале, «Отменить проект» из «Планируется» и «В работе», откат на один шаг с причиной.
+ * вперёд по шкале, «Отменить проект», «Приостановить» с причиной и «Продолжить» (версия 223, П9), откат на один шаг
+ * с причиной.
  * Пишет «Историю статусов» (в ленте «История» проекта и контрагента смены статуса нет).
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#Г-10
@@ -821,24 +905,31 @@ export async function setProjectStatus(
   tx: Tx,
   { project }: LockedProject,
   to: ProjectStatus,
-  opts: { rollback?: boolean; reason?: string | null; version?: number },
+  opts: { rollback?: boolean; reason?: string | null; version?: number; today?: IsoDate },
 ): Promise<void> {
   if (opts.version !== undefined && opts.version !== project.version)
     throw new RecordChangedError('project', project.id, project.version);
   const from = project.status;
   const ok = opts.rollback
     ? scaleBack('project', from) === to
-    : to === 'cancelled'
-      ? projectCancelable(from)
-      : scaleNext('project', from).includes(to);
+    : projectStatusAllowed(from, to, project.pausedFrom);
   if (!ok) throw refuse('project_status_invalid', 409, 'status');
-  // Причина — только у отката (шаг вперёд и «Отменить проект» её не пишут).
-  const reason = opts.rollback ? opts.reason?.trim() || null : null;
+  // Причина — у отката и паузы (шаг вперёд и «Отменить проект» её не пишут).
+  const pausing = !opts.rollback && to === 'paused';
+  const reason = opts.rollback || pausing ? opts.reason?.trim() || null : null;
+  if (pausing && !reason) throw refuse('project_pause_reason', 400, 'reason');
   if (opts.rollback && !reason) throw refuse('project_status_invalid', 400, 'reason');
   await tx
     .update(projects)
     .set({
       status: to,
+      ...(pausing
+        ? {
+            pausedFrom: from as ProjectNewStatus,
+            pausedOn: opts.today ?? sql`(now() at time zone 'Asia/Bishkek')::date`,
+            pauseReason: reason,
+          }
+        : { pausedFrom: null, pausedOn: null, pauseReason: null }),
       version: sql`${projects.version} + 1`,
       updatedAt: sql`now()`,
       updatedBy: sql`app.current_user_id()`,
@@ -983,6 +1074,8 @@ export interface ProjectCard extends LockedProject {
   works: ProjectWorkLine[];
   tasks: ProjectTaskLine[];
   paid: Tyiyn;
+  /** Есть неудалённая оплата или возврат. */
+  hasPayments: boolean;
   createdName: string | null;
   updatedName: string | null;
   history: ProjectHistoryRow[];
@@ -1102,6 +1195,7 @@ export async function projectCard(
       open: t.status === 'todo' || t.status === 'in_progress' || t.status === 'rework',
     })),
     paid: await projectPaid(tx, id),
+    hasPayments: await projectHasPayments(tx, id),
     createdName: n?.created ?? null,
     updatedName: n?.updated ?? null,
     history: history.map(({ actorUserId, actorName, entity, entityId, ...h }) => ({

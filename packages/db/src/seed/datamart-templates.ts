@@ -110,6 +110,9 @@ const FEE_CHARGES = `cp AS (
   ${feeChargeRows('months')}
 )`;
 
+/** Название контрагента с пометкой «в архиве»: долги и выручка архивных видны (версия 223, П1). */
+const CP_NAME = `c.name || CASE WHEN c.service_status = 'archived' THEN ' (в архиве)' ELSE '' END`;
+
 /** Код шаблона → запрос продукта. Шаблон refDB.json без строки здесь наполнение не заводит (ошибка). */
 export const DM_BUILTIN_SQL: Readonly<Record<string, string>> = {
   // Прототип: `DM_RUN.contractors` — все, кроме архивных; форма и режим — названиями, обслуживание — статусом.
@@ -189,12 +192,12 @@ ORDER BY rest DESC, c.name`,
   WHERE extract(year FROM month) = :year
   GROUP BY contractor_id
 ), pd AS (
-  SELECT contractor_id, sum(amount) AS amount
+  SELECT contractor_id, sum(CASE WHEN back THEN -amount ELSE amount END) AS amount
   FROM fee_payments
   WHERE deleted_at IS NULL AND extract(year FROM paid_on) = :year
   GROUP BY contractor_id
 )
-SELECT c.id AS contractor_id, c.name AS cp,
+SELECT c.id AS contractor_id, ${CP_NAME} AS cp,
        coalesce(ch.amount, 0) AS charged, coalesce(pd.amount, 0) AS paid,
        greatest(coalesce(ch.amount, 0) - coalesce(pd.amount, 0), 0) AS debt
 FROM contractors c
@@ -209,6 +212,8 @@ ORDER BY debt DESC, c.name`,
   // оплачено за месяц больше начисленного — в месяце засчитывается начисленное, излишек — в аванс.
   // Доработки 10.12.2026, блок 2, пункт 6 (прототип v202 `feeLeftAt`): досчитанная задним числом часть, срок
   // оплаты которой позже даты, в долг не входит; месяц считается, только если просроченное в нём есть.
+  // Версия 223, П8: возврат аванса его уменьшает; вернули больше, чем осталось, — долгом снова становятся
+  // оплаченные месяцы от новых к старым (`contractorFees`, `short`).
   debtors: `WITH ${FEE_CHARGES}, paid AS (
   SELECT fp.contractor_id, date_trunc('month', fa.month)::date AS month, sum(fa.amount) AS amount
   FROM fee_payments fp
@@ -223,7 +228,7 @@ ORDER BY debt DESC, c.name`,
   JOIN paid_charge pc ON pc.contractor_id = pd.contractor_id AND pc.month = pd.month
   GROUP BY pd.contractor_id
 ), advance AS (
-  SELECT fp.contractor_id, sum(greatest(fp.amount - coalesce(a.amount, 0), 0)) AS amount
+  SELECT fp.contractor_id, sum(CASE WHEN fp.back THEN -fp.amount ELSE greatest(fp.amount - coalesce(a.amount, 0), 0) END) AS amount
   FROM fee_payments fp
   LEFT JOIN (
     SELECT payment_id, sum(amount) AS amount FROM fee_allocations GROUP BY payment_id
@@ -242,6 +247,9 @@ ORDER BY debt DESC, c.name`,
   SELECT l.contractor_id, l.month,
          l.charge - l.paid - greatest(0, least(l.need, l.adv - coalesce(sum(l.need) OVER (
            PARTITION BY l.contractor_id ORDER BY l.month
+           ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0)))
+           + greatest(0, least(l.paid, -l.adv - coalesce(sum(l.paid) OVER (
+           PARTITION BY l.contractor_id ORDER BY l.month DESC
            ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0))) AS rest,
          CASE WHEN d.due < cp.start_date OR d.due <= cp.created_on
               THEN (d.due + interval '1 month')::date ELSE d.due END AS due
@@ -256,12 +264,12 @@ ORDER BY debt DESC, c.name`,
   FROM months_left m
   LEFT JOIN contractor_fee_late lt ON lt.contractor_id = m.contractor_id AND lt.month = m.month
 )
-SELECT c.id AS contractor_id, c.name AS cp, sum(m.rest) AS debt, count(*) AS months, e.short_name AS resp
+SELECT c.id AS contractor_id, ${CP_NAME} AS cp, sum(m.rest) AS debt, count(*) AS months, e.short_name AS resp
 FROM months_due m
 JOIN contractors c ON c.id = m.contractor_id
 LEFT JOIN employees e ON e.id = c.responsible_employee_id
 WHERE m.due <= :date AND m.rest > 0
-GROUP BY c.id, c.name, e.short_name
+GROUP BY c.id, c.name, c.service_status, e.short_name
 ORDER BY debt DESC, c.name`,
 
   // Прототип: `DM_RUN['money-operations']` — действующие операции с датой в периоде; сумма без части за
@@ -278,9 +286,10 @@ WHERE o.cancelled_at IS NULL
 ORDER BY o.op_date, o.created_at, o.id`,
 
   // Прототип: `DM_RUN.revenue` (`revenueData`) — оплаты с датой в году: обслуживание, проекты, разовые услуги.
-  // Возврат по проекту (`back`, П9 аудита 06.12) вычитается: docs/deviations.md п. Ф-3.
+  // Возврат по проекту (`back`, П9 аудита 06.12) вычитается: docs/deviations.md п. Ф-3; с версии 223 — и возврат
+  // аванса за обслуживание и по услуге (П8).
   revenue: `WITH f AS (
-  SELECT contractor_id, sum(amount) AS amount
+  SELECT contractor_id, sum(CASE WHEN back THEN -amount ELSE amount END) AS amount
   FROM fee_payments
   WHERE deleted_at IS NULL AND extract(year FROM paid_on) = :year
   GROUP BY contractor_id
@@ -291,24 +300,24 @@ ORDER BY o.op_date, o.created_at, o.id`,
   WHERE pp.deleted_at IS NULL AND extract(year FROM pp.paid_on) = :year
   GROUP BY pr.contractor_id
 ), s AS (
-  SELECT sv.contractor_id, sum(sp.amount) AS amount
+  SELECT sv.contractor_id, sum(CASE WHEN sp.back THEN -sp.amount ELSE sp.amount END) AS amount
   FROM one_off_service_payments sp
   JOIN one_off_services sv ON sv.id = sp.service_id
   WHERE sp.deleted_at IS NULL AND sv.deleted_at IS NULL AND extract(year FROM sp.paid_on) = :year
   GROUP BY sv.contractor_id
 )
-SELECT c.id AS contractor_id, c.name AS cp,
+SELECT c.id AS contractor_id, ${CP_NAME} AS cp,
        coalesce(f.amount, 0) AS fee, coalesce(p.amount, 0) AS proj, coalesce(s.amount, 0) AS svc,
        coalesce(f.amount, 0) + coalesce(p.amount, 0) + coalesce(s.amount, 0) AS total
 FROM contractors c
 LEFT JOIN f ON f.contractor_id = c.id
 LEFT JOIN p ON p.contractor_id = c.id
 LEFT JOIN s ON s.contractor_id = c.id
-WHERE coalesce(f.amount, 0) + coalesce(p.amount, 0) + coalesce(s.amount, 0) > 0
+WHERE coalesce(f.amount, 0) + coalesce(p.amount, 0) + coalesce(s.amount, 0) <> 0
 ORDER BY total DESC, c.name`,
 
   // Прототип: `DM_RUN['projects-services']` — проекты, начатые в периоде, и разовые услуги с датой в нём.
-  'projects-services': `SELECT pr.contractor_id, 'Проект' AS kind, pr.name, c.name AS cp, pr.starts_on AS date,
+  'projects-services': `SELECT pr.contractor_id, 'Проект' AS kind, pr.name, ${CP_NAME} AS cp, pr.starts_on AS date,
        coalesce(pr.plan, 0) AS cost, coalesce(pp.amount, 0) AS paid,
        greatest(coalesce(pr.plan, 0) - coalesce(pp.amount, 0), 0) AS debt
 FROM projects pr
@@ -319,12 +328,12 @@ LEFT JOIN (
 ) pp ON pp.project_id = pr.id
 WHERE pr.starts_on BETWEEN :date_from AND :date_to
 UNION ALL
-SELECT sv.contractor_id, 'Разовая услуга', sv.name, c.name, sv.service_date,
+SELECT sv.contractor_id, 'Разовая услуга', sv.name, ${CP_NAME}, sv.service_date,
        sv.amount, coalesce(sp.amount, 0), greatest(sv.amount - coalesce(sp.amount, 0), 0)
 FROM one_off_services sv
 LEFT JOIN contractors c ON c.id = sv.contractor_id
 LEFT JOIN (
-  SELECT service_id, sum(amount) AS amount FROM one_off_service_payments WHERE deleted_at IS NULL GROUP BY service_id
+  SELECT service_id, sum(CASE WHEN back THEN -amount ELSE amount END) AS amount FROM one_off_service_payments WHERE deleted_at IS NULL GROUP BY service_id
 ) sp ON sp.service_id = sv.id
 WHERE sv.deleted_at IS NULL
   AND sv.service_date BETWEEN :date_from AND :date_to

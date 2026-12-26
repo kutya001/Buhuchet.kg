@@ -30,7 +30,7 @@ import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { ContractorMoneyTab, useMoneyTabOn } from '../money/contractor-money';
 import { ReceiptDialog } from '../money/tax-dialogs';
-import { useMoneyRefresh } from '../money/tax-data';
+import { contractorMoneyQuery, useMoneyRefresh } from '../money/tax-data';
 import { MONTHS_CARD_VIEW, type MonthsCardView } from '../reports/report-months-model';
 import { useShell } from '../shell/context';
 import { ContractorTasksTab } from '../tasks/contractor-tasks-tab';
@@ -64,6 +64,8 @@ export interface ContractorCardProps {
     c: Contractor,
     service: ContractorService | undefined,
     fee: ContractorFees | undefined,
+    /** Неоплаченные налоги архивного (версия 223, П1); null — «Поступление денег» не показывать. */
+    taxOwed: number | null | undefined,
   ) => ActionEntry[];
   /** Пункты обслуживания: шаги шкалы нажимаются, если есть пункт. */
   serviceActions: (c: Contractor, service: ContractorService) => ActionEntry[];
@@ -116,8 +118,14 @@ export function ContractorCardWindow(props: ContractorCardProps) {
   const feeOn = access.feature('fee') && access.can('fee') && served;
   const feeDialogs = useFeeDialogs();
   // «Принять оплату» в шапке и пункты «Действий» о плате (прототип feeAccOk): долг и начисления — с сервера.
-  const fees = useQuery({ ...contractorFeesQuery(id), enabled: feeOn && !archived }).data;
-  const feeAccept = feeOn && !archived && !!fees?.canAccept;
+  const fees = useQuery({ ...contractorFeesQuery(id), enabled: feeOn }).data;
+  const feeAccept = feeOn && !!fees?.canAccept;
+  // Архивный с неоплаченными налогами (версия 223, П1): «Поступление» — пока есть что принять.
+  const money = useQuery({
+    ...contractorMoneyQuery(id, null),
+    enabled: archived && moneyOn && access.can('money'),
+  }).data;
+  const receiveOk = access.can('money') && (!archived || !!money?.canReceive);
 
   const tabs: CardTab[] = [
     { id: 'main', label: t('cp.card.tab.main'), icon: 'building' },
@@ -190,7 +198,9 @@ export function ContractorCardWindow(props: ContractorCardProps) {
     else go();
   };
   const close = () => guard(onClose);
-  const items = c ? actions(c, service, feeOn && !archived ? fees : undefined) : [];
+  const items = c
+    ? actions(c, service, feeOn ? fees : undefined, money?.canReceive ? money.taxOwed : null)
+    : [];
   const name = c?.name ?? initial?.name ?? '';
   const inn = c?.inn ?? initial?.inn ?? '';
   const regime = c ? c.regime?.name : initial?.regime;
@@ -269,7 +279,7 @@ export function ContractorCardWindow(props: ContractorCardProps) {
               {t('btn.done')}
             </button>
           ) : null}
-          {shownTab === 'money' && access.can('money') && !archived ? (
+          {shownTab === 'money' && receiveOk ? (
             <ReceiveAction contractorId={id} label={t('cp.card.act.receive')} />
           ) : null}
           {shownTab === 'fee' && feeAccept ? (

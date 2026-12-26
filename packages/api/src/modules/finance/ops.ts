@@ -6,6 +6,7 @@ import {
   lockMoneyContractor,
   lockOperation,
   moneyContractor,
+  movedMarks,
   operationCard,
   operationMonthClosed,
   receiptHasFee,
@@ -13,6 +14,7 @@ import {
   transferToEmployee,
   writeOff,
   type LockedOperation,
+  type MovedMarks,
   type Tx,
 } from '@buhuchet/db';
 import {
@@ -303,7 +305,8 @@ export function operationHandler(deps: ApiDeps): RouteHandler<typeof operationRo
             feeDeleteLock(tx, t, subject, { id: card.op.id, kind: card.op.kind }, card.contractor),
         ),
       ]);
-      return { card, fee, edit, del, filesOn: settings.features.files };
+      const moved = await movedMarks(tx, 'in', card.op, finScopeOf(subject));
+      return { card, fee, edit, del, moved, filesOn: settings.features.files };
     });
     if (!out) apiFail(404, 'not_found', 'Операция не найдена');
     c.header('Cache-Control', 'no-store');
@@ -318,6 +321,7 @@ function operationWindow(
     fee: boolean;
     edit: Awaited<ReturnType<typeof operationLock>>;
     del: Awaited<ReturnType<typeof operationLock>>;
+    moved: MovedMarks;
     filesOn: boolean;
   },
   subject: ReturnType<typeof subjectOf>,
@@ -378,6 +382,7 @@ function operationWindow(
         }
       : null,
     locks: { edit: out.edit, del: out.del },
+    moved: out.moved,
     deleteBlock: card.deleteBlock && {
       code: card.deleteBlock.code,
       available: card.deleteBlock.available,
@@ -470,7 +475,7 @@ export function deleteOperationHandler(
       if (lock) lockFail(lock);
       // Права на удаление — по области «Финансовых операций» (ТЗ «Окно оплаты» → «Права», прототип
       // `opLock`): контрагент уже найден в ней, отчёт оплаты отдельно не ограничивается.
-      await deleteOperation(tx, locked, reason, { scope: undefined, t });
+      await deleteOperation(tx, locked, reason, { scope: undefined, t, today: todayOf(deps) });
     });
     return c.json({ ok: true as const }, 200);
   };

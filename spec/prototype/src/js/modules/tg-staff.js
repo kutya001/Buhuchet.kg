@@ -47,7 +47,7 @@ tgAct('repFile',{change:true,perm:'changeStatus',scope:tgRepIn,stale:(u,id)=>!tg
 
 // Задачи (идея 3). Сообщение о новой задаче приходит исполнителю; нажимает исполнитель, постановщик получает сообщение о каждом нажатии
 const tgTaskOf=id=>TASKS.find(x=>x.id===id);
-const tgTaskIn=(u,id)=>{const t=tgTaskOf(id);return feat('tasks')&&!!t&&t.exec===u.id};
+const tgTaskIn=(u,id)=>{const t=tgTaskOf(id);return feat('tasks')&&!!t&&depNow(t.exec)===u.id};
 function tgTaskMsg(t,at){const s=tsOf(t);return {h:t.title,sub:tplFill('tgTask',{автор:empName(t.by)||'—',задача:t.title,срок:fmtD(t.date)}),t:s?tplFill('tgTaskRep',{правило:tsTextS(s)}):undefined,at,
   btns:[[...(t.status==='К выполнению'?[{t:tgBtnT('tgBtnTaskWork','Взять в работу'),act:'taskWork',arg:t.id}]:[]),{t:tgBtnT('tgBtnTaskDone','Выполнена'),act:'taskDone',arg:t.id}],
     [{t:tgBtnT('tgBtnTaskOpen','Открыть задачу'),url:`${TG_SITE}/tasks/mine?task=${t.id}`,go:()=>openTask(t)}]]}}
@@ -88,7 +88,7 @@ tgAct('confWhy',{change:true,perm:'repConfirm',scope:tgRepIn,stale:tgConfStale,
   reply:(u,id,p)=>{const r=tgRepOf(id),why=String(p.text||'').replace(/[()]/g,'').replace(/\s+/g,' ').trim().slice(0,500);if(!why)return {again:tplFill('tgAskNeedText',{})};
     if(tgConfOwn(r))return {say:tplFill('tgActConfOwn',{})};
     Object.assign(r,{status:'Требует исправления',fixWhy:why,fixBy:S.me,fixAt:nowStamp(),confAt:null,confBy:null,confNote:''});tgLog('r',r.id,`Статус: Сдан → Требует исправления (на исправление: ${why})`,r.cp);bellFix(r);
-    const e=EM[r.resp];if(tgLive(e))TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:e.short+' '+e.tg,org:ORG.name,kind:'Возврат на исправление',st:'Ожидает',tries:0,err:''});
+    const e=EM[depNow(r.resp)];if(tgLive(e))TG_LOG.unshift({id:TG_LOG.length+1,at:nowStamp(),to:e.short+' '+e.tg,org:ORG.name,kind:'Возврат на исправление',st:'Ожидает',tries:0,err:''});
     return {done:'↩ Возвращён',off:['confOk'],say:tplFill('tgConfBackOk',{отчёт:tgRepFull(r)})}}});
 // Сообщение ответственному о возврате: прежний текст шаблона и кнопки отчёта — исправил и сразу отметил «Сдан»
 function tgFixMsg(r,at){return {t:tplFill('tgFix',{отчёт:tgRepFull(r),причина:r.fixWhy||'—',автор:empName(r.fixBy)||'—'}),at,btns:[[{t:tgBtnT('tgBtnDone','Сдан'),act:'repDone',arg:r.id},tgOpenBtn(r)]]}}
@@ -98,11 +98,11 @@ function tgFixMsg(r,at){return {t:tplFill('tgFix',{отчёт:tgRepFull(r),пр�
 // Что утреннее напоминание скажет сотруднику: его несданные отчёты в днях напоминания (просрочено, сегодня, скоро) и налоги к оплате.
 // Им же считается строка «Сроки на сегодня» колокольчика (bell.js, пакет 16.11.2026, блок 3)
 function tgMine(u){const days=r=>{const o=ORG.types[r.t];return Math.max(0,...((o&&o.days)||ORG.remind||[]))};
-  const mine=visReports().filter(r=>r.resp===u.id&&tgRepOpen(r)&&!CPM[r.cp].archived&&diffDays(r.due,TODAY)<=days(r)).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.id-b.id);
+  const mine=visReports().filter(r=>depNow(r.resp)===u.id&&tgRepOpen(r)&&!cpMute(CPM[r.cp])&&diffDays(r.due,TODAY)<=days(r)).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.id-b.id);
   // Налоги к оплате: срок оплаты впереди, в пределах дней напоминания (задача Т3: раздел «Оплата налогов» утренней таблицы)
-  const pay=visReports().filter(r=>r.resp===u.id&&tgPayOpen(r)&&!CPM[r.cp].archived&&r.payDue>TODAY&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:a.payDue>b.payDue?1:a.id-b.id);
+  const pay=visReports().filter(r=>depNow(r.resp)===u.id&&tgPayOpen(r)&&!cpMute(CPM[r.cp])&&r.payDue>TODAY&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:a.payDue>b.payDue?1:a.id-b.id);
   // П5 (аудит 06.12.2026): «Уплата» без суммы (извещение не пришло) — по сроку уплаты и после него напоминание «Укажите сумму к уплате»
-  const ns=feat('taxpay')?visReports().filter(r=>r.resp===u.id&&tR(r).payOnly&&r.sum==null&&!r.superseded&&r.status!=='Не требуется'&&!CPM[r.cp].archived&&!!r.payDue&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:1):[];
+  const ns=feat('taxpay')?visReports().filter(r=>depNow(r.resp)===u.id&&tR(r).payOnly&&r.sum==null&&!r.superseded&&r.status!=='Не требуется'&&!cpMute(CPM[r.cp])&&!!r.payDue&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:1):[];
   return {mine,pay,ns,ov:mine.filter(r=>r.due<TODAY),td:mine.filter(r=>r.due===TODAY),bf:mine.filter(r=>r.due>TODAY)}}
 function tgStaffList(u){const at=tgnAt(),L=[{day:'Сегодня'}],list=rs=>rs.map(r=>`${tgRepName(r)} — ${CPM[r.cp].name}`).join(', ');
   if(feat('telegram')){
@@ -113,7 +113,7 @@ function tgStaffList(u){const at=tgnAt(),L=[{day:'Сегодня'}],list=rs=>rs.
       L.push(tgMornMsg({ov,td,by,pay,plain},at));
       mine.slice(0,TG_BTN_MAX).forEach(r=>L.push(tgRepMsg(r,at)));
       if(mine.length>TG_BTN_MAX)L.push({t:tplFill('tgMoreOnSite',{n:TG_BTN_MAX,ещё:mine.length-TG_BTN_MAX}),at:at,btns:[[{t:tgBtnT('tgBtnOpenReports','Открыть отчёты на сайте'),url:`${TG_SITE}/reports/all`}]]})}
-    const fx=visReports().filter(r=>r.resp===u.id&&r.status==='Требует исправления'&&r.fixWhy&&r.fixBy!==u.id&&(r.fixAt||'').slice(0,10)===TODAY&&!mine.slice(0,TG_BTN_MAX).includes(r));
+    const fx=visReports().filter(r=>depNow(r.resp)===u.id&&r.status==='Требует исправления'&&r.fixWhy&&r.fixBy!==u.id&&(r.fixAt||'').slice(0,10)===TODAY&&!mine.slice(0,TG_BTN_MAX).includes(r));
     fx.forEach(r=>L.push(tgFixMsg(r,(r.fixAt||'').slice(11)||at)));
     if(can('repConfirm')){const w=repWaitList().filter(r=>!tgConfOwn(r)&&!CPM[r.cp].archived).sort((a,b)=>(a.subAt||'')<(b.subAt||'')?-1:1);
       if(w.length){L.push({t:tplFill('tgConfHead',{n:w.length}),at:at});w.slice(0,TG_BTN_MAX).forEach(r=>L.push(tgConfMsg(r,at)));
@@ -122,7 +122,7 @@ function tgStaffList(u){const at=tgnAt(),L=[{day:'Сегодня'}],list=rs=>rs.
   if(feat('telegram')&&tgIsBoss(u)&&tgNotifyOn(u,'week')){const w=tgWeekMsg(u,at);if(w)L.push(w)}
   // «Напомнить» от руководителя: сотрудник видит своё просроченное списком
   if(feat('telegram')&&u.nudge&&u.nudge.day===TODAY&&tgOverOf(u.id).length)L.push(tgNudgeMsg(u,u.nudge.at||'09:00'));
-  if(feat('tasks'))TASKS.filter(t=>t.exec===u.id&&t.status==='К выполнению').slice(0,5).forEach(t=>L.push(tgTaskMsg(t,(t._ca||'').slice(0,10)===TODAY?(t._ca||'').slice(11):'09:00')));
+  if(feat('tasks'))TASKS.filter(t=>depNow(t.exec)===u.id&&t.status==='К выполнению').slice(0,5).forEach(t=>L.push(tgTaskMsg(t,(t._ca||'').slice(0,10)===TODAY?(t._ca||'').slice(11):'09:00')));
   // Сообщения о безопасности с кнопкой «Это не я» (задача Т4): приходят всегда, их нельзя отключить
   tgSecOf(u,u.tg).forEach(m=>L.push(m));
   return L}

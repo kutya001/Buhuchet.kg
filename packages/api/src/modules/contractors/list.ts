@@ -211,7 +211,9 @@ function rowBody(
     feeDebt: fee ? r.feeDebt : null,
     feeSoon: fee ? r.feeSoon : null,
     feeCharged: fee ? r.feeCharged : null,
+    feeAdvance: fee ? r.feeAdvance : null,
     free: r.free,
+    taxOwed: r.taxOwed,
     service,
     serviceSince: { at: r.serviceSince.at.toISOString(), by: r.serviceSince.by },
     audit: {

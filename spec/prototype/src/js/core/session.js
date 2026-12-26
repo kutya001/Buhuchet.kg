@@ -11,9 +11,26 @@ function can(p){if(isAdmin())return false;const u=me();if(u.role==='owner')retur
 const roleScope=r=>Object.fromEntries(SCOPE_GROUPS.map(g=>[g,(r&&r.scope&&r.scope[g])||'own']));
 function seeAll(g){if(isAdmin())return false;if(me().role==='owner'||can('viewAll'))return true;return roleScope(myRole())[g||'cps']==='all'}
 const feat=f=>!!ORG.features[f];
-const visCps=(all,g)=>{const a=seeAll(g||'cps');return CPS.filter(c=>(all||!c.archived)&&(a||c.resp===S.me))};
+// Заместитель (доработки 26.12.2026, П4): кто сегодня замещает сотрудника и чьи дела ведёт человек; проверяется при каждом обращении по датам
+const DEPS=DB.deputies||(DB.deputies=[]);
+const depFor=(id,day)=>DEPS.find(d=>d.st==='on'&&d.who===id&&d.from<=(day||TODAY)&&d.till>=(day||TODAY)&&EM[d.to]&&EM[d.to].active!==false)||null;
+const depWho=id=>{const l=DEPS.filter(d=>d.st==='on'&&d.to===id&&d.from<=TODAY&&d.till>=TODAY);return l.length&&(EM[id]||{}).active!==false?l.map(d=>d.who):[]};
+// Кому идут напоминания по делам сотрудника: заместителю, пока он замещает
+const depNow=id=>{const d=id&&depFor(id);return d?d.to:id};
+const isDep=id=>!!id&&id!==S.me&&depWho(S.me).includes(id);
+const isMine=id=>!!id&&(id===S.me||isDep(id));
+const depTxt=id=>isDep(id)?`замещаю ${empName(id)}`:'';
+const depRep=r=>isDep(r.resp)?r.resp:r.resp!==S.me&&isDep((CPM[r.cp]||{}).resp)?CPM[r.cp].resp:'';
+// «Алишер Т..» → «Алишер Т.»: сокращённое имя в конце предложения
+const dot1=s=>String(s).replace(/\.\.(?=\s|$)/g,'.');
+// В списках — значком впереди названия (полный текст — в столбце «Замещаю» и подсказке), в карточках — словами
+const depIc=id=>isDep(id)?`<span class="dep-ic" title="${esc(depTxt(id))}">${ic('users','sm')}</span>`:'';
+const depTag=id=>isDep(id)?` <span class="tag dep-tag">${esc(depTxt(id))}</span>`:'';
+// Архивный контрагент без напоминаний; у прежней карточки после перерегистрации незавершённые отчёты напоминают о себе (П6)
+const cpMute=c=>!!c.archived&&!c.newId;
+const visCps=(all,g)=>{const a=seeAll(g||'cps');return CPS.filter(c=>(all||!c.archived)&&(a||(g==='projects'?c.resp===S.me:isMine(c.resp))))};
 // «Свои» в «Отчетах для сдачи»: отчёты своих контрагентов (сотрудник — ответственный за контрагента) и отчёты, где он сам ответственный за отчёт (решение заказчика 27.10.2026, продукт п. А-2 «В»)
-const visReports=()=>{const a=seeAll('reports');return REPORTS.filter(r=>!r.superseded&&(a||r.resp===S.me||(CPM[r.cp]||{}).resp===S.me))};
+const visReports=()=>{const a=seeAll('reports');return REPORTS.filter(r=>!r.superseded&&(a||isMine(r.resp)||isMine((CPM[r.cp]||{}).resp)))};
 function born(o,who){o._cb=o._ub=who||S.me;o._ca=o._ua=nowStamp();return o}
 function touch(o){if(o){o._ub=S.me;o._ua=nowStamp()}return o}
 // ext — дополнительные поля записи истории, например sub — оплата внутри проекта или услуги

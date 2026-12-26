@@ -10,7 +10,7 @@ export interface StaffMenuRun {
   resetPassword: (e: Employee) => void;
   block: (e: Employee) => void;
   unblock: (e: Employee) => void;
-  transfer: (e: Employee) => void;
+  handover: (e: Employee) => void;
 }
 
 /**
@@ -22,9 +22,9 @@ export interface StaffMenuRun {
  * (красным) или у заблокированного — «Разблокировать». Где вести нельзя — у владельца организации,
  * у себя, у сотрудника с правами «выдаёт только владелец» и с ролью шире своей, — этих пунктов нет
  * (ТЗ, решение заказчика 27.10.2026: недоступные кнопки скрыты; прототип core/org.js, empLocked).
- * «Передать контрагентов» — с правом «Сотрудники и роли» у всех, кроме владельца, и у тех, кого вести
- * нельзя (как в прототипе — до проверки `empLocked`); без закреплённых контрагентов (`cps` — 0) —
- * бледным с причиной, число неизвестно (null) — доступно. `card` — меню кнопки «Действия» в
+ * «Передать дела» (версия 223, П3) — с правом «Сотрудники и роли» у всех, кроме владельца, и у тех, кого
+ * вести нельзя (как в прототипе — до проверки `empLocked`); что числится, узнают по нажатию
+ * (docs/deviations.md п. О-245). `card` — меню кнопки «Действия» в
  * карточке: без «Открыть карточку» и без «Изменить» — в карточке это отдельная кнопка (ТЗ
  * «Сотрудники»: «кнопкой «Изменить» в карточке сотрудника»).
  */
@@ -34,7 +34,6 @@ export function staffMenu({
   employeeId,
   t,
   run,
-  cps = () => null,
   card = false,
 }: {
   canManage: boolean;
@@ -44,8 +43,6 @@ export function staffMenu({
   employeeId: string | null;
   t: Translate;
   run: StaffMenuRun;
-  /** Сколько контрагентов закреплено за сотрудником; null — неизвестно. */
-  cps?: (e: Employee) => number | null;
   card?: boolean;
 }): (e: Employee) => ActionEntry[] {
   return (e) => {
@@ -57,22 +54,21 @@ export function staffMenu({
         ? []
         : [{ id: 'edit', label: t('staff.action.edit'), icon: 'edit', run: () => run.edit(e) }];
     if (!canManage) return open;
-    const transfer: ActionEntry[] = e.role.isOwner
+    const handover: ActionEntry[] = e.role.isOwner
       ? []
       : [
           {
-            id: 'transfer',
-            label: t('cp.transfer.title'),
+            id: 'handover',
+            label: t('staff.hand.title'),
             icon: 'refresh',
-            run: () => run.transfer(e),
-            ...(cps(e) === 0 ? { disabled: true, reason: t('cp.transfer.none') } : {}),
+            run: () => run.handover(e),
           },
         ];
-    if (!e.manageable) return [...open, ...edit, ...transfer];
+    if (!e.manageable) return [...open, ...edit, ...handover];
     return [
       ...open,
       ...edit,
-      ...transfer,
+      ...handover,
       {
         id: 'change-role',
         label: t('staff.action.change_role'),

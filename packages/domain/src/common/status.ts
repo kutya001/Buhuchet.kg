@@ -139,10 +139,12 @@ export const STATUS_SCALE_DEFS: Readonly<Record<StatusScaleKey, StatusScaleDef>>
   },
   project: {
     steps: ['planned', 'in_progress', 'done'],
-    side: { cancelled: { at: 2, tone: 'faint' } },
+    side: { paused: { at: 1, tone: 'part' }, cancelled: { at: 2, tone: 'faint' } },
     look: {
       planned: { tone: 'blue', icon: 'clock' },
       in_progress: { tone: 'yellow', icon: 'hourglass' },
+      // Версия 223, П9: пауза — вне шагов, ставится и снимается «Приостановить» и «Продолжить».
+      paused: { tone: 'purple', icon: 'pause' },
       done: { tone: 'green', icon: 'check' },
       cancelled: { tone: 'faint', icon: 'ban' },
     },

@@ -59,6 +59,7 @@ import {
   employees,
   files,
   gkedItems,
+  moneyAllocations,
   moneyOperations,
   oneOffServices,
   ownershipForms,
@@ -69,7 +70,6 @@ import {
   reports,
   reportTypeRegimes,
   reportTypes,
-  roles,
   singleTaxRates,
   statusHistory,
   taxBenefitOffices,
@@ -80,24 +80,14 @@ import {
 } from '../schema';
 import {
   contractorReportCount,
-  moveEmployeeReports,
   moveUnfinishedReports,
   redueContractorReports,
   statusDueRules,
-  unfinishedReportsCount,
-  unfinishedReportsOf,
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
-import { employeeBalance } from '../finance/finance-journal';
-import { openSeriesOf } from '../tasks/task-series';
-import {
-  moveContractorTasks,
-  moveEmployeeTasks,
-  openTasksOf,
-  openTasksOfContractors,
-} from '../tasks/tasks';
+import { moveContractorTasks } from '../tasks/tasks';
 
 /**
  * Модуль «Контрагенты»: контрагенты организации из контекста `withOrgContext` (RLS) с дополнительными
@@ -248,8 +238,12 @@ export interface ContractorRow {
   feeSoon: number | null;
   /** Есть начисление больше 0 (прототип `feeAccOk`); null — плата не видна. */
   feeCharged: boolean | null;
+  /** Аванс за обслуживание (версия 223, П8); null — плата не видна. */
+  feeAdvance: number | null;
   /** «Свободный остаток» (Н-98); null — столбца нет или контрагент вне области денег. */
   free: number | null;
+  /** Неоплаченные налоги архивного (версия 223, П1); null — не архивный или вне области денег. */
+  taxOwed: number | null;
   /** «Платит одной суммой»: налоги и обслуживание вместе (задача 2.21). */
   oneSum: boolean;
   /** «Файл при поступлении обязателен» (задача 2.19). */
@@ -358,6 +352,12 @@ function overdueCount(today: IsoDate): SQL<number> {
 const FREE_AVAILABLE = sql`(select coalesce(sum(case when ${moneyOperations.kind} in ('in', 'back', 'corr') then ${moneyOperations.amount} else -${moneyOperations.amount} end) filter (where ${moneyOperations.kind} <> 'xfer' and not ${moneyOperations.self}), 0) from ${moneyOperations} where ${moneyOperations.orgId} = ${contractors.orgId} and ${moneyOperations.contractorId} = ${contractors.id} and ${moneyOperations.cancelledAt} is null)`;
 const FREE_NEEDS = sql`(select coalesce(sum(greatest(0, ${reports.amount} - ${reports.paid})), 0) from ${reports} where ${reports.orgId} = ${contractors.orgId} and ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.act} <> 'sub' and ${reports.status} <> 'not_required' and ${reports.amount} > 0)`;
 export const CONTRACTOR_FREE = sql<number>`(select case when n.needs = 0 then n.avail else greatest(0, n.avail - n.needs) end from (select ${FREE_AVAILABLE} as avail, ${FREE_NEEDS} as needs) n)`;
+
+/**
+ * Неоплаченные налоги, которые ещё не получены (версия 223, П1): то же, что сумма `taxLeftOf` (money/money-tax.ts)
+ * по отчётам контрагента, одним выражением для списка. Совпадение проверяет тест.
+ */
+const ARCHIVED_TAX_OWED = sql<number>`(select coalesce(sum(greatest(0, r.amount - greatest(r.paid, coalesce((select sum(a.amount) from ${moneyAllocations} a join ${moneyOperations} o on o.id = a.operation_id where a.report_id = r.id and o.kind = 'in' and o.cancelled_at is null), 0)))), 0) from ${reports} r where r.org_id = ${contractors.orgId} and r.contractor_id = ${contractors.id} and not r.superseded and r.act <> 'sub' and r.status <> 'not_required' and r.amount > 0)`;
 
 /** Незавершённых отчётов (как при передаче дел): ещё не «Сдан» и не «Не требуется». */
 const OPEN_REPORTS = sql<number>`(select count(*)::int from ${reports} where ${reports.contractorId} = ${contractors.id} and not ${reports.superseded} and ${reports.status} not in ('submitted', 'not_required'))`;
@@ -519,10 +519,13 @@ function fromContractors(tx: Tx, fields: object, sf?: SQL, fd?: SQL | null) {
   return fd ? withSf.leftJoin(fd, sql`${FEE_DEBT.id} = ${contractors.id}`) : withSf;
 }
 
-/** Долг за обслуживание строки: 0, если долга нет (контрагента нет в таблице `fd`). */
-const FEE_DEBT_VALUE = sql<number>`coalesce(${FEE_DEBT.debt}, 0)`;
+/**
+ * Долг за обслуживание строки: 0, если долга нет (контрагента нет в таблице `fd`). У архивного — всё
+ * неоплаченное, и со сроком впереди: новых сроков у него не будет (версия 223, П1; прототип `cpOwed`).
+ */
+const FEE_DEBT_VALUE = sql<number>`coalesce(case when ${contractors.serviceStatus} = 'archived' then ${FEE_DEBT.owed} else ${FEE_DEBT.debt} end, 0)`;
 /** Досчитано задним числом со сроком впереди (доработки 10.12.2026, блок 2, пункт 6). */
-const FEE_SOON_VALUE = sql<number>`coalesce(${FEE_DEBT.soon}, 0)`;
+const FEE_SOON_VALUE = sql<number>`case when ${contractors.serviceStatus} = 'archived' then 0 else coalesce(${FEE_DEBT.soon}, 0) end`;
 /**
  * Столбец «Долг за обслуживание» — просроченный и досчитанный вместе (прототип v202: `feeDebt + feeSoon`);
  * красным — только просроченный, «Должники» — по нему же.
@@ -575,7 +578,9 @@ type RowData = Record<keyof ReturnType<typeof rowFields>, unknown> & {
   feeDebt?: unknown;
   feeSoon?: unknown;
   feeCharged?: unknown;
+  feeAdvance?: unknown;
   free?: unknown;
+  taxOwed?: unknown;
 } & Partial<Record<keyof ReturnType<typeof auditRowFields>, unknown>>;
 
 type PhoneCodes = Awaited<ReturnType<typeof phoneCodes>>;
@@ -620,7 +625,9 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     feeDebt: r.feeDebt == null ? null : Number(r.feeDebt),
     feeSoon: r.feeSoon == null ? null : Number(r.feeSoon),
     feeCharged: r.feeCharged == null ? null : Boolean(r.feeCharged),
+    feeAdvance: r.feeAdvance == null ? null : Number(r.feeAdvance),
     free: r.free == null ? null : Number(r.free),
+    taxOwed: r.taxOwed == null ? null : Number(r.taxOwed),
     oneSum: Boolean(r.oneSum),
     needReceiptFile: Boolean(r.needReceiptFile),
     needPayFile: Boolean(r.needPayFile),
@@ -892,6 +899,12 @@ function freeOf(free: { scope: SQL | undefined }): SQL<number | null> {
     : sql<number | null>`${CONTRACTOR_FREE}`;
 }
 
+/** Неоплаченные налоги архивного (`ARCHIVED_TAX_OWED`) в той же области, что «Свободный остаток». */
+const taxOwedOf = (free: { scope: SQL | undefined }): SQL<number | null> =>
+  sql<
+    number | null
+  >`case when ${and(sql`${contractors.serviceStatus} = 'archived'`, free.scope)} then ${ARCHIVED_TAX_OWED} end`;
+
 /**
  * Вкладки модуля (прототип cpsTabs): все контрагенты в области, закреплённые за собой и «Должники» —
  * с долгом за обслуживание (только тем, кто видит плату).
@@ -944,7 +957,8 @@ function listScope(query: Pick<ListQuery, 'filters'>, o: ContractorListOptions):
   const parts: (SQL | undefined)[] = [o.scope];
   if (o.tab === 'mine') parts.push(eq(contractors.responsibleEmployeeId, o.employeeId));
   if (o.tab === 'debtors') parts.push(o.fee ? sql`${FEE_DEBT_VALUE} > 0` : sql`false`);
-  if (!o.archived && !Object.hasOwn(query.filters, 'service'))
+  // Архивный с долгом виден на вкладке «Должники» (версия 223, П1).
+  if (!o.archived && o.tab !== 'debtors' && !Object.hasOwn(query.filters, 'service'))
     parts.push(ne(contractors.serviceStatus, 'archived'));
   return and(...parts);
 }
@@ -967,9 +981,14 @@ export async function listContractorsPage(
     ...auditRowFields(o.today, o.audit),
     ...SOCFUND_ROW,
     ...(tables.fd
-      ? { feeDebt: FEE_DEBT_VALUE, feeSoon: FEE_SOON_VALUE, feeCharged: FEE_CHARGED_VALUE }
+      ? {
+          feeDebt: FEE_DEBT_VALUE,
+          feeSoon: FEE_SOON_VALUE,
+          feeCharged: FEE_CHARGED_VALUE,
+          feeAdvance: sql<number>`coalesce(${FEE_DEBT.advance}, 0)`,
+        }
       : {}),
-    ...(o.free ? { free: freeOf(o.free) } : {}),
+    ...(o.free ? { free: freeOf(o.free), taxOwed: taxOwedOf(o.free) } : {}),
   };
   const page = await selectListPage({
     query,
@@ -1049,7 +1068,8 @@ export async function exportContractors(
 
 /**
  * Счётчики вкладок (прототип cpsTabs): «Все» — в области, «Мои контрагенты» — свои, «Должники» — в
- * области с долгом за обслуживание (null — плата не видна: `fee` не передан); без архива.
+ * области с долгом за обслуживание, и архивные (null — плата не видна: `fee` не передан); «Все» и «Мои» — без
+ * архива.
  */
 export async function contractorTabCounts(
   tx: Tx,
@@ -1070,7 +1090,7 @@ export async function contractorTabCounts(
       .select({ n: count() })
       .from(contractors)
       .innerJoin(fd, sql`${FEE_DEBT.id} = ${contractors.id}`)
-      .where(and(live, scope, sql`${FEE_DEBT.debt} > 0`));
+      .where(and(scope, sql`${FEE_DEBT_VALUE} > 0`));
     debtors = Number(row?.n ?? 0);
   }
   return { all: Number(all?.n ?? 0), mine: Number(mine?.n ?? 0), debtors };
@@ -1093,6 +1113,8 @@ export interface ContractorSummary {
    * сумма долгов; null — плата не видна.
    */
   debtors: { count: number; sum: number } | null;
+  /** «В архиве с долгом» (версия 223, П1): сколько и сумма; null — плата не видна. */
+  archivedDebtors: { count: number; sum: number } | null;
   /**
    * «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2): постоянные не в архиве без ставок
    * в журнале тарифов; null — плата не видна.
@@ -1127,12 +1149,14 @@ export async function contractorSummary(
       paused: n(sql`${contractors.serviceStatus} = 'paused'`),
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
-      debtors: n(sql`${live} and ${debt} > 0`),
-      noFee: n(sql`${live} and ${contractors.kind} = 'regular' and ${NO_TARIFF}`),
-      debtSum:
-        sql<number>`coalesce(sum(case when ${live} then ${debt} else 0 end), 0)::bigint`.mapWith(
+      debtors: n(sql`${debt} > 0`),
+      arcDebtors: n(sql`not ${live} and ${debt} > 0`),
+      arcDebtSum:
+        sql<number>`coalesce(sum(case when ${live} then 0 else ${debt} end), 0)::bigint`.mapWith(
           Number,
         ),
+      noFee: n(sql`${live} and ${contractors.kind} = 'regular' and ${NO_TARIFF}`),
+      debtSum: sql<number>`coalesce(sum(${debt}), 0)::bigint`.mapWith(Number),
     })
     .from(contractors)
     .leftJoin(sf, sql`${SOCFUND_LIST.id} = ${contractors.id}`)
@@ -1153,6 +1177,7 @@ export async function contractorSummary(
     oneoff: r.oneoff,
     archived: r.archived,
     debtors: fd ? { count: r.debtors, sum: r.debtSum } : null,
+    archivedDebtors: fd ? { count: r.arcDebtors, sum: r.arcDebtSum } : null,
     noFee: o.fee ? r.noFee : null,
   };
 }
@@ -1804,14 +1829,15 @@ const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringif
  * каждому — запись истории «Ответственный: было → стало». Тот же ответственный — без изменений. Все
  * контрагенты должны быть в области и не в архиве. Незавершённые отчёты, открытые задачи и деньги
  * переходят вместе с контрагентом в этой же транзакции. `bulk` — из окна «Изменить параметры» у
- * выбранных: в истории — пометка «массовое изменение» полем `bulk`.
+ * выбранных: в истории — пометка «массовое изменение» полем `bulk`. `handover` — из «Передать дела»:
+ * пометка «передача дел», а с `archived` переходят и архивные (версия 223, П3).
  */
 export async function assignContractors(
   tx: Tx,
   ids: readonly string[],
   employeeId: string,
   scope: SQL | undefined,
-  options: { bulk?: boolean } = {},
+  options: { bulk?: boolean; handover?: boolean; archived?: boolean } = {},
 ): Promise<{ changed: number; archived: string[] }> {
   const wanted = [...new Set(ids)];
   const bad = wanted.find((id) => !UUID_RE.test(id));
@@ -1836,7 +1862,9 @@ export async function assignContractors(
       wanted.find((id) => !found.has(id))!,
     );
   }
-  const archived = locked.filter((r) => r.serviceStatus === 'archived').map((r) => r.id);
+  const archived = options.archived
+    ? []
+    : locked.filter((r) => r.serviceStatus === 'archived').map((r) => r.id);
   if (archived.length) return { changed: 0, archived };
   const moving = locked.filter((r) => r.responsibleEmployeeId !== employeeId);
   if (moving.length === 0) return { changed: 0, archived: [] };
@@ -1863,6 +1891,7 @@ export async function assignContractors(
       changes: [
         { field: 'responsibleEmployeeId', from: r.responsibleEmployeeId, to: employeeId },
         ...(options.bulk ? [{ field: 'bulk', to: true }] : []),
+        ...(options.handover ? [{ field: 'handover', to: true }] : []),
       ],
       contractorId: r.id,
     })),
@@ -1886,95 +1915,26 @@ export async function assignContractors(
   return { changed: moving.length, archived: [] };
 }
 
-/** Контрагенты сотрудника на обслуживании (не в архиве) — для передачи дел. */
-async function employeeContractorIds(tx: Tx, employeeId: string): Promise<string[]> {
-  const rows = await tx
-    .select({ id: contractors.id })
+export interface EmployeeContractor {
+  id: string;
+  name: string;
+  archived: boolean;
+}
+
+/** Контрагенты сотрудника, в том числе архивные, — для «Передать дела». */
+export async function employeeContractors(
+  tx: Tx,
+  employeeId: string,
+): Promise<EmployeeContractor[]> {
+  return tx
+    .select({
+      id: contractors.id,
+      name: contractors.name,
+      archived: sql<boolean>`${contractors.serviceStatus} = 'archived'`,
+    })
     .from(contractors)
-    .where(
-      and(
-        eq(contractors.responsibleEmployeeId, employeeId),
-        ne(contractors.serviceStatus, 'archived'),
-      ),
-    );
-  return rows.map((r) => r.id);
-}
-
-/**
- * Что перейдёт при передаче дел (прототип transferDlg): число контрагентов, открытые задачи по ним,
- * незавершённые отчёты (`unfinishedReportsCount`) и «Кому» по умолчанию — активный сотрудник с ролью
- * из шаблона «Главный бухгалтер», иначе первый активный, кроме самого сотрудника. Деньги добавит их задача.
- */
-export async function transferPreview(
-  tx: Tx,
-  fromEmployeeId: string,
-): Promise<{ contractors: number; tasks: number; reports: number; defaultTo: string | null }> {
-  const ids = await employeeContractorIds(tx, fromEmployeeId);
-  const candidates = await tx
-    .select({ id: employees.id, chief: sql<boolean>`${roles.templateCode} = 'chief'` })
-    .from(employees)
-    .innerJoin(roles, eq(roles.id, employees.roleId))
-    .where(and(eq(employees.active, true), ne(employees.id, fromEmployeeId)))
-    .orderBy(asc(employees.createdAt), asc(employees.id));
-  const to = candidates.find((c) => c.chief) ?? candidates[0];
-  return {
-    contractors: ids.length,
-    tasks: await openTasksOfContractors(tx, ids, fromEmployeeId),
-    reports: await unfinishedReportsCount(tx, ids, fromEmployeeId),
-    defaultTo: to?.id ?? null,
-  };
-}
-
-/**
- * Передача дел (ТЗ «Передача дел»): все контрагенты сотрудника на обслуживании переходят к другому —
- * каждый с записью истории. Права «Сотрудники и роли» достаточно, область не сужает.
- */
-export async function transferContractors(
-  tx: Tx,
-  fromEmployeeId: string,
-  toEmployeeId: string,
-): Promise<number> {
-  const ids = await employeeContractorIds(tx, fromEmployeeId);
-  const { changed } = await assignContractors(tx, ids, toEmployeeId, undefined);
-  return changed;
-}
-
-/** Что числится за сотрудником и перейдёт к другому целиком (смена владельца организации, В3). */
-export interface EmployeeWork {
-  contractors: number;
-  /** Незавершённые отчёты — по любым контрагентам. */
-  reports: number;
-  /** Открытые задачи, с контрагентом и без. */
-  tasks: number;
-  series: number;
-  /** Деньги его контрагентов на его счёте, тыйыны. */
-  money: number;
-}
-
-export async function employeeWork(tx: Tx, employeeId: string): Promise<EmployeeWork> {
-  const ids = await employeeContractorIds(tx, employeeId);
-  const mine = ids.length ? inArray(contractors.id, ids) : sql`false`;
-  const [balance] = await tx
-    .select({ money: employeeBalance(mine) })
-    .from(employees)
-    .where(eq(employees.id, employeeId));
-  return {
-    contractors: ids.length,
-    reports: await unfinishedReportsOf(tx, employeeId),
-    tasks: await openTasksOf(tx, employeeId),
-    series: await openSeriesOf(tx, employeeId),
-    money: Number(balance?.money ?? 0),
-  };
-}
-
-/**
- * Передать всё: контрагентов — по правилам «Передать контрагентов» (`transferContractors`, вместе с их
- * отчётами, задачами и деньгами), затем оставшиеся за сотрудником отчёты, задачи и серии.
- */
-export async function transferEmployeeWork(tx: Tx, from: string, to: string): Promise<void> {
-  await transferContractors(tx, from, to);
-  await moveEmployeeReports(tx, from, to);
-  await moveEmployeeTasks(tx, from, to);
+    .where(eq(contractors.responsibleEmployeeId, employeeId))
+    .orderBy(sql`${contractors.name} collate app.ru_natural`, contractors.id);
 }
 
 /**
@@ -2024,7 +1984,9 @@ export async function employeeActive(tx: Tx, id: string): Promise<boolean | null
   const [row] = await tx
     .select({ active: employees.active })
     .from(employees)
-    .where(eq(employees.id, id));
+    .where(eq(employees.id, id))
+    // Назначение и «Заблокировать» одновременно: одно ждёт другого, дела не остаются за заблокированным.
+    .for('share');
   return row ? row.active : null;
 }
 

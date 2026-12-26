@@ -16,6 +16,7 @@ import {
   type MonthPlanQuick,
   type MonthReceiveOffer,
 } from '@buhuchet/domain';
+import { reportReceivable } from '../money/report-money';
 import { ContractorMonthPaySent, ListValues, ReportList, type ReportRow } from '@buhuchet/shared';
 import {
   ActionMenu,
@@ -599,7 +600,9 @@ export function ContractorReportMonths({
     [query.data, taxpay, quick, showClosed, lastMonth],
   );
   // «Принять деньги» за месяц и за весь период (прототип `rmRecvOn`).
-  const receiveFor = receiveShown({ taxpay, canReceive: !!reports.receiveFor, archived })
+  // У архивного — пока под его отчёты получено не всё (версия 223, П1).
+  const owed = (query.data ?? []).filter(reportReceivable).length;
+  const receiveFor = receiveShown({ taxpay, canReceive: !!reports.receiveFor, archived, owed })
     ? reports.receiveFor
     : null;
   const takeMoney = receiveFor

@@ -30,6 +30,12 @@ import {
   uploadOwnPhotoRoute,
 } from './photo';
 import {
+  handoverHandler,
+  handoverPreviewHandler,
+  handoverPreviewRoute,
+  handoverRoute,
+} from './handover';
+import {
   blockEmployeeHandler,
   blockEmployeeRoute,
   unblockEmployeeHandler,
@@ -39,8 +45,8 @@ import {
 } from './update';
 
 /**
- * Модуль «Сотрудники»: список (значения для фильтра, выгрузка в Excel, счётчики вкладок), карточка, создание, правка и смена роли, блокировка, сброс пароля; своё отображаемое имя и фото в «Мой профиль»; «Попросить дополнить профиль».
- * Роли — модуль `roles`; передача контрагентов, счёт и уровень знаний — их модули.
+ * Модуль «Сотрудники»: список (значения для фильтра, выгрузка в Excel, счётчики вкладок), карточка, создание, правка и смена роли, блокировка, «Передать дела», сброс пароля; своё отображаемое имя и фото в «Мой профиль»; «Попросить дополнить профиль».
+ * Роли — модуль `roles`; счёт и уровень знаний — их модули.
  */
 export function staffModule(deps: ApiDeps) {
   return (
@@ -57,6 +63,8 @@ export function staffModule(deps: ApiDeps) {
       .openapi(updateEmployeeRoute, updateEmployeeHandler(deps))
       .openapi(blockEmployeeRoute, blockEmployeeHandler(deps))
       .openapi(unblockEmployeeRoute, unblockEmployeeHandler(deps))
+      .openapi(handoverPreviewRoute, handoverPreviewHandler(deps))
+      .openapi(handoverRoute, handoverHandler(deps))
       .openapi(resetEmployeePasswordRoute, resetEmployeePasswordHandler(deps))
       .openapi(displayNameRoute, displayNameHandler(deps))
       .openapi(uploadOwnPhotoRoute, uploadOwnPhotoHandler(deps))

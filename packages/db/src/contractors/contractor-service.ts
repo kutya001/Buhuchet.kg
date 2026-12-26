@@ -1,8 +1,10 @@
 import {
   addMonths,
-  archivePeriods,
+  archivePeriodsAt,
   cancelPlannedPause,
+  changedMonths,
   contractorFees,
+  feeImpactBetween,
   formatText,
   inService,
   lateAfterChange,
@@ -18,6 +20,7 @@ import {
   reportAfterFeeOff,
   RecordChangedError,
   RecordNotFoundError,
+  reportAfterPastChange,
   reportAfterServiceChange,
   restoredOnFill,
   resume,
@@ -27,8 +30,9 @@ import {
   tariffAt,
   toOneoffPeriods,
   toRegularPeriods,
-  unarchivePeriods,
+  unarchivePeriodsAt,
   type ContractorGkedConfirmation,
+  type FeeImpact,
   type HistoryChange,
   type HistoryValue,
   type IsoDate,
@@ -39,7 +43,7 @@ import {
   type TariffPeriod,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, gt, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { feeSubject, saveFeeLate } from '../fees/fees';
 import { writeHistory } from '../history';
@@ -51,7 +55,7 @@ import {
   deleteDroppableReports,
   droppableReportIds,
 } from '../reports/reports';
-import { assignments, contractors, contractorTariffs, reports } from '../schema';
+import { assignments, contractors, contractorTariffs, reports, reportTypes } from '../schema';
 import {
   dateOfMonth,
   feeOffMonthsOf,
@@ -95,18 +99,24 @@ export class ContractorRegularError extends Error {
   }
 }
 
-/** Действие с обслуживанием. Месяцы — «2026-11». */
+/**
+ * Действие с обслуживанием. Месяцы — «2026-11». Прошлый месяц (версия 223, П2) — только с `past` у приостановки и
+ * возобновления и с явным `end`/`from` у архива и возврата: право «Менять журнал тарифов» и причину проверяет тот,
+ * кто зовёт; без них правило отказывает, поэтому массовое окно и ИИ прошлое не меняют.
+ */
 export type ServiceAction =
-  | { kind: 'pause'; from: YearMonth; resume: YearMonth | null; reason: string }
-  | { kind: 'resume'; from: YearMonth }
+  | { kind: 'pause'; from: YearMonth; resume: YearMonth | null; reason: string; past?: boolean }
+  | { kind: 'resume'; from: YearMonth; reason?: string; past?: boolean }
   | { kind: 'cancel_pause'; reason?: string }
   | { kind: 'rollback'; reason: string; fill: readonly YearMonth[] }
   /** Возобновление через ИИ отменили (доработки 25.12.2026, П16): периоды — прежние. */
   | { kind: 'restore'; reason: string; periods: readonly ServicePeriodRow[] }
-  | { kind: 'archive' }
+  /** `end` — последний месяц обслуживания; нет — идущий. */
+  | { kind: 'archive'; end?: YearMonth; reason?: string }
   /** «Перевести в разовые» с месяца (доработки 25.12.2026, часть 2, П2). */
   | { kind: 'to_oneoff'; from: YearMonth; reason: string }
-  | { kind: 'unarchive' }
+  /** `from` — обслуживать с месяца; нет — с идущего. */
+  | { kind: 'unarchive'; from?: YearMonth; reason?: string }
   | {
       kind: 'to_regular';
       from: YearMonth;
@@ -151,6 +161,21 @@ export interface ServiceEffect {
   created: number;
   /** Открытых отчётов у контрагента после действия (прототип unarchiveCp: «открытых отчётов: N»). */
   open: number;
+}
+
+/** Действие меняет прошедшие месяцы (версия 223, П2). */
+export function changesPast(action: ServiceAction, month: YearMonth): boolean {
+  switch (action.kind) {
+    case 'pause':
+    case 'resume':
+      return action.from < month;
+    case 'archive':
+      return action.end !== undefined && action.end < month;
+    case 'unarchive':
+      return action.from !== undefined && action.from < month;
+    default:
+      return false;
+  }
 }
 
 const fill = (text: string, params: Record<string, string>) => formatText(text, params);
@@ -218,16 +243,30 @@ function plan(
   if (action.kind === 'unarchive') {
     if (!archived) throw new ContractorNotArchivedError(cp.id);
     return {
-      periods: withReasons(unarchivePeriods(cp.periods, oneOff, month), cp.periods),
+      periods: withReasons(
+        unwrap(
+          unarchivePeriodsAt(
+            cp.periods,
+            oneOff,
+            action.from ?? month,
+            month,
+            cp.startDate.slice(0, 7),
+          ),
+        ),
+        cp.periods,
+      ),
       archived: false,
       oneOff,
-      set: {},
+      // Возвращённая карточка снова своя: «в паре с новой» она больше не считается (миграция 0217).
+      set: { closingMonth: null },
     };
   }
   if (archived) throw new ContractorArchivedError(cp.id);
   if (action.kind === 'archive') {
     return {
-      periods: native ? cp.periods : withReasons(archivePeriods(cp.periods, month), cp.periods),
+      periods: native
+        ? cp.periods
+        : withReasons(unwrap(archivePeriodsAt(cp.periods, action.end ?? month, month)), cp.periods),
       archived: true,
       oneOff,
       set: {},
@@ -273,7 +312,7 @@ function plan(
   switch (action.kind) {
     case 'pause': {
       const next = withReasons(
-        unwrap(pause(cp.periods, action.from, action.resume, month)),
+        unwrap(pause(cp.periods, action.from, action.resume, month, action.past)),
         cp.periods,
       );
       // Причина — у периода, который закончился перед приостановкой.
@@ -288,7 +327,12 @@ function plan(
     }
     case 'resume':
       return {
-        periods: withReasons(unwrap(resume(cp.periods, action.from, month)), cp.periods),
+        periods: withReasons(
+          unwrap(
+            resume(cp.periods, action.from, month, action.past ? cp.startDate.slice(0, 7) : null),
+          ),
+          cp.periods,
+        ),
         archived: false,
         oneOff,
         set: {},
@@ -458,7 +502,13 @@ export async function setReportStatuses(
 /** Отчёты после изменения периодов (прототип applyService и archiveDlg). */
 async function applyToReports(
   tx: Tx,
-  cp: { id: string; archived: boolean; periods: readonly ServicePeriod[] },
+  cp: {
+    id: string;
+    archived: boolean;
+    periods: readonly ServicePeriod[];
+    /** Периоды до действия прошлым месяцем: задетые им отчёты меняются с любым сроком (версия 223, П2). */
+    before?: readonly ServicePeriod[];
+  },
   context: { action: ServiceAction; today: IsoDate; texts: ServiceTexts },
 ): Promise<Pick<ServiceEffect, 'notRequired' | 'restored'>> {
   const { action, today, texts } = context;
@@ -468,6 +518,11 @@ async function applyToReports(
   const filled: typeof rows = [];
   for (const r of rows) {
     const report = serviceReport(r);
+    const past = cp.before ? reportAfterPastChange(report, cp.before, cp) : null;
+    if (past) {
+      (past === 'not_required' ? off : on).push(r);
+      continue;
+    }
     if (action.kind === 'archive') {
       if (notRequiredOnArchive(report, cp.periods, today)) off.push(r);
       continue;
@@ -712,6 +767,9 @@ function statusReason(action: ServiceAction, to: ServiceState, texts: ServiceTex
       return to === 'paused'
         ? fill(texts.regularFrom, { month: monthLabelGen(action.from) })
         : null;
+    case 'archive':
+    case 'unarchive':
+      return action.reason || null;
     default:
       return null;
   }
@@ -743,9 +801,11 @@ export async function changeService(
     throw new RecordChangedError('contractor', contractorId, cp.version);
   }
   const kindChange = action.kind === 'to_oneoff' || action.kind === 'to_regular';
-  // Плата до смены вида: сумма, начисленная задним числом, получит свой срок, а оплата не останется без месяца.
-  const fee = kindChange ? await feeSubject(tx, contractorId, undefined) : null;
-  const next = plan(cp, action, month, !!fee?.payments.length);
+  const past = changesPast(action, month);
+  // Плата до смены вида или правки прошлого: сумма, начисленная задним числом, получит свой срок, а оплата не
+  // останется без месяца.
+  const fee = kindChange || past ? await feeSubject(tx, contractorId, undefined) : null;
+  const next = plan(cp, action, month, kindChange && !!fee?.payments.length);
   // Статус в базе (его сверяет с периодами задача по расписанию) — «было» в истории статусов.
   const before = cp.serviceStatus as ServiceState;
   const after = serviceState(next, month);
@@ -800,6 +860,8 @@ export async function changeService(
     reason: 'reason' in action ? action.reason || null : null,
   });
 
+  const offMonths =
+    (await feeOffMonthsOf(tx, [contractorId], { forReports: true })).get(contractorId) ?? [];
   // У разового отчёты заводят вручную: действия с обслуживанием их не меняют; перевод в разовые — меняет.
   const reportsEffect =
     next.oneOff && action.kind !== 'to_oneoff'
@@ -810,11 +872,8 @@ export async function changeService(
             id: contractorId,
             archived: next.archived,
             // Месяцы «Без обслуживания» остаются без отчётов и после возобновления (доработки 10.12.2026, блок 3).
-            periods: periodsWithoutOff(
-              next.periods,
-              (await feeOffMonthsOf(tx, [contractorId], { forReports: true })).get(contractorId) ??
-                [],
-            ),
+            periods: periodsWithoutOff(next.periods, offMonths),
+            ...(past ? { before: periodsWithoutOff(cp.periods, offMonths) } : {}),
           },
           { action, today, texts },
         );
@@ -830,6 +889,15 @@ export async function changeService(
       });
       created += fresh;
     }
+    // Возврат и возобновление прошлым месяцем: недостающие отчёты этих месяцев — и с прошедшим сроком (версия 223, П2).
+    if (past) {
+      const { added } = changedMonths(cp.periods, next.periods, month);
+      created += await createMonthReports(tx, {
+        contractorId,
+        months: added.filter((m) => !offMonths.includes(m)),
+        today,
+      });
+    }
   }
   const [{ open }] = (await tx
     .select({ open: sql<number>`count(*)::int` })
@@ -842,6 +910,119 @@ export async function changeService(
       ),
     )) as [{ open: number }];
   return { ...reportsEffect, created, open };
+}
+
+/** «Что изменится» от действия с обслуживанием (версия 223, П2). */
+export interface ServiceImpact {
+  /** Начисления по месяцам, долг и аванс до и после. */
+  fee: Omit<FeeImpact, 'after'>;
+  reports: Pick<ServiceEffect, 'notRequired' | 'restored' | 'created'> & {
+    /** Из вернувшихся и созданных — со сроком в прошлом. */
+    overdue: number;
+  };
+  /** Сданные отчёты месяцев, которые перестанут обслуживаться: останутся сданными. */
+  submitted: {
+    id: string;
+    type: string;
+    period: (typeof reports.$inferSelect)['period'];
+    periodStart: IsoDate;
+    eventDate: IsoDate | null;
+  }[];
+}
+
+/** Прерывает транзакцию пробы: всё записанное в ней отменяется. */
+class ImpactReady extends Error {
+  constructor(readonly impact: ServiceImpact) {
+    super('service impact');
+  }
+}
+
+/**
+ * «Что изменится» до сохранения (версия 223, П2): выполняет то же `changeService` во вложенной транзакции и отменяет
+ * её — окно не может разойтись с сохранением. Отказы правил — те же ошибки.
+ */
+export async function serviceImpact(
+  tx: Tx,
+  contractorId: string,
+  action: ServiceAction,
+  context: { today: IsoDate; scope: SQL | undefined; texts: ServiceTexts },
+): Promise<ServiceImpact> {
+  const month = context.today.slice(0, 7);
+  const openOf = async (q: Tx) =>
+    q
+      .select({ id: reports.id, due: reports.dueDate })
+      .from(reports)
+      .where(
+        and(
+          eq(reports.contractorId, contractorId),
+          eq(reports.superseded, false),
+          inArray(reports.status, [...OPEN_REPORT_STATUSES]),
+        ),
+      );
+  try {
+    await tx.transaction(async (probe) => {
+      const before = await feeSubject(probe, contractorId, context.scope);
+      if (!before) throw new RecordNotFoundError('contractor', contractorId);
+      const was = new Set((await openOf(probe)).map((x) => x.id));
+      const effect = await changeService(probe, contractorId, action, {
+        ...context,
+        version: null,
+      });
+      const after = (await feeSubject(probe, contractorId, undefined))!;
+      const { after: _after, ...fee } = feeImpactBetween(
+        before.subject,
+        { ...after.subject, late: before.subject.late },
+        before.payments,
+        context.today,
+      );
+      const overdue = (await openOf(probe)).filter((x) => !was.has(x.id) && x.due < context.today);
+      const { removed } = changedMonths(before.subject.periods, after.subject.periods, month);
+      const submitted = removed.length ? await submittedOf(probe, contractorId) : [];
+      throw new ImpactReady({
+        fee,
+        reports: {
+          notRequired: effect.notRequired,
+          restored: effect.restored,
+          created: effect.created,
+          overdue: overdue.length,
+        },
+        submitted: submitted.filter((r) => {
+          const last = periodEnd({
+            period: r.period,
+            start: r.periodStart,
+            event: r.eventDate,
+          }).slice(0, 7);
+          return removed.some((m) => r.periodStart.slice(0, 7) <= m && m <= last);
+        }),
+      });
+    });
+  } catch (err) {
+    if (err instanceof ImpactReady) return err.impact;
+    throw err;
+  }
+  throw new Error('serviceImpact: проба не прервана');
+}
+
+/** Сданные отчёты контрагента (последние версии) по порядку периодов. */
+async function submittedOf(tx: Tx, contractorId: string): Promise<ServiceImpact['submitted']> {
+  return tx
+    .select({
+      id: reports.id,
+      type: reportTypes.shortName,
+      period: reports.period,
+      periodStart: reports.periodStart,
+      eventDate: reports.eventDate,
+    })
+    .from(reports)
+    .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
+    .where(
+      and(
+        eq(reports.contractorId, contractorId),
+        eq(reports.superseded, false),
+        isNotNull(reports.submittedOn),
+      ),
+    )
+    .orderBy(reports.periodStart, reportTypes.shortName);
 }
 
 /** Отчёт глазами правил обслуживания (`ServiceReport` домена). */

@@ -33,6 +33,7 @@ export * from './finance';
 export * from './projects';
 export * from './kpi';
 export * from './files';
+export * from './contractor-lists';
 export * from './datamart';
 export * from './datamart-dash';
 export * from './ai';

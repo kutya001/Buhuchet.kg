@@ -31,6 +31,7 @@ import {
   useToast,
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
+import { MovedFromNote, MovedPill, MovedToNote, useOperationMove } from './operation-move';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { ApiFailure } from '../api-client';
 import { openContractorCard } from '../contractors/card-store';
@@ -45,6 +46,7 @@ import { WhyButton } from './finance-dialogs';
 import { serviceHistoryText } from './finance-history';
 import { OpHistoryFold, OpMoreButton, OpWindowSub } from './op-window-parts';
 import { ServiceBonusBox } from './service-bonuses';
+import { ServiceRefundDialog, type RefundService } from './refund-dialog';
 import { serviceCardQuery, servicePaymentQuery } from './service-data';
 import {
   ServiceDeleteDialog,
@@ -124,6 +126,7 @@ export type ServiceAction =
         left: number;
       };
     }
+  | { act: 'refund'; service: RefundService }
   | { act: 'edit'; id: string }
   | { act: 'delete'; id: string }
   | { act: 'payment'; id: string }
@@ -153,6 +156,8 @@ export function ServiceActionDialog({
     return (
       <ServicePayDialog service={action.service} open={open} onClose={onClose} onDone={refresh} />
     );
+  if (action.act === 'refund')
+    return <ServiceRefundDialog service={action.service} open={open} onClose={onClose} />;
   if (action.act === 'payment-edit' || action.act === 'payment-delete')
     return (
       <PaymentById
@@ -248,7 +253,14 @@ export function serviceMenu(
       pay: { text: string } | null;
     };
   },
-  run: { pay: () => void; edit: () => void; del: () => void; card: () => void },
+  run: {
+    pay: () => void;
+    /** «Возврат по услуге» — когда по ней что-то получено (версия 223, П8). */
+    refund?: () => void;
+    edit: () => void;
+    del: () => void;
+    card: () => void;
+  },
 ): ActionEntry[] {
   const card: ActionEntry = {
     id: 'card',
@@ -266,6 +278,16 @@ export function serviceMenu(
       reason: s.locks.pay?.text,
       run: run.pay,
     },
+    ...(run.refund
+      ? [
+          {
+            id: 'refund',
+            label: t('fin.back.svc'),
+            icon: 'refresh',
+            run: run.refund,
+          } satisfies ActionEntry,
+        ]
+      : []),
     {
       id: 'edit',
       label: t('fin.op.edit'),
@@ -327,6 +349,19 @@ export function ServiceCardDialog({
         contractor: s.contractor.name,
         contractorId: s.contractor.id,
         left,
+      },
+    });
+
+  const refund = () =>
+    s &&
+    open1({
+      act: 'refund',
+      service: {
+        id: s.id,
+        name: s.name,
+        contractor: s.contractor.name,
+        contractorId: s.contractor.id,
+        paid: s.paid,
       },
     });
 
@@ -422,6 +457,7 @@ export function ServiceCardDialog({
                 { contractorId: s.contractor.id, deleted: !!s.deleted, locks: s.locks },
                 {
                   pay,
+                  refund: s.canRefund ? refund : undefined,
                   edit: () => open1({ act: 'edit', id: s.id }),
                   del: () => open1({ act: 'delete', id: s.id }),
                   card: openContractor,
@@ -502,16 +538,31 @@ export function ServiceCardDialog({
           <Box
             title={t('fin.svc.pays', { n: s.payments.length })}
             actions={
-              !s.deleted && !s.locks.pay ? (
-                <button
-                  type="button"
-                  data-svc-pay-btn=""
-                  className={buttonClass('cta', 'sm')}
-                  onClick={pay}
-                >
-                  <Icon name="wallet" size="sm" />
-                  {t('fin.svc.pay')}
-                </button>
+              !s.deleted && (!s.locks.pay || s.canRefund) ? (
+                <>
+                  {!s.locks.pay ? (
+                    <button
+                      type="button"
+                      data-svc-pay-btn=""
+                      className={buttonClass('cta', 'sm')}
+                      onClick={pay}
+                    >
+                      <Icon name="wallet" size="sm" />
+                      {t('fin.svc.pay')}
+                    </button>
+                  ) : null}
+                  {s.canRefund ? (
+                    <button
+                      type="button"
+                      data-svc-refund=""
+                      className={buttonClass('default', 'sm')}
+                      onClick={refund}
+                    >
+                      <Icon name="refresh" size="sm" />
+                      {t('fin.back.svc')}
+                    </button>
+                  ) : null}
+                </>
               ) : undefined
             }
           >
@@ -535,6 +586,7 @@ export function ServiceCardDialog({
                     date: (
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         {formatDateRu(p.date)}
+                        {p.back ? <Tag tone="caution">{t('fin.back.tag')}</Tag> : null}
                         {p.edited ? <Tag tone="warn">{t('fin.j.edited_tag')}</Tag> : null}
                       </span>
                     ),
@@ -544,7 +596,12 @@ export function ServiceCardDialog({
                     ) : (
                       <span className="text-faint">—</span>
                     ),
-                    amount: <span className="tabular-nums">{formatSom(p.amount)}</span>,
+                    amount: (
+                      <span className="tabular-nums">
+                        {p.back ? '−' : ''}
+                        {formatSom(p.amount)}
+                      </span>
+                    ),
                     menu: (
                       <button
                         type="button"
@@ -619,6 +676,7 @@ export function ServicePaymentWindowDialog({
   const t = useT();
   const errorText = useErrorText();
   const refresh = useFinanceRefresh();
+  const move = useOperationMove('sp');
   const query = useQuery(servicePaymentQuery(id));
   const [del, setDel] = useState<DialogSlot<ServicePaymentWindow> | null>(null);
   const [edit, setEdit] = useState<DialogSlot<ServicePaymentWindow> | null>(null);
@@ -692,6 +750,7 @@ export function ServicePaymentWindowDialog({
           reason: p.locks.edit?.text,
           run: () => setEdit(openSlot(p)),
         },
+        ...move.entry(p),
         source,
         { id: 's1', separator: true },
         {
@@ -732,7 +791,12 @@ export function ServicePaymentWindowDialog({
       kind="card"
       size="mid"
       title={
-        p ? t('fin.op.title', { kind: t('fin.sp.kind'), amount: formatSomWithUnit(p.amount) }) : ''
+        p
+          ? t('fin.op.title', {
+              kind: t(p.back ? 'fin.back.svc' : 'fin.sp.kind'),
+              amount: formatSomWithUnit(p.amount),
+            })
+          : ''
       }
       label={p ? undefined : t('fin.sp.open')}
       sub={
@@ -746,7 +810,9 @@ export function ServicePaymentWindowDialog({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {p && (p.deleted || p.edited) ? (
           <div className="flex flex-wrap gap-1.5">
-            {p.deleted ? (
+            {p.moved.to ? (
+              <MovedPill t={t} />
+            ) : p.deleted ? (
               <Pill tone="bad" icon="trash">
                 {t('fin.op.deleted_pill')}
               </Pill>
@@ -758,7 +824,9 @@ export function ServicePaymentWindowDialog({
             ) : null}
           </div>
         ) : null}
-        {p?.deleted ? (
+        {p?.deleted && p.moved.to ? (
+          <MovedToNote t={t} to={p.moved.to} deleted={p.deleted} onOpen={move.openMoved} />
+        ) : p?.deleted ? (
           <Note tone="bad" icon="trash">
             <b>{t('fin.op.deleted_pill')}</b>
             {' · '}
@@ -771,6 +839,7 @@ export function ServicePaymentWindowDialog({
         ) : lock ? (
           <Note icon="lock">{lock.text}</Note>
         ) : null}
+        {p?.moved.from && !p.deleted ? <MovedFromNote t={t} from={p.moved.from} /> : null}
         {p ? (
           <Box>
             <KeyValues items={items} />
@@ -799,6 +868,7 @@ export function ServicePaymentWindowDialog({
           onClose={() => setMore(null)}
         />
       ) : null}
+      {move.dialogs}
       {del ? (
         <ServiceDeleteDialog
           key={`del-${del.n}`}

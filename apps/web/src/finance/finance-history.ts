@@ -48,6 +48,32 @@ export const signedSom = (amount: number) =>
 const valueOf = (changes: readonly HistoryChange[], field: string, key: 'from' | 'to') =>
   changes.find((c) => c.field === field)?.[key];
 
+/**
+ * Перенос другому контрагенту (версия 223, П7; прототип opMoveDo, opLog): у прежней операции — «Перенесена
+ * контрагенту ОсОО «…»: 5 000 сом от 17.10.2026. Причина: …», у новой — «Перенесена от контрагента …».
+ * Запись не о переносе — null.
+ */
+export function movedText(
+  t: Translate,
+  e: { changes: readonly HistoryChange[]; reason: string | null },
+): string | null {
+  const reason = e.reason ?? '—';
+  const from = valueOf(e.changes, 'movedFrom', 'to');
+  if (typeof from === 'string') return t('fin.hist.moved_from', { name: from, reason });
+  const to = valueOf(e.changes, 'movedTo', 'to');
+  if (typeof to !== 'string') return null;
+  const amount = numberOf(valueOf(e.changes, 'amount', 'from')) ?? 0;
+  // Часть поступления за обслуживание — тому, кто видит плату.
+  const fee = numberOf(valueOf(e.changes, 'feeTotal', 'from')) ?? 0;
+  const date = valueOf(e.changes, 'opDate', 'from') ?? valueOf(e.changes, 'paidOn', 'from');
+  return t('fin.hist.moved_to', {
+    name: to,
+    amount: formatSomWithUnit(amount + fee),
+    date: typeof date === 'string' ? formatDateRu(date) : '—',
+    reason,
+  });
+}
+
 /** Строки «сотрудник — сумма» из записи истории услуги. */
 const bonusLines = (v: unknown) =>
   (Array.isArray(v) ? v : []).filter(
@@ -216,6 +242,17 @@ function detailText(
   return list.join('; ') || t('fin.hist.alloc_none');
 }
 
+/** «Возвращён аванс за обслуживание …», «Возврат по услуге …. Причина: …» (версия 223, П8). */
+export const refundText = (
+  t: Translate,
+  key: 'fin.back.hist_fee' | 'fin.back.hist_svc',
+  amount: number,
+  reason: string | null,
+) => {
+  const text = t(key, { amount: formatSomWithUnit(amount) });
+  return reason ? t('fin.back.why', { text, reason }) : text;
+};
+
 const withReason = (t: Translate, parts: readonly string[], reason: string | null) =>
   reason
     ? t('fin.hist.edited_why', { what: parts.join('; '), reason })
@@ -344,6 +381,10 @@ export function feePaymentDeletedText(
   const date = valueOf(changes, 'paidOn', 'from');
   if (amount === null || typeof date !== 'string') return null;
   const params = { amount: formatSomWithUnit(amount), date: formatDateRu(date) };
+  if (valueOf(changes, 'back', 'from')) {
+    const text = t('fin.back.hist_del', params);
+    return reason ? t('fin.back.why', { text, reason }) : text;
+  }
   return reason
     ? t('fin.hist.fee_deleted_why', { ...params, reason })
     : t('fin.hist.fee_deleted', params);
@@ -367,10 +408,15 @@ export function serviceHistoryText(
   fileText: () => string,
 ): string {
   if (e.action.startsWith('file_')) return fileText();
+  const moved = movedText(t, e);
+  if (moved) return moved;
   const payment = e.entity === 'one_off_service_payment';
   const amountTo = numberOf(valueOf(e.changes, 'amount', 'to'));
   if (e.action === 'create') {
-    if (payment) return t('fin.svc.hist.pay', { amount: formatSomWithUnit(amountTo ?? 0) });
+    if (payment)
+      return valueOf(e.changes, 'back', 'to')
+        ? refundText(t, 'fin.back.hist_svc', amountTo ?? 0, e.reason)
+        : t('fin.svc.hist.pay', { amount: formatSomWithUnit(amountTo ?? 0) });
     const name = valueOf(e.changes, 'name', 'to');
     const created = t(
       valueOf(e.changes, 'paid', 'to') ? 'fin.svc.hist.created_paid' : 'fin.svc.hist.created',
@@ -388,7 +434,13 @@ export function serviceHistoryText(
     const date = valueOf(e.changes, payment ? 'paidOn' : 'serviceDate', 'from');
     const params = {
       done: t('fin.del.done'),
-      kind: t(payment ? 'fin.sp.kind' : 'files.kind.one_off_service').toLowerCase(),
+      kind: t(
+        !payment
+          ? 'files.kind.one_off_service'
+          : valueOf(e.changes, 'back', 'from')
+            ? 'fin.back.svc'
+            : 'fin.sp.kind',
+      ).toLowerCase(),
       amount: formatSomWithUnit(amount ?? 0),
       date: typeof date === 'string' ? formatDateRu(date) : '—',
     };
@@ -400,6 +452,10 @@ export function serviceHistoryText(
   const bonuses = payment ? undefined : e.changes.find((c) => c.field === 'bonuses');
   if (bonuses && e.changes.length === 1) return serviceBonusesText(t, bonusLines(bonuses.to));
   const parts: string[] = [];
+  // Другой контрагент (версия 223, П9; прототип `serviceDlg`: `ch.unshift('контрагент …')`).
+  const contractor = payment ? undefined : e.changes.find((c) => c.field === 'contractor');
+  if (typeof contractor?.from === 'string' && typeof contractor.to === 'string')
+    parts.push(t('fin.svc.hist.ch.contractor', { from: contractor.from, to: contractor.to }));
   const amount = e.changes.find((c) => c.field === 'amount');
   if (amount)
     parts.push(
@@ -419,7 +475,7 @@ export function serviceHistoryText(
         to: (typeof note.to === 'string' && note.to) || '—',
       }),
     );
-  // Услуга без смены стоимости и даты — «Услуга изменена» (прототип serviceDlg).
+  // Услуга без смены контрагента, стоимости и даты — «Услуга изменена» (прототип serviceDlg).
   if (!payment && !parts.length) return t('fin.svc.hist.edited');
   if (!parts.length) return t('fin.edit.same');
   return withReason(t, parts, e.reason);

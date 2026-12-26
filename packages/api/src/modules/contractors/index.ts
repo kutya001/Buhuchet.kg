@@ -1,14 +1,7 @@
 import type { ApiDeps } from '../../deps';
 import { createModuleApp } from '../../module';
 import { newContractorLine } from '../ai/cps/form-line';
-import {
-  assignContractorsHandler,
-  assignContractorsRoute,
-  transferContractorsHandler,
-  transferContractorsRoute,
-  transferPreviewHandler,
-  transferPreviewRoute,
-} from './assign';
+import { assignContractorsHandler, assignContractorsRoute } from './assign';
 import {
   bulkFillCurrentHandler,
   bulkFillCurrentRoute,
@@ -89,6 +82,8 @@ import {
 import {
   archiveContractorsHandler,
   archiveContractorsRoute,
+  serviceImpactHandler,
+  serviceImpactRoute,
   cancelPauseHandler,
   cancelPauseRoute,
   getServiceHandler,
@@ -130,8 +125,6 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(contractorSummaryRoute, contractorSummaryHandler(deps))
       .openapi(contractorSeatsRoute, contractorSeatsHandler(deps))
       .openapi(exportContractorsRoute, exportContractorsHandler(deps))
-      .openapi(transferPreviewRoute, transferPreviewHandler(deps))
-      .openapi(transferContractorsRoute, transferContractorsHandler(deps))
       .openapi(assignContractorsRoute, assignContractorsHandler(deps))
       .openapi(bulkParamsRoute, bulkParamsHandler(deps))
       .openapi(bulkFillCurrentRoute, bulkFillCurrentHandler(deps))
@@ -161,6 +154,7 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(applyReportPickRoute, applyReportPickHandler(deps))
       // Обслуживание: приостановка, возобновление, архив, разовые (задача 2.12).
       .openapi(archiveContractorsRoute, archiveContractorsHandler(deps))
+      .openapi(serviceImpactRoute, serviceImpactHandler(deps))
       .openapi(getServiceRoute, getServiceHandler(deps))
       .openapi(pauseServiceRoute, pauseServiceHandler(deps))
       .openapi(resumeServiceRoute, resumeServiceHandler(deps))

@@ -497,11 +497,18 @@ export const ContractorRow = z.object({
    * за обслуживание» в меню строки); null — нет права «Видеть плату за обслуживание».
    */
   feeCharged: z.boolean().nullable(),
+  /** Аванс за обслуживание: «Вернуть аванс» в меню строки (версия 223, П8); null — плата не видна. */
+  feeAdvance: Tyiyn.nullable(),
   /**
    * «Свободный остаток» (аудит 06.12, Н-98): только в списке, при «Учёте оплаты налогов» и праве «Деньги
    * контрагентов», в области «Финансовых операций»; иначе null.
    */
   free: Tyiyn.nullable().optional(),
+  /**
+   * Неоплаченные налоги архивного (версия 223, П1): «Поступление денег» в меню строки; права и область — как
+   * у `free`; у остальных — null.
+   */
+  taxOwed: Tyiyn.nullable().optional(),
   /** «Платит одной суммой». */
   oneSum: z.boolean(),
   /** «Файл к поступлению обязателен». */
@@ -597,6 +604,8 @@ export const ContractorSummary = z.object({
    * плата не видна.
    */
   debtors: z.object({ count: z.number().int().nonnegative(), sum: Tyiyn }).nullable(),
+  /** Плашка «В архиве с долгом» (версия 223, П1): только когда есть; null — плата не видна. */
+  archivedDebtors: z.object({ count: z.number().int().nonnegative(), sum: Tyiyn }).nullable(),
   /**
    * «Без стоимости обслуживания» (доработки 10.12.2026, блок 1, пункт 2): постоянные не в архиве без ставок;
    * null — плата не видна.
@@ -953,22 +962,6 @@ export const CpBulkFillResult = z.object({
   stale: z.boolean().optional(),
 });
 export type CpBulkFillResult = z.infer<typeof CpBulkFillResult>;
-
-/** Передача дел от сотрудника (прототип transferDlg). */
-export const TransferContractorsQuery = z.object({ from: Uuid });
-export const TransferContractorsPreview = z.object({
-  contractors: z.number().int().nonnegative(),
-  /** Незавершённые отчёты этих контрагентов, которые перейдут вместе с ними. */
-  reports: z.number().int().nonnegative(),
-  /** «Открытые задачи по ним» — исполнитель этот сотрудник. */
-  tasks: z.number().int().nonnegative(),
-  /** «Кому» по умолчанию — главный бухгалтер; null — передать некому. */
-  defaultTo: Uuid.nullable(),
-});
-export type TransferContractorsPreview = z.infer<typeof TransferContractorsPreview>;
-
-export const TransferContractorsRequest = z.object({ from: Uuid, to: Uuid });
-export type TransferContractorsRequest = z.infer<typeof TransferContractorsRequest>;
 
 /**
  * Значения для формы контрагента: действующие сотрудники для «Ответственный бухгалтер», ответственный

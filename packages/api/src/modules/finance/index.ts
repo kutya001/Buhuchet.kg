@@ -100,7 +100,15 @@ import {
   servicePaymentWindowHandler,
   servicePaymentWindowRoute,
   servicePayRoute,
+  serviceRefundHandler,
+  serviceRefundRoute,
 } from './services';
+import {
+  operationMoveFormHandler,
+  operationMoveFormRoute,
+  operationMoveHandler,
+  operationMoveRoute,
+} from './move';
 import {
   taxReminderHandler,
   taxReminderRoute,
@@ -143,10 +151,13 @@ export function financeModule(deps: ApiDeps) {
     .openapi(serviceEditRoute, serviceEditHandler(deps))
     .openapi(serviceDeleteRoute, serviceDeleteHandler(deps))
     .openapi(servicePayRoute, servicePayHandler(deps))
+    .openapi(serviceRefundRoute, serviceRefundHandler(deps))
     .openapi(servicePaymentWindowRoute, servicePaymentWindowHandler(deps))
     .openapi(servicePaymentEditRoute, servicePaymentEditHandler(deps))
     .openapi(servicePaymentDeleteRoute, servicePaymentDeleteHandler(deps))
     .openapi(correctionRoute, correctionHandler(deps))
+    .openapi(operationMoveFormRoute, operationMoveFormHandler(deps))
+    .openapi(operationMoveRoute, operationMoveHandler(deps))
     .openapi(employeeAccountRoute, employeeAccountHandler(deps))
     .openapi(bonusListRoute, bonusListHandler(deps))
     .openapi(bonusValuesRoute, bonusValuesHandler(deps))

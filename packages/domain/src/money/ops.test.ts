@@ -67,9 +67,12 @@ describe('почему «Изменить» и «Удалить» нельзя (
       opLock(facts({ kind: 'pay', canKind: false, archived: true, canArchiveRest: true }), 'del'),
     ).toBe('op_view_only');
   });
-  it('у архивного контрагента остальные операции — только просмотр', () => {
-    expect(opLock(facts({ kind: 'in', archived: true }), 'edit')).toBe('op_archived');
-    expect(opLock(facts({ kind: 'refund', archived: true }), 'edit')).toBeNull();
+  it('у архивного контрагента деньги правят, закрыты перевод, обратная запись и сама услуга (v223, П1)', () => {
+    for (const kind of ['in', 'pay', 'refund', 'fee', 'sp'] as const)
+      for (const act of ['edit', 'del'] as const)
+        expect(opLock(facts({ kind, archived: true }), act), kind).toBeNull();
+    for (const kind of ['xfer', 'corr', 'svc'] as const)
+      expect(opLock(facts({ kind, archived: true }), 'edit'), kind).toBe('op_archived');
   });
   it('оплату по проекту у архивного меняют и удаляют при праве на проекты (П10, Н-85)', () => {
     expect(opLock(facts({ kind: 'pt', archived: true }), 'edit')).toBeNull();
@@ -77,13 +80,16 @@ describe('почему «Изменить» и «Удалить» нельзя (
     expect(opLock(facts({ kind: 'pt', archived: true, canKind: false }), 'del')).toBe(
       'op_view_only',
     );
-    expect(opLock(facts({ kind: 'sp', archived: true }), 'edit')).toBe('op_archived');
   });
   it('оплата, списание и возврат в закрытом месяце — корректирующей записью', () => {
     for (const kind of ['pay', 'bonus', 'refund'] as const)
       expect(opLock(facts({ kind, monthClosed: true }), 'del')).toBe('month_closed');
     expect(opLock(facts({ kind: 'in', monthClosed: true }), 'del')).toBeNull();
     expect(closesWithMonth('xfer')).toBe(false);
+    for (const kind of ['fee', 'sp'] as const) {
+      expect(opLock(facts({ kind, back: true, monthClosed: true }), 'edit')).toBe('month_closed');
+      expect(opLock(facts({ kind, monthClosed: true }), 'edit')).toBeNull();
+    }
   });
   it('часть общего поступления удаляют и меняют в самом поступлении', () => {
     const part = facts({ kind: 'fee', receiptPart: true });

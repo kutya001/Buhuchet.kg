@@ -23,8 +23,7 @@ import {
   listContractorsPage,
   listContractorValues,
   lockContractor,
-  transferContractors,
-  transferPreview,
+  employeeContractors,
   updateContractor,
   type ContractorFields,
   type ContractorListOptions,
@@ -503,7 +502,7 @@ describe.skipIf(!databaseAvailable())('Контрагенты: данные', ()
     expect(after?.gkedExtra).toHaveLength(2);
   });
 
-  it('закрепление и передача дел — с историей; «Кому» по умолчанию — главный бухгалтер', async () => {
+  it('закрепление и передача дел — с историей', async () => {
     const id = await inA((tx) =>
       createContractor(
         tx,
@@ -512,20 +511,21 @@ describe.skipIf(!databaseAvailable())('Контрагенты: данные', ()
         null,
       ),
     );
-    expect(await inA((tx) => transferPreview(tx, accA))).toEqual({
-      contractors: 2,
-      tasks: 0,
-      reports: 0,
-      defaultTo: chiefA,
-    });
-    expect(await inA((tx) => transferContractors(tx, accA, chiefA))).toBe(2);
+    const ids = (await inA((tx) => employeeContractors(tx, accA))).map((c) => c.id);
+    expect(ids).toHaveLength(2);
+    expect(
+      await inA((tx) => assignContractors(tx, ids, chiefA, undefined, { handover: true })),
+    ).toEqual({ changed: 2, archived: [] });
     const c = await inA((tx) => getContractor(tx, id, { scope: undefined, today: TODAY }));
     expect(c?.responsible?.id).toBe(chiefA);
     const history = await inA((tx) => readHistory(tx, 'contractor', id));
     expect(history.at(-1)).toMatchObject({
       action: 'update',
       actorUserId: a.ownerUserId,
-      changes: [{ field: 'responsibleEmployeeId', from: accA, to: chiefA }],
+      changes: [
+        { field: 'responsibleEmployeeId', from: accA, to: chiefA },
+        { field: 'handover', to: true },
+      ],
     });
     // Тот же ответственный — без изменений и без записи.
     expect(await inA((tx) => assignContractors(tx, [id, firstId], chiefA, undefined))).toEqual({

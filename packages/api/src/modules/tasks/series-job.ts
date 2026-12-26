@@ -112,7 +112,9 @@ export async function stepSeries(
   if (!row) return 'none';
   const s = row.series;
   const stop = seriesStopOf(row, s);
-  const paused = Boolean(o.paused) || row.contractorStatus === 'paused';
+  // Пауза проекта (версия 223, П9): серия ждёт «Продолжить», пропущенные даты задним числом не ставятся.
+  const paused =
+    Boolean(o.paused) || row.contractorStatus === 'paused' || row.projectStatus === 'paused';
   const facts = { ...seriesPlanOf(s), state: s.state, lastDate: row.lastDate, made: row.made };
   const step = seriesRunStep(facts, { stop, paused, offMonths: new Set(row.offMonths) }, today);
   if (step.kind === 'stop') {

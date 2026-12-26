@@ -1,8 +1,21 @@
+import { OP_REASON_MAX, SUBSTITUTION_NOTE_MAX, SUBSTITUTION_STATUSES } from '@buhuchet/domain';
 import { sql } from 'drizzle-orm';
-import { boolean, foreignKey, index, pgTable, text, unique, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  date,
+  foreignKey,
+  index,
+  pgPolicy,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import { recordVersion, timestamps } from './columns';
 import { organizations } from './organizations';
-import { orgIsolation } from './rls';
+import { appRole, currentOrgId, orgIsolation } from './rls';
 import { roles } from './roles';
 import { users } from './users';
 
@@ -60,5 +73,80 @@ export const employees = pgTable(
       .on(t.photoKey)
       .where(sql`${t.photoKey} is not null`),
     orgIsolation('employees_isolation', t.orgId),
+  ],
+).enableRLS();
+
+/**
+ * Замещение на время отпуска (доработки 26.12.2026, П4; миграция 0217): с `from_date` по `to_date` включительно
+ * заместитель видит и ведёт дела отсутствующего. Доступ даёт только `active` и только в эти дни — их сверяет сам
+ * запрос. Два назначенных замещения одного отсутствующего на одни дни не пускает триггер
+ * `employee_substitutions_overlap` (под блокировкой строки отсутствующего). Строки не удаляются.
+ */
+export const employeeSubstitutions = pgTable(
+  'employee_substitutions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: uuid('org_id')
+      .notNull()
+      .default(currentOrgId)
+      .references(() => organizations.id, { onDelete: 'restrict' }),
+    absentEmployeeId: uuid('absent_employee_id').notNull(),
+    substituteEmployeeId: uuid('substitute_employee_id').notNull(),
+    fromDate: date('from_date', { mode: 'string' }).notNull(),
+    toDate: date('to_date', { mode: 'string' }).notNull(),
+    status: text('status', { enum: SUBSTITUTION_STATUSES }).notNull(),
+    note: text('note').notNull().default(''),
+    /** Кто назначил или подтвердил; у предложенного и отклонённого без подтверждения — пусто. */
+    assignedBy: uuid('assigned_by').references(() => users.id),
+    /** Отклонено или завершено раньше срока: когда, кем (пусто — платформа) и почему. */
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    endedBy: uuid('ended_by').references(() => users.id),
+    endReason: text('end_reason').notNull().default(''),
+    createdBy: uuid('created_by')
+      .notNull()
+      .default(sql`app.current_user_id()`)
+      .references(() => users.id),
+    updatedBy: uuid('updated_by').references(() => users.id),
+    ...timestamps(),
+    version: recordVersion(),
+  },
+  (t) => [
+    unique('employee_substitutions_id_org_unique').on(t.id, t.orgId),
+    foreignKey({
+      name: 'employee_substitutions_absent_fk',
+      columns: [t.absentEmployeeId, t.orgId],
+      foreignColumns: [employees.id, employees.orgId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'employee_substitutions_substitute_fk',
+      columns: [t.substituteEmployeeId, t.orgId],
+      foreignColumns: [employees.id, employees.orgId],
+    }).onDelete('restrict'),
+    index('employee_substitutions_absent_idx').on(t.orgId, t.absentEmployeeId, t.fromDate),
+    // Область видимости заместителя — в каждом списке.
+    index('employee_substitutions_active_idx')
+      .on(t.orgId, t.substituteEmployeeId, t.toDate)
+      .where(sql`${t.status} = 'active'`),
+    check(
+      'employee_substitutions_people_check',
+      sql`${t.absentEmployeeId} <> ${t.substituteEmployeeId}`,
+    ),
+    check('employee_substitutions_dates_check', sql`${t.toDate} >= ${t.fromDate}`),
+    check(
+      'employee_substitutions_status_check',
+      sql`${t.status} in (${sql.raw(SUBSTITUTION_STATUSES.map((s) => `'${s}'`).join(', '))}) and (${t.status} in ('declined', 'ended')) = (${t.endedAt} is not null) and (${t.status} <> 'active' or ${t.assignedBy} is not null)`,
+    ),
+    check(
+      'employee_substitutions_text_check',
+      sql`char_length(${t.note}) <= ${sql.raw(String(SUBSTITUTION_NOTE_MAX))} and char_length(${t.endReason}) <= ${sql.raw(String(OP_REASON_MAX))}`,
+    ),
+    orgIsolation('employee_substitutions_isolation', t.orgId),
+    // Предлагают и назначают только от своего имени.
+    pgPolicy('employee_substitutions_insert_guard', {
+      as: 'restrictive',
+      for: 'insert',
+      to: appRole,
+      withCheck: sql`${t.createdBy} = app.current_user_id() and (${t.assignedBy} is null or ${t.assignedBy} = app.current_user_id())`,
+    }),
   ],
 ).enableRLS();

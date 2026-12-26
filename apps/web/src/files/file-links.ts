@@ -50,13 +50,17 @@ export function fileLinkText(t: Translate, link: FileLinkInfo, form: FileLinkFor
       return t(`files.link.${form}.money_operation`, { op, date, amount });
     }
     case 'fee_payment':
-      return t(`files.link.${form}.fee_payment`, { date, amount });
+      return link.op === 'back'
+        ? t(`files.link.${form}.fee_payment_back`, { date, amount })
+        : t(`files.link.${form}.fee_payment`, { date, amount });
     case 'report':
       return t(`files.link.${form}.report`, { report: reportOf(t, link) });
     case 'one_off_service':
       return t(`files.link.${form}.one_off_service`, { name });
     case 'one_off_service_payment':
-      return t(`files.link.${form}.one_off_service_payment`, { name, date, amount });
+      return link.op === 'back'
+        ? t(`files.link.${form}.one_off_service_payment_back`, { name, date, amount })
+        : t(`files.link.${form}.one_off_service_payment`, { name, date, amount });
     case 'project':
       return t(`files.link.${form}.project`, { name });
     case 'project_payment':

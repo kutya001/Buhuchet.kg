@@ -21,7 +21,7 @@ function regKvBox(c){const r=c.reg||{};const v=(k,x)=>x==null||x===''?'<span cla
 const RD_MAX=10*1048576;
 const RD_BETA=`<div class="note beta">${ic('alert')}<span><b>Бета-версия.</b> Распознавание свидетельства и выписки может работать неточно: формы документов меняются. Проверьте все поля перед сохранением.</span></div>`;
 const rdBadge='<span class="pill yellow sm beta-p">Бета</span>';
-function regDocsDlg(){const st={files:[],err:'',busy:false};
+function regDocsDlg(rereg){const st={files:[],err:'',busy:false};
   const isPdf=f=>/\.pdf$/i.test(f.name)||f.type==='application/pdf';
   const addFiles=(list,m)=>{[...list].forEach(f=>{if(st.files.some(x=>x.file.name===f.name&&x.file.size===f.size))return;
     st.files.push({file:f,state:!isPdf(f)||f.size>RD_MAX?'bad':'new',msg:!isPdf(f)||f.size>RD_MAX?'Загрузите PDF до 10 МБ':''})});st.err='';m.draw()};
@@ -39,7 +39,7 @@ function regDocsDlg(){const st={files:[],err:'',busy:false};
       dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('over');addFiles(e.dataTransfer.files,m)});
       dz.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}});
       $$('[data-rdel]',el).forEach(b=>b.onclick=e=>{e.preventDefault();st.files.splice(+b.dataset.rdel,1);st.err='';m.draw()});
-      $('#rd-man',el).onclick=()=>{const names=st.files.filter(x=>x.state!=='bad'||x.msg!=='Загрузите PDF до 10 МБ').map(x=>x.file.name);m.close();addCpDlg('regular',{manual:true,files:names})};
+      $('#rd-man',el).onclick=()=>{const names=st.files.filter(x=>x.state!=='bad'||x.msg!=='Загрузите PDF до 10 МБ').map(x=>x.file.name);m.close();addCpDlg('regular',{manual:true,files:names,rereg})};
       $('#rd-go',el).onclick=()=>rdRun(st,m)}})});
 }
 async function rdRun(st,m){if(st.busy)return;st.busy=true;st.err='';const todo=st.files.filter(x=>x.state!=='bad'||x.msg!=='Загрузите PDF до 10 МБ');todo.forEach(x=>x.state='busy');m.draw();
@@ -63,7 +63,7 @@ async function rdRun(st,m){if(st.busy)return;st.busy=true;st.err='';const todo=s
   if(res.err==='mix'){st.err='Документы относятся к разным организациям: свидетельство ИП загружено вместе с документом юрлица. Уберите лишний файл.';m.draw();return}
   m.draw();
   const inn=res.v.inn;const dup=inn&&CPS.find(c=>c.inn===inn);
-  const go=()=>{m.close();addCpDlg('regular',{res,files:st.files.filter(x=>x.state==='ok').map(x=>x.file.name),docs:ok.map(x=>x.doc)})};
+  const go=()=>{m.close();addCpDlg(rereg&&CPM[rereg.old].kind==='oneoff'?'oneoff':'regular',{rereg,res,files:st.files.filter(x=>x.state==='ok').map(x=>x.file.name),docs:ok.map(x=>x.doc)})};
   if(dup){openModal({noMax:true,render:d=>({title:'Контрагент с таким ИНН уже есть',body:`<p style="margin:0;color:var(--muted);line-height:1.55">ИНН ${esc(inn)} уже у контрагента «${esc(dup.name)}»${dup.archived?' (в архиве)':''}. Второй раз его создать нельзя.</p>`,
     foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="rd-open">Открыть</button>`,mount(el){$('#rd-open',el).onclick=()=>{d.close();m.close();openCp(dup)}}})});return}
   go()}

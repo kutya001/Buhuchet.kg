@@ -2,17 +2,22 @@
 
 import {
   addMonths,
+  bishkekDate,
   formatSom,
   formatSomWithUnit,
   monthLabel,
   monthLabelGen,
+  monthNameIn,
   neverServed,
   parseSom,
+  PAUSE_REASON_MAX,
   TARIFF_PERIODS,
   type TariffPeriod,
 } from '@buhuchet/domain';
 import {
+  ArchiveContractorsResult,
   ContractorServiceSaved,
+  ContractorUnarchived,
   type ContractorService,
   type TaxRegime,
   type ToOneoffImpact,
@@ -33,7 +38,14 @@ import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { ApiErrorLike } from '../l10n/translate';
+import { useShell } from '../shell/context';
 import { serviceQuery } from './service-data';
+import {
+  isPastMonth,
+  ServiceImpactBox,
+  ServiceImpactTable,
+  useServiceImpact,
+} from './service-impact';
 import { servicePeriodsText } from './service-periods-text';
 
 /*
@@ -130,11 +142,13 @@ function Footer({
   onClose,
   label,
   disabled,
+  danger = false,
   onOk,
 }: {
   onClose: () => void;
   label: string;
   disabled: boolean;
+  danger?: boolean;
   onOk: () => void;
 }) {
   const t = useT();
@@ -146,7 +160,7 @@ function Footer({
       <button
         type="button"
         data-service-ok=""
-        className={buttonClass('cta')}
+        className={buttonClass(danger ? 'danger' : 'cta')}
         disabled={disabled}
         onClick={onOk}
       >
@@ -156,7 +170,7 @@ function Footer({
   );
 }
 
-/** Поле месяца (`MonthInput`, прототип — поле месяца браузера) с идущего месяца. */
+/** Поле месяца (`MonthInput`, прототип — поле месяца браузера). */
 function MonthField({
   id,
   label,
@@ -165,6 +179,7 @@ function MonthField({
   error,
   value,
   min,
+  max,
   onChange,
   data,
 }: {
@@ -175,6 +190,7 @@ function MonthField({
   error: string | undefined;
   value: string;
   min: string;
+  max?: string;
   onChange: (value: string) => void;
   data: string;
 }) {
@@ -186,6 +202,7 @@ function MonthField({
           data-service-month={data}
           className={inputClass()}
           min={min}
+          max={max}
           value={value}
           onChange={(ym) => onChange(ym)}
         />
@@ -194,25 +211,97 @@ function MonthField({
   );
 }
 
+/** «Причина»: обязательна, когда выбран прошлый месяц (версия 223, П2). */
+function ReasonField({
+  id,
+  past,
+  placeholder,
+  error,
+  value,
+  onChange,
+}: {
+  id: string;
+  past: boolean;
+  placeholder: string;
+  error: string | undefined;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const t = useT();
+  return (
+    <Field
+      id={id}
+      label={t('svc.pause.reason')}
+      full
+      hint={past ? t('svc.past.reason_hint') : undefined}
+      error={error}
+    >
+      {(control) => (
+        <input
+          {...control}
+          data-service-reason=""
+          className={inputClass()}
+          placeholder={placeholder}
+          maxLength={PAUSE_REASON_MAX}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
+
 /**
- * «Приостановить обслуживание» (прототип `pauseDlg`): с какого месяца (по умолчанию — следующий, не
- * раньше идущего), необязательное возобновление (позже паузы) и причина; пояснение, что станет с
- * отчётами. После — «Приостановлено с …» и сколько отчётов стали «Не требуется».
+ * Прошлый месяц в окнах обслуживания (версия 223, П2): доступен с правом «Менять журнал тарифов» — от него
+ * меняются начисления. `hint` — подсказка поля месяца.
+ */
+function usePastMonths() {
+  const { access } = useShell();
+  const t = useT();
+  const allowed = access.can('tariff');
+  return { allowed, hint: t(allowed ? 'svc.past.hint' : 'svc.past.no_right') };
+}
+
+/**
+ * «Приостановить обслуживание» (прототип `pauseDlg`): с какого месяца (по умолчанию — следующий; прошлый — не
+ * раньше начала обслуживания, с причиной и «Что изменится»), необязательное возобновление (позже паузы) и
+ * причина. После — «Приостановлено с …» и сколько отчётов стали «Не требуется».
  */
 export function PauseServiceDialog(props: ServiceDialogProps) {
   const { name, open, onClose } = props;
   const t = useT();
   const id = useId();
   const s = useServiceSave(props);
+  const pastMonths = usePastMonths();
   const month = s.service.month;
+  const start = s.service.periods[0]?.from ?? month;
+  const min = pastMonths.allowed && start < month ? start : month;
   const [from, setFrom] = useState(addMonths(month, 1));
   const [resume, setResume] = useState('');
   const [reason, setReason] = useState('');
+  const past = isPastMonth(from, month);
+
+  const fromError = !from
+    ? t('svc.month_required')
+    : past && !pastMonths.allowed
+      ? t('svc.past.no_right')
+      : from < min
+        ? t('svc.past.before_start', { month: monthLabel(min) })
+        : undefined;
+  const resumeError =
+    from && resume && resume <= from ? t('err.service_resume_before_pause') : undefined;
+  const impact = useServiceImpact(
+    past && !fromError && !resumeError
+      ? { kind: 'pause', ids: [s.service.id], from, resume: resume || null }
+      : null,
+  );
 
   const submit = () => {
-    if (!from) return s.setError('from', t('svc.month_required'));
-    if (from < month) return s.setError('from', t('err.service_month_in_past'));
-    if (resume && resume <= from) return s.setError('resume', t('err.service_resume_before_pause'));
+    const reasonError = past && !reason.trim() ? t('svc.past.reason_required') : undefined;
+    s.setError('from', fromError);
+    s.setError('resume', resumeError);
+    s.setError('reason', reasonError);
+    if (fromError || resumeError || reasonError) return;
     void s.save(
       (version) =>
         api.api.contractors[':id'].pause.$post({
@@ -232,6 +321,7 @@ export function PauseServiceDialog(props: ServiceDialogProps) {
       open={open}
       onClose={onClose}
       kind="form"
+      size="mid"
       title={t('svc.pause.title')}
       sub={name}
       dirty={resume !== '' || reason.trim() !== ''}
@@ -244,66 +334,85 @@ export function PauseServiceDialog(props: ServiceDialogProps) {
         />
       }
     >
-      {s.notice}
-      <FormGrid>
-        <MonthField
-          id={`${id}-from`}
-          data="from"
-          label={t('svc.pause.from')}
-          required
-          hint={t('svc.pause.from_hint')}
-          error={s.errors.from}
-          value={from}
-          min={month}
-          onChange={(v) => {
-            setFrom(v);
-            s.setError('from', undefined);
-          }}
-        />
-        <MonthField
-          id={`${id}-resume`}
-          data="resume"
-          label={t('svc.pause.resume')}
-          error={s.errors.resume}
-          value={resume}
-          min={month}
-          onChange={(v) => {
-            setResume(v);
-            s.setError('resume', undefined);
-          }}
-        />
-        <Field id={`${id}-reason`} label={t('svc.pause.reason')} full error={s.errors.reason}>
-          {(control) => (
-            <input
-              {...control}
-              data-service-reason=""
-              className={inputClass()}
-              placeholder={t('svc.pause.reason_ph')}
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          )}
-        </Field>
-      </FormGrid>
-      <Note>{t('svc.pause.note')}</Note>
+      <div className="flex flex-col gap-3.5" data-service-dialog="pause">
+        {s.notice}
+        <FormGrid>
+          <MonthField
+            id={`${id}-from`}
+            data="from"
+            label={t('svc.pause.from')}
+            required
+            hint={pastMonths.hint}
+            error={s.errors.from}
+            value={from}
+            min={min}
+            onChange={(v) => {
+              setFrom(v);
+              s.setError('from', undefined);
+              s.setError('reason', undefined);
+            }}
+          />
+          <MonthField
+            id={`${id}-resume`}
+            data="resume"
+            label={t('svc.pause.resume')}
+            hint={t('svc.pause.resume_hint')}
+            error={s.errors.resume}
+            value={resume}
+            min={min}
+            onChange={(v) => {
+              setResume(v);
+              s.setError('resume', undefined);
+            }}
+          />
+          <ReasonField
+            id={`${id}-reason`}
+            past={past && pastMonths.allowed}
+            placeholder={t('svc.pause.reason_ph')}
+            error={s.errors.reason}
+            value={reason}
+            onChange={(v) => {
+              setReason(v);
+              s.setError('reason', undefined);
+            }}
+          />
+        </FormGrid>
+        <ServiceImpactBox {...impact} />
+        <Note>{t('svc.pause.note')}</Note>
+      </div>
     </Modal>
   );
 }
 
-/** Месяц возобновления по умолчанию (прототип `resumeDlg`): запланированный или после паузы. */
-export function defaultResumeMonth(service: ContractorService): string {
+/** Начало паузы контрагента: действующей или запланированной; null — паузы нет. */
+export function pauseStart(service: Pick<ContractorService, 'periods' | 'month'>): string | null {
   const last = service.periods.at(-1);
-  // Возобновление уже запланировано (и после запланированной приостановки) — его месяц.
-  if (last && last.to === null && last.from > service.month) return last.from;
-  const after = last?.to ? addMonths(last.to, 1) : service.month;
-  return after > service.month ? after : service.month;
+  const planned = !!last && last.to === null && last.from > service.month;
+  const before = planned ? service.periods.at(-2) : last;
+  return before?.to ? addMonths(before.to, 1) : null;
 }
 
 /**
- * «Возобновить обслуживание» и «Изменить возобновление» (прототип `resumeDlg`): с какого месяца (не
- * раньше идущего); тому, кто видит плату, — по какой ставке начнёт начисляться плата. После —
- * «Обслуживание возобновится с …» и сколько отчётов вернулось в работу.
+ * Месяцы окна «Возобновить» (прототип `resumeDlg`): `min` — следующий за началом паузы (без права на прошлые
+ * месяцы — не раньше идущего), `initial` — запланированный или ближайший возможный.
+ */
+export function resumeMonths(
+  service: Pick<ContractorService, 'periods' | 'month'>,
+  pastAllowed: boolean,
+): { min: string; initial: string } {
+  const last = service.periods.at(-1);
+  const pause = pauseStart(service);
+  const first = pause ? addMonths(pause, 1) : (last?.from ?? service.month);
+  const min = pastAllowed || first > service.month ? first : service.month;
+  // Возобновление уже запланировано (и после запланированной приостановки) — его месяц.
+  if (last && last.to === null && last.from > service.month) return { min, initial: last.from };
+  return { min, initial: min > service.month ? min : service.month };
+}
+
+/**
+ * «Возобновить обслуживание» и «Изменить возобновление» (прототип `resumeDlg`): с какого месяца — позже начала
+ * паузы, прошлый — с причиной и «Что изменится»; тому, кто видит плату, — по какой ставке она начисляется.
+ * После — «Обслуживание возобновится с …» и сколько отчётов вернулось в работу.
  */
 export function ResumeServiceDialog({
   tariff,
@@ -316,28 +425,48 @@ export function ResumeServiceDialog({
   const t = useT();
   const id = useId();
   const s = useServiceSave(props);
+  const pastMonths = usePastMonths();
   const month = s.service.month;
-  // У запланированной приостановки возобновление — позже её начала (п. В-13).
-  const pause = s.service.plannedPause?.from ?? null;
-  const min = pause ? addMonths(pause, 1) : month;
-  const [from, setFrom] = useState(() => defaultResumeMonth(props.service));
+  const pause = pauseStart(s.service);
+  const { min } = resumeMonths(s.service, pastMonths.allowed);
+  const [initial] = useState(() => resumeMonths(props.service, pastMonths.allowed).initial);
+  const [from, setFrom] = useState(initial);
+  const [reason, setReason] = useState('');
+  const past = isPastMonth(from, month);
+
+  const fromError = !from
+    ? t('svc.month_required')
+    : pause && from <= pause
+      ? t('svc.resume.too_early', {
+          month: monthLabelGen(addMonths(pause, 1)),
+          pause: monthLabelGen(pause),
+        })
+      : past && !pastMonths.allowed
+        ? t('svc.past.no_right')
+        : from < min
+          ? t('svc.past.min', { month: monthLabelGen(min) })
+          : undefined;
+  const impact = useServiceImpact(
+    past && !fromError ? { kind: 'resume', ids: [s.service.id], from } : null,
+  );
 
   const submit = () => {
-    if (!from) return s.setError('from', t('svc.month_required'));
-    if (from < month) return s.setError('from', t('err.service_month_in_past'));
-    if (pause && from <= pause) {
-      return s.setError('from', t('err.service_resume_before_pause'));
-    }
+    const reasonError = past && !reason.trim() ? t('svc.past.reason_required') : undefined;
+    s.setError('from', fromError);
+    s.setError('reason', reasonError);
+    if (fromError || reasonError) return;
     void s.save(
       (version) =>
         api.api.contractors[':id'].resume.$post({
           param: { id: s.service.id },
-          json: { from, version },
+          json: { from, reason: reason.trim(), version },
         }),
-      ({ effect }) =>
-        effect.restored
-          ? t('svc.resume.done_on', { month: monthLabelGen(from), n: effect.restored })
-          : t('svc.resume.done', { month: monthLabelGen(from) }),
+      ({ effect }) => {
+        const params = { month: monthLabelGen(from), n: effect.restored };
+        return from > month
+          ? t(effect.restored ? 'svc.resume.done_on' : 'svc.resume.done', params)
+          : t(effect.restored ? 'svc.resume.done_past_on' : 'svc.resume.done_past', params);
+      },
       'play',
     );
   };
@@ -347,9 +476,10 @@ export function ResumeServiceDialog({
       open={open}
       onClose={onClose}
       kind="form"
+      size="mid"
       title={t('svc.resume.title')}
       sub={s.service.periodsText ? `${name} · ${servicePeriodsText(t, s.service)}` : name}
-      dirty={from !== defaultResumeMonth(props.service)}
+      dirty={from !== initial || reason.trim() !== ''}
       footer={
         <Footer
           onClose={onClose}
@@ -359,31 +489,354 @@ export function ResumeServiceDialog({
         />
       }
     >
-      {s.notice}
-      <FormGrid>
-        <MonthField
-          id={`${id}-from`}
-          data="from"
-          label={t('svc.resume.from')}
-          required
-          hint={t('svc.resume.from_hint')}
-          error={s.errors.from}
-          value={from}
-          min={min}
-          onChange={(v) => {
-            setFrom(v);
-            s.setError('from', undefined);
-          }}
-        />
-      </FormGrid>
-      {tariff ? (
+      <div className="flex flex-col gap-3.5" data-service-dialog="resume">
+        {s.notice}
+        <FormGrid>
+          <MonthField
+            id={`${id}-from`}
+            data="from"
+            label={t('svc.resume.from')}
+            required
+            hint={
+              pause
+                ? `${t('svc.resume.paused_from', { month: monthLabelGen(pause) })} ${pastMonths.hint}`
+                : pastMonths.hint
+            }
+            error={s.errors.from}
+            value={from}
+            min={min}
+            onChange={(v) => {
+              setFrom(v);
+              s.setError('from', undefined);
+              s.setError('reason', undefined);
+            }}
+          />
+          <ReasonField
+            id={`${id}-reason`}
+            past={past && pastMonths.allowed}
+            placeholder={t('svc.resume.reason_ph')}
+            error={s.errors.reason}
+            value={reason}
+            onChange={(v) => {
+              setReason(v);
+              s.setError('reason', undefined);
+            }}
+          />
+        </FormGrid>
+        <ServiceImpactBox {...impact} />
         <Note>
-          {t('svc.resume.fee_note', {
-            sum: formatSom(tariff.amount, 'auto'),
-            per: t(tariff.period === 'Y' ? 'svc.per.year' : 'svc.per.month'),
-          })}
+          {t('svc.resume.note')}
+          {tariff
+            ? ` ${t('svc.resume.fee_note', {
+                sum: formatSom(tariff.amount, 'auto'),
+                per: t(tariff.period === 'Y' ? 'svc.per.year' : 'svc.per.month'),
+              })}`
+            : ''}
         </Note>
-      ) : null}
+      </div>
+    </Modal>
+  );
+}
+
+/** Контрагент окна «В архив»: у разового месяца обслуживания нет. */
+export interface ArchiveTarget {
+  id: string;
+  name: string;
+  oneOff: boolean;
+  /** Начало обслуживания, если известно (меню карточки): раньше него месяц не выбрать. */
+  start?: string;
+}
+
+/**
+ * «В архив» (прототип `archiveDlg`): «Обслуживание закончилось» — последний месяц обслуживания, не позже
+ * идущего; прошлый — с причиной и «Что изменится». У нескольких месяц и причина одни на всех, отправляются все
+ * или никто: кого нельзя, видно в сводке.
+ */
+export function ArchiveDialog({
+  targets,
+  open,
+  onClose,
+  onDone,
+}: {
+  targets: readonly ArchiveTarget[];
+  open: boolean;
+  onClose: () => void;
+  onDone: (result: ArchiveContractorsResult) => void;
+}) {
+  const t = useT();
+  const id = useId();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const pastMonths = usePastMonths();
+  const month = bishkekDate(new Date()).slice(0, 7);
+  const regular = targets.filter((c) => !c.oneOff);
+  const many = targets.length > 1;
+  const start =
+    regular
+      .map((c) => c.start ?? '')
+      .sort()
+      .at(-1) || null;
+  const min = !pastMonths.allowed || (start && start > month) ? month : (start ?? '2000-01');
+  const [end, setEnd] = useState(month);
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<{ end?: string; reason?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const past = regular.length > 0 && isPastMonth(end, month);
+
+  const endError = !regular.length
+    ? undefined
+    : !end
+      ? t('svc.month_required')
+      : end > month
+        ? t('svc.past.future')
+        : past && !pastMonths.allowed
+          ? t('svc.past.no_right')
+          : end < min
+            ? t('svc.past.before_start', { month: monthLabel(min) })
+            : undefined;
+  const impact = useServiceImpact(
+    past && !endError ? { kind: 'archive', ids: regular.map((c) => c.id), end } : null,
+  );
+  const refused = impact.items?.filter((x) => x.refusal) ?? [];
+
+  const submit = async () => {
+    const next = {
+      end:
+        endError ??
+        (past && refused.length
+          ? t('svc.archive.refused', { names: refused.map((x) => x.name).join(', ') })
+          : undefined),
+      reason: past && !reason.trim() ? t('svc.past.reason_required') : undefined,
+    };
+    setErrors(next);
+    if (next.end || next.reason) return;
+    setBusy(true);
+    const res = await callApi(() =>
+      api.api.contractors.archive.$post({
+        json: {
+          ids: targets.map((c) => c.id),
+          ...(regular.length ? { end } : {}),
+          reason: reason.trim(),
+        },
+      }),
+    );
+    setBusy(false);
+    if (!res.ok) {
+      const field = (res.error.details as { field?: unknown } | undefined)?.field;
+      const message = errorText(res.error);
+      if (field === 'end' || field === 'reason') return setErrors({ [field]: message });
+      return toast(message, { bad: true });
+    }
+    const done = ArchiveContractorsResult.safeParse(res.data);
+    if (!done.success) return toast(t('err.unknown'), { bad: true });
+    onClose();
+    onDone(done.data);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      kind="form"
+      size="mid"
+      title={
+        many
+          ? t('svc.archive.title_many', { n: targets.length })
+          : t('svc.archive.title_one', { name: targets[0]?.name ?? '' })
+      }
+      dirty={end !== month || reason.trim() !== ''}
+      footer={
+        <Footer
+          onClose={onClose}
+          label={t('svc.archive.ok')}
+          danger
+          disabled={busy}
+          onOk={() => void submit()}
+        />
+      }
+    >
+      <div className="flex flex-col gap-3.5" data-service-dialog="archive">
+        {regular.length ? (
+          <FormGrid>
+            <MonthField
+              id={`${id}-end`}
+              data="end"
+              label={t('svc.archive.end')}
+              required
+              hint={`${t('svc.archive.end_hint')} ${pastMonths.hint}`}
+              error={errors.end}
+              value={end}
+              min={min}
+              max={month}
+              onChange={(v) => {
+                setEnd(v);
+                setErrors({});
+              }}
+            />
+            <ReasonField
+              id={`${id}-reason`}
+              past={past && pastMonths.allowed}
+              placeholder={t('svc.archive.reason_ph')}
+              error={errors.reason}
+              value={reason}
+              onChange={(v) => {
+                setReason(v);
+                setErrors((e) => ({ ...e, reason: undefined }));
+              }}
+            />
+          </FormGrid>
+        ) : null}
+        {many ? <ServiceImpactTable {...impact} /> : <ServiceImpactBox {...impact} />}
+        <Note>{t('svc.archive.text')}</Note>
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * «Вернуть из архива» (прототип `unarchiveCp`): «Обслуживать с месяца» — идущий или прошлый, позже окончания
+ * прежнего обслуживания; у разового — только вопрос. Место в пакете проверено до окна и ещё раз сервером.
+ */
+export function UnarchiveDialog({
+  name,
+  service,
+  open,
+  onClose,
+  onDone,
+  onFail,
+}: {
+  name: string;
+  service: ContractorService;
+  open: boolean;
+  onClose: () => void;
+  onDone: (card: ContractorUnarchived) => void;
+  /** Отказ, который показывает своё окно («нет мест»): true — показан. */
+  onFail: (error: ApiErrorLike) => boolean;
+}) {
+  const t = useT();
+  const id = useId();
+  const toast = useToast();
+  const errorText = useErrorText();
+  const pastMonths = usePastMonths();
+  const oneOff = service.kind === 'oneoff';
+  const month = service.month;
+  const last = service.periods.at(-1);
+  const after = last?.to ? addMonths(last.to, 1) : (last?.from ?? '2000-01');
+  const min = pastMonths.allowed && after < month ? after : month;
+  const [from, setFrom] = useState(month);
+  const [reason, setReason] = useState('');
+  const [errors, setErrors] = useState<{ from?: string; reason?: string }>({});
+  const [busy, setBusy] = useState(false);
+  const past = !oneOff && isPastMonth(from, month);
+
+  const fromError = oneOff
+    ? undefined
+    : !from
+      ? t('svc.month_required')
+      : from > month
+        ? t('svc.past.future')
+        : past && !pastMonths.allowed
+          ? t('svc.past.no_right')
+          : from < min
+            ? last?.to
+              ? t('svc.past.min_ended', {
+                  month: monthLabelGen(min),
+                  end: monthNameIn(last.to),
+                })
+              : t('svc.past.min', { month: monthLabelGen(min) })
+            : undefined;
+  const impact = useServiceImpact(
+    past && !fromError ? { kind: 'unarchive', ids: [service.id], from } : null,
+  );
+
+  const submit = async () => {
+    const next = {
+      from: fromError,
+      reason: past && !reason.trim() ? t('svc.past.reason_required') : undefined,
+    };
+    setErrors(next);
+    if (next.from || next.reason) return;
+    setBusy(true);
+    const res = await callApi(() =>
+      api.api.contractors[':id'].unarchive.$post({
+        param: { id: service.id },
+        json: {
+          version: service.version,
+          ...(oneOff ? {} : { from }),
+          reason: reason.trim(),
+        },
+      }),
+    );
+    setBusy(false);
+    if (!res.ok) {
+      if (onFail(res.error)) return onClose();
+      const field = (res.error.details as { field?: unknown } | undefined)?.field;
+      const message = errorText(res.error);
+      if (field === 'from' || field === 'reason') return setErrors({ [field]: message });
+      return toast(message, { bad: true });
+    }
+    const card = ContractorUnarchived.safeParse(res.data);
+    if (!card.success) return toast(t('err.unknown'), { bad: true });
+    onClose();
+    onDone(card.data);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      kind="form"
+      size="mid"
+      title={t('svc.unarchive.title')}
+      sub={!oneOff && service.periodsText ? `${name} · ${servicePeriodsText(t, service)}` : name}
+      dirty={from !== month || reason.trim() !== ''}
+      footer={
+        <Footer
+          onClose={onClose}
+          label={t('svc.unarchive.title')}
+          disabled={busy}
+          onOk={() => void submit()}
+        />
+      }
+    >
+      <div className="flex flex-col gap-3.5" data-service-dialog="unarchive">
+        {oneOff ? (
+          <p className="m-0">{t('svc.unarchive.oneoff')}</p>
+        ) : (
+          <>
+            <FormGrid>
+              <MonthField
+                id={`${id}-from`}
+                data="from"
+                label={t('svc.unarchive.from')}
+                required
+                hint={pastMonths.hint}
+                error={errors.from}
+                value={from}
+                min={min}
+                max={month}
+                onChange={(v) => {
+                  setFrom(v);
+                  setErrors({});
+                }}
+              />
+              <ReasonField
+                id={`${id}-reason`}
+                past={past && pastMonths.allowed}
+                placeholder={t('svc.unarchive.reason_ph')}
+                error={errors.reason}
+                value={reason}
+                onChange={(v) => {
+                  setReason(v);
+                  setErrors((e) => ({ ...e, reason: undefined }));
+                }}
+              />
+            </FormGrid>
+            <ServiceImpactBox {...impact} />
+            <Note>{t('svc.unarchive.note')}</Note>
+          </>
+        )}
+      </div>
     </Modal>
   );
 }

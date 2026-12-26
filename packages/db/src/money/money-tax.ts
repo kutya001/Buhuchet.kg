@@ -321,6 +321,12 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
   }));
 }
 
+/** Сколько неоплаченного налога по отчёту ещё не получено (версия 223, П1; прототип `taxLeft`): 0 — нечего. */
+export const taxLeftOf = (r: MoneyReport): Tyiyn =>
+  hasTaxSum(r.act) && r.status !== 'not_required'
+    ? Math.max(0, (r.sum ?? 0) - Math.max(r.paid, r.received))
+    : 0;
+
 /** Сверка денег контрагента: деньги на счетах и распределение по его отчётам. */
 export async function contractorMoneyOf(
   tx: Tx,
@@ -491,6 +497,26 @@ export interface ReceiptInput {
 }
 
 /**
+ * Поступление от контрагента в архиве (версия 223, П1; прототип inDlg, `arc`): не больше неоплаченных налогов, и
+ * вся сумма распределена — аванс архивному не создаётся. При изменении `advance` — прежний аванс поступления,
+ * `left` — вместе с частью за обслуживание, которая в нём уже была.
+ */
+export function checkArchivedReceipt(
+  total: Tyiyn,
+  detail: Tyiyn,
+  o: { left: Tyiyn; advance?: Tyiyn },
+): void {
+  const advance = o.advance ?? 0;
+  const max = o.left + advance;
+  if (max <= 0) throw new MoneyRefusedError('receipt_archived_none');
+  if (total > max)
+    throw new MoneyRefusedError('receipt_archived_over', 400, 'total', {
+      amount: formatSomWithUnit(max),
+    });
+  if (total - detail > advance) throw new MoneyRefusedError('receipt_archived_rest', 400, 'total');
+}
+
+/**
  * «Записать поступление» (ТЗ «Поступление от контрагента»; прототип inDlg): общая сумма больше 0, дата
  * не позже сегодня; строки детализации — неоплаченные отчёты этого контрагента, каждая не больше
  * «Осталось»; общая сумма не меньше суммы строк, излишек — аванс. Файл обязателен, если так отмечено у
@@ -508,6 +534,11 @@ export async function createReceipt(
     t: Translate;
     /** Часть за обслуживание доступна: плата видна, контрагент в области «Контрагентов». */
     fee?: boolean;
+    /** Перенос от другого контрагента (версия 223, П7): прежняя операция, её счёт и примечание. */
+    moved?: Pick<
+      typeof moneyOperations.$inferInsert,
+      'movedFromId' | 'holderKind' | 'holderEmployeeId' | 'note'
+    >;
   },
 ): Promise<{ id: string }> {
   // Контрагент блокируется: два поступления или поступление с оплатой не считают остаток одновременно.
@@ -517,7 +548,6 @@ export async function createReceipt(
     const again = await receiptReplay(tx, contractorId, input.requestKey, input);
     if (again) return again;
   }
-  if (c.archived) throw new MoneyRefusedError('contractor_archived');
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
   const rows = input.rows.filter((x) => x.amount > 0);
   if (new Set(rows.map((x) => x.reportId)).size !== rows.length) {
@@ -527,13 +557,18 @@ export async function createReceipt(
     .filter((x) => x.amount > 0)
     .sort((a, b) => (a.month < b.month ? -1 : 1));
   // Плата — только организации: у контрагента, который переводит деньги ответственному, её части нет.
-  if (fee.length && !(ctx.fee && c.paysTo === 'org' && !c.neverServed)) {
+  // От контрагента в архиве здесь принимают только налоги (версия 223, П1).
+  if (fee.length && !(ctx.fee && c.paysTo === 'org' && !c.neverServed && !c.archived)) {
     throw new MoneyRefusedError('receipt_fee_invalid', 400, 'fee');
   }
   const feeSum = fee.reduce((a, x) => a + x.amount, 0);
   const detail = rows.reduce((a, x) => a + x.amount, 0) + feeSum;
   if (detail > input.total) throw new MoneyRefusedError('receipt_total_less', 400, 'total');
   const open = new Map((await receiptFormRows(tx, contractorId)).rows.map((r) => [r.reportId, r]));
+  if (c.archived)
+    checkArchivedReceipt(input.total, detail, {
+      left: [...open.values()].reduce((a, r) => a + r.left, 0),
+    });
   for (const x of rows) {
     const r = open.get(x.reportId);
     if (!r) throw new MoneyRefusedError('receipt_row_invalid', 400, 'rows');
@@ -563,6 +598,7 @@ export async function createReceipt(
       total: input.total,
       opDate: input.date,
       ...holderOf(c, false),
+      ...ctx.moved,
       requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,

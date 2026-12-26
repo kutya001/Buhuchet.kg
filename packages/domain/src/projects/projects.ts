@@ -1,5 +1,6 @@
 import { addDays, type IsoDate } from '../common/dates';
 import type { Tyiyn } from '../common/money';
+import { scaleNext } from '../common/status';
 import { MONEY_AMOUNT_MAX } from '../money/tax';
 
 /*
@@ -10,8 +11,15 @@ import { MONEY_AMOUNT_MAX } from '../money/tax';
  * стоимость; статус — шкала `project` (`src/common/status.ts`).
  */
 
-export const PROJECT_STATUSES = ['planned', 'in_progress', 'done', 'cancelled'] as const;
+export const PROJECT_STATUSES = ['planned', 'in_progress', 'paused', 'done', 'cancelled'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/** Статусы, из которых проект приостанавливают и в которые его возвращает «Продолжить» (П9 v223). */
+export const PROJECT_ACTIVE_STATUSES = [
+  'planned',
+  'in_progress',
+] as const satisfies readonly ProjectStatus[];
+export type ProjectActiveStatus = (typeof PROJECT_ACTIVE_STATUSES)[number];
 
 /** Статус нового проекта (прототип `projectDlg`: «Планируется» или «В работе»). */
 export const PROJECT_NEW_STATUSES = [
@@ -29,9 +37,9 @@ export const PROJECT_MEMBERS_MAX = 100;
 /** Срок по умолчанию у нового проекта: сегодня + 60 дней (прототип `projectDlg`). */
 export const PROJECT_DEFAULT_DAYS = 60;
 
-/** Активный проект — «Планируется» или «В работе» (прототип `projActive`). */
+/** Активный проект — «Планируется», «В работе» или на паузе (прототип `projActive`; версия 223, П9). */
 export const projectActive = (status: ProjectStatus): boolean =>
-  status === 'planned' || status === 'in_progress';
+  status !== 'done' && status !== 'cancelled';
 
 /** Срок проекта прошёл: он ещё «В работе», а окончание раньше сегодня (прототип `projOver`). */
 export const projectOverdue = (p: { status: ProjectStatus; endsOn: IsoDate }, today: IsoDate) =>
@@ -62,7 +70,9 @@ export type ProjectRefusal =
   | 'project_work_invalid'
   | 'project_status_invalid'
   | 'project_cancelled'
-  | 'project_work_add_forbidden';
+  | 'project_work_add_forbidden'
+  | 'project_pause_reason'
+  | 'project_contractor_paid';
 
 /** Тексты отказов — как у полей окна проекта в прототипе (`projectDlg`: `setErr`). */
 export const PROJECT_MESSAGES: Readonly<Record<ProjectRefusal, string>> = {
@@ -77,6 +87,8 @@ export const PROJECT_MESSAGES: Readonly<Record<ProjectRefusal, string>> = {
   project_work_invalid: 'У работы нет названия, исполнителя или неверный срок',
   project_status_invalid: 'Такой смены статуса у проекта нет',
   project_cancelled: 'Проект отменён',
+  project_pause_reason: 'Укажите причину',
+  project_contractor_paid: 'Сначала перенесите оплату другому контрагенту или удалите её',
   project_work_add_forbidden:
     'Добавлять и отмечать работы может ответственный проекта или сотрудник с правом «Вести проекты и разовые услуги»',
 };
@@ -195,8 +207,24 @@ export const projectWorkExecutor = (
   me: string | null,
 ): string => (me && p.members.includes(me) ? me : p.lead);
 
-/** Можно ли «Отменить проект» (прототип `projActions`: из «Планируется» и «В работе»). */
+/** Можно ли «Отменить проект» (прототип `projActions`: из «Планируется», «В работе» и с паузы). */
 export const projectCancelable = (status: ProjectStatus): boolean => projectActive(status);
+
+/**
+ * Смены статуса, которые делает человек без отката (версия 223, П9): шаг по шкале, «Отменить проект»,
+ * «Приостановить» из «Планируется» и «В работе» и «Продолжить» — только в статус до паузы (`pausedFrom`). Завершить
+ * с паузы нельзя.
+ */
+export function projectStatusAllowed(
+  from: ProjectStatus,
+  to: ProjectStatus,
+  pausedFrom: ProjectStatus | null,
+): boolean {
+  if (to === 'cancelled') return projectCancelable(from);
+  if (from === 'paused') return to === pausedFrom;
+  if (to === 'paused') return from === 'planned' || from === 'in_progress';
+  return scaleNext('project', from).includes(to);
+}
 
 /**
  * Какие проекты предлагает поле «Проект» формы задачи (прототип `taskDlg`, `projsOf`; ТЗ: «только

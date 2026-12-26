@@ -85,7 +85,7 @@ function serviceFiles(kind: 'one_off_service' | 'one_off_service_payment'): File
       const editable =
         kind === 'one_off_service'
           ? can && !row.deleted
-          : !row.deleted && can && !row.contractor.archived;
+          : !row.deleted && can && (kind === 'one_off_service_payment' || !row.contractor.archived);
       return {
         contractor,
         editable,

@@ -11,9 +11,14 @@ import { MONEY_AMOUNT_MAX, type MoneyMessageKey } from '../money/tax';
  * коды отказов — `FIN_MESSAGES` (часть `MONEY_MESSAGES`, тексты словаря `err.<код>`).
  */
 
-/** Получено по услуге: действующие оплаты (прототип `sumPays`: удалённые не входят). */
-export const servicePaid = (payments: readonly { amount: Tyiyn; deleted: boolean }[]): Tyiyn =>
-  payments.reduce((sum, p) => (p.deleted ? sum : sum + p.amount), 0);
+/**
+ * Получено по услуге: действующие оплаты (прототип `sumPays`: удалённые не входят) за вычетом возвратов
+ * клиенту (`back`, версия 223, П8).
+ */
+export const servicePaid = (
+  payments: readonly { amount: Tyiyn; deleted: boolean; back?: boolean }[],
+): Tyiyn =>
+  payments.reduce((sum, p) => (p.deleted ? sum : sum + (p.back ? -p.amount : p.amount)), 0);
 
 export interface ServiceProblem {
   field: 'name' | 'date' | 'amount' | 'reason';
@@ -35,11 +40,18 @@ const validAmount = (n: Tyiyn | null): n is Tyiyn =>
 
 /**
  * Проверки окна услуги (прототип `serviceDlg`): название, дата, стоимость больше нуля; при изменении —
- * не меньше уже полученного и причина, если меняются стоимость или дата. Все отказы сразу — у полей.
+ * не меньше уже полученного и причина, если меняются контрагент, стоимость или дата. Все отказы сразу — у полей.
  */
 export function serviceProblems(
   f: ServiceFields,
-  edit?: { paid: Tyiyn; amount: Tyiyn; date: IsoDate; reason: string },
+  edit?: {
+    paid: Tyiyn;
+    amount: Tyiyn;
+    date: IsoDate;
+    reason: string;
+    /** Выбран другой контрагент (версия 223, П9) — причина тоже нужна. */
+    contractorChanged?: boolean;
+  },
 ): ServiceProblem[] {
   const out: ServiceProblem[] = [];
   if (!f.name.trim()) out.push({ field: 'name', problem: 'service_name_required' });
@@ -47,7 +59,7 @@ export function serviceProblems(
   if (!validAmount(f.amount)) out.push({ field: 'amount', problem: 'service_amount_required' });
   else if (edit && f.amount < edit.paid)
     out.push({ field: 'amount', problem: 'service_amount_less', amount: edit.paid });
-  if (edit && serviceChangesMoney(edit, f) && !edit.reason.trim())
+  if (edit && (edit.contractorChanged || serviceChangesMoney(edit, f)) && !edit.reason.trim())
     out.push({ field: 'reason', problem: 'service_reason_required' });
   return out;
 }
@@ -68,5 +80,19 @@ export function servicePaymentProblem(
 ): { problem: MoneyMessageKey; amount?: Tyiyn } | null {
   if (!validAmount(amount)) return { problem: 'op_amount_required' };
   if (amount > left) return { problem: 'service_pay_over', amount: Math.max(0, left) };
+  return null;
+}
+
+/**
+ * «Возврат по услуге» (версия 223, П8; как `projectRefundProblem`): по услуге что-то получено, сумма больше
+ * нуля и не больше полученного. Дата — не позже сегодняшней (`money_date_future`, проверяет вызывающий).
+ */
+export function serviceRefundProblem(
+  amount: Tyiyn | null,
+  paid: Tyiyn,
+): { problem: MoneyMessageKey; amount?: Tyiyn } | null {
+  if (paid <= 0) return { problem: 'service_back_none' };
+  if (!validAmount(amount)) return { problem: 'op_amount_required' };
+  if (amount > paid) return { problem: 'service_back_over', amount: paid };
   return null;
 }

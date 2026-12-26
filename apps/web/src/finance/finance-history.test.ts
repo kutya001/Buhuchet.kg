@@ -5,6 +5,7 @@ import { contractorHistoryText } from '../contractors/contractor-history';
 import { makeTranslate } from '../l10n/translate';
 import { noFreeReason } from '../money/contractor-money';
 import { reportHistoryText } from '../reports/report-history';
+import { movedText, refundText } from './finance-history';
 import { operationHistoryText } from './operation-window';
 
 // Строки истории операций с остатком (задача 2.20; прототип modules/contractors.js — `log('cp', …)` у
@@ -397,6 +398,15 @@ describe('история разовой услуги', () => {
       changes: [{ field: 'name', from: 'Учёт', to: 'Восстановление учёта' }],
     });
     expect(contractorHistoryText(t, named, {})).toBe('Услуга изменена');
+    // Другой контрагент (версия 223, П9).
+    const other = svc({
+      action: 'update',
+      reason: 'не тому записали',
+      changes: [{ field: 'contractor', from: 'ОсОО «Альфа»', to: 'ИП Асанов' }],
+    });
+    expect(contractorHistoryText(t, other, {})).toBe(
+      'Изменено: контрагент ОсОО «Альфа» → ИП Асанов. Причина: не тому записали',
+    );
   });
 
   it('бонусы сотрудникам: в записи о создании и отдельной записью при изменении', () => {
@@ -454,5 +464,36 @@ describe('история разовой услуги', () => {
     expect(plain(contractorHistoryText(t, gone, {}))).toBe(
       'Операция удалена: разовая услуга на 5 000 сом от 01.10.2026. Причина: дубль',
     );
+  });
+});
+
+describe('перенос и возврат (версия 223, П7 и П8)', () => {
+  it('«Перенесена контрагенту …» у прежней операции, «от контрагента …» — у новой, иначе null', () => {
+    const to = movedText(t, {
+      reason: 'записали не тому',
+      changes: [
+        { field: 'movedTo', from: null, to: 'ИП Асанов' },
+        { field: 'amount', from: 300_000, to: null },
+        { field: 'feeTotal', from: 200_000, to: null },
+        { field: 'opDate', from: '2026-10-17', to: null },
+      ],
+    });
+    expect(plain(to!)).toContain('ИП Асанов: 5 000 сом от 17.10.2026');
+    expect(to).toContain('записали не тому');
+    const from = movedText(t, {
+      reason: null,
+      changes: [{ field: 'movedFrom', from: null, to: 'ОсОО «Альфа»' }],
+    });
+    expect(from).toContain('от контрагента ОсОО «Альфа»');
+    expect(
+      movedText(t, { reason: null, changes: [{ field: 'amount', from: 1, to: 2 }] }),
+    ).toBeNull();
+  });
+
+  it('возврат — сумма и причина; без причины хвоста нет', () => {
+    const text = plain(refundText(t, 'fin.back.hist_fee', 150_000, 'клиент уходит'));
+    expect(text).toContain('1 500 сом');
+    expect(text).toContain('Причина: клиент уходит');
+    expect(refundText(t, 'fin.back.hist_svc', 150_000, null)).not.toContain('Причина');
   });
 });

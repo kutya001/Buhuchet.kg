@@ -1,4 +1,5 @@
 import {
+  closesWithMonth,
   formatSomWithUnit,
   MONEY_NOTE_MAX,
   opAmountLimit,
@@ -10,13 +11,14 @@ import {
   servicePaid,
   servicePaymentProblem,
   serviceProblems,
+  serviceRefundProblem,
   serviceStatus,
   serviceBonusOn,
   type IsoDate,
   type ServiceBonusLine,
   type Tyiyn,
 } from '@buhuchet/domain';
-import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import {
   bonusHistoryValue,
@@ -25,6 +27,7 @@ import {
   serviceBonusesOf,
   type ServiceBonusRow,
 } from '../finance/bonuses';
+import { monthClosed } from '../finance/finance-journal';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import { createdByMe, replayed, requestBody } from '../request-key';
@@ -86,11 +89,12 @@ async function paidOf(tx: Tx, serviceId: string): Promise<Tyiyn> {
   const rows = await tx
     .select({
       amount: oneOffServicePayments.amount,
+      back: oneOffServicePayments.back,
       deleted: sql<boolean>`${oneOffServicePayments.deletedAt} is not null`,
     })
     .from(oneOffServicePayments)
     .where(eq(oneOffServicePayments.serviceId, serviceId));
-  return servicePaid(rows.map((r) => ({ amount: Number(r.amount), deleted: r.deleted })));
+  return servicePaid(rows.map((r) => ({ ...r, amount: Number(r.amount) })));
 }
 
 /**
@@ -287,6 +291,8 @@ export interface ServicePaymentLine {
   id: string;
   date: IsoDate;
   amount: Tyiyn;
+  /** Возврат по услуге (версия 223, П8): сумма положительная, из полученного вычитается. */
+  back: boolean;
   note: string;
   edited: boolean;
   by: string | null;
@@ -347,6 +353,7 @@ export async function oneOffServiceCard(
         id: oneOffServicePayments.id,
         date: oneOffServicePayments.paidOn,
         amount: oneOffServicePayments.amount,
+        back: oneOffServicePayments.back,
         note: oneOffServicePayments.note,
         edited: oneOffServicePayments.edited,
         deleted: sql<boolean>`${oneOffServicePayments.deletedAt} is not null`,
@@ -367,7 +374,7 @@ export async function oneOffServiceCard(
   ]);
   const n = names[0];
   const live = pays.filter((p) => !p.deleted);
-  const paid = servicePaid(pays.map((p) => ({ amount: Number(p.amount), deleted: p.deleted })));
+  const paid = servicePaid(pays.map((p) => ({ ...p, amount: Number(p.amount) })));
   const amount = Number(found.service.amount);
   return {
     ...found,
@@ -381,6 +388,7 @@ export async function oneOffServiceCard(
       id: p.id,
       date: p.date,
       amount: Number(p.amount),
+      back: p.back,
       note: p.note,
       edited: p.edited,
       by: p.by,
@@ -391,7 +399,7 @@ export async function oneOffServiceCard(
     bonuses,
     bonusOn: serviceBonusOn(
       amount,
-      pays.map((p) => ({ amount: Number(p.amount), date: p.date, deleted: p.deleted })),
+      pays.map((p) => ({ ...p, amount: Number(p.amount) })),
     ),
     history: await historyOf(
       tx,
@@ -403,6 +411,8 @@ export async function oneOffServiceCard(
 
 export interface OneOffServiceEditInput {
   version: number;
+  /** Другой контрагент — пока у услуги нет неудалённых оплат (версия 223, П9). */
+  contractorId?: string;
   name: string;
   date: IsoDate;
   amount: Tyiyn;
@@ -414,8 +424,66 @@ export interface OneOffServiceEditInput {
 }
 
 /**
+ * Новый контрагент услуги (версия 223, П9): в области `scope`, не в архиве, а у услуги нет ни одной неудалённой
+ * оплаты и возврата (то же держит база — `app.contractor_change_guard`).
+ */
+async function newContractorOf(
+  tx: Tx,
+  serviceId: string,
+  contractorId: string,
+  scope: SQL | undefined,
+): Promise<ServiceContractor> {
+  if (await serviceHasPayments(tx, serviceId))
+    throw refuse('service_contractor_paid', 409, 'contractor');
+  const [c] = UUID.test(contractorId)
+    ? await tx
+        .select(contractorFields)
+        .from(contractors)
+        .where(and(eq(contractors.id, contractorId), scope))
+        .for('no key update')
+    : [];
+  if (!c) throw refuse('service_contractor_invalid', 400, 'contractor');
+  if (c.archived) throw refuse('contractor_archived', 409, 'contractor');
+  return c;
+}
+
+/** Есть ли у услуги неудалённая оплата или возврат. */
+async function serviceHasPayments(tx: Tx, serviceId: string): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: oneOffServicePayments.id })
+    .from(oneOffServicePayments)
+    .where(
+      and(
+        eq(oneOffServicePayments.serviceId, serviceId),
+        sql`${oneOffServicePayments.deletedAt} is null`,
+      ),
+    )
+    .limit(1);
+  return !!row;
+}
+
+/** Файлы услуги и её удалённых оплат — к новому контрагенту. */
+async function moveServiceFiles(tx: Tx, serviceId: string, contractorId: string): Promise<void> {
+  await tx
+    .update(files)
+    .set({ contractorId })
+    .where(
+      and(
+        ne(files.state, 'deleted'),
+        or(
+          and(eq(files.sourceKind, 'one_off_service'), eq(files.sourceId, serviceId)),
+          and(
+            eq(files.sourceKind, 'one_off_service_payment'),
+            sql`${files.sourceId} in (select sp.id from ${oneOffServicePayments} sp where sp.service_id = ${serviceId})`,
+          ),
+        ),
+      ),
+    );
+}
+
+/**
  * «Сохранить» в окне «Изменить разовую услугу» (прототип `serviceDlg` с `s0`): стоимость не меньше уже
- * полученного; причина — если меняются стоимость или дата, тогда же отметка «Изменена». История: было
+ * полученного; причина — если меняются контрагент, стоимость или дата, тогда же отметка «Изменена». История: было
  * → стало по каждому полю, причина. Бонусы сотрудникам — отдельной записью истории (прототип: «Бонусы
  * сотрудникам: …» или «Бонусы сотрудникам убраны»); правка не уводит уже списанный бонус в минус.
  */
@@ -423,21 +491,33 @@ export async function editOneOffService(
   tx: Tx,
   { service, contractor }: LockedOneOffService,
   input: OneOffServiceEditInput,
+  ctx: { scope: SQL | undefined } = { scope: undefined },
 ): Promise<{ changed: boolean }> {
   if (service.deletedAt) throw refuse('service_deleted', 409);
   if (service.version !== input.version)
     throw new RecordChangedError('one_off_service', service.id, service.version);
+  const target =
+    input.contractorId && input.contractorId !== contractor.id
+      ? await newContractorOf(tx, service.id, input.contractorId, ctx.scope)
+      : null;
   const paid = await paidOf(tx, service.id);
   const amount0 = Number(service.amount);
   throwProblems(
     serviceProblems(
       { name: input.name, date: input.date, amount: input.amount },
-      { paid, amount: amount0, date: service.serviceDate, reason: input.reason },
+      {
+        paid,
+        amount: amount0,
+        date: service.serviceDate,
+        reason: input.reason,
+        contractorChanged: !!target,
+      },
     ),
   );
   const text = cleanText(input.name, input.description);
   await checkPerformer(tx, input.performerEmployeeId, service.performerEmployeeId);
   const changes: NonNullable<HistoryEntry['changes']> = [];
+  if (target) changes.push({ field: 'contractor', from: contractor.name, to: target.name });
   if (text.name !== service.name)
     changes.push({ field: 'name', from: service.name, to: text.name });
   if (input.amount !== amount0) changes.push({ field: 'amount', from: amount0, to: input.amount });
@@ -451,10 +531,13 @@ export async function editOneOffService(
     });
   if (text.description !== service.description)
     changes.push({ field: 'description', from: service.description, to: text.description });
-  const money = serviceChangesMoney(
-    { amount: amount0, date: service.serviceDate },
-    { amount: input.amount, date: input.date },
-  );
+  // Нужна причина и отметка «Изменена»: сменились контрагент, стоимость или дата.
+  const money =
+    !!target ||
+    serviceChangesMoney(
+      { amount: amount0, date: service.serviceDate },
+      { amount: input.amount, date: input.date },
+    );
   // Блок бонусов не передан, а стоимость меняется: прежние бонусы сверяются с новой стоимостью.
   if (!input.bonuses && input.amount !== amount0)
     await checkServiceBonusCost(tx, service.id, { cost: input.amount, wasCost: amount0 });
@@ -462,6 +545,7 @@ export async function editOneOffService(
     .update(oneOffServices)
     .set({
       name: text.name,
+      ...(target ? { contractorId: target.id } : {}),
       serviceDate: input.date,
       amount: input.amount,
       performerEmployeeId: input.performerEmployeeId,
@@ -472,15 +556,19 @@ export async function editOneOffService(
       updatedBy: sql`app.current_user_id()`,
     })
     .where(eq(oneOffServices.id, service.id));
-  // Прототип: без смены стоимости и даты — «Услуга изменена» без причины.
-  await writeHistory(tx, {
-    entity: 'one_off_service',
-    entityId: service.id,
-    action: 'update',
-    changes,
-    reason: money ? input.reason.trim() : null,
-    contractorId: contractor.id,
-  });
+  if (target) await moveServiceFiles(tx, service.id, target.id);
+  // Прототип: без смены контрагента, стоимости и даты — «Услуга изменена» без причины. Сменился контрагент — запись у обоих.
+  await writeHistory(
+    tx,
+    ...[contractor.id, ...(target ? [target.id] : [])].map((contractorId) => ({
+      entity: 'one_off_service' as const,
+      entityId: service.id,
+      action: 'update' as const,
+      changes,
+      reason: money ? input.reason.trim() : null,
+      contractorId,
+    })),
+  );
   const bonuses = input.bonuses
     ? await saveServiceBonuses(tx, service.id, input.bonuses, {
         cost: input.amount,
@@ -517,7 +605,7 @@ export async function deleteOneOffService(
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
   const pays = await tx
-    .select({ amount: oneOffServicePayments.amount })
+    .select({ amount: oneOffServicePayments.amount, back: oneOffServicePayments.back })
     .from(oneOffServicePayments)
     .where(
       and(
@@ -544,7 +632,10 @@ export async function deleteOneOffService(
       { field: 'amount', from: Number(service.amount) },
       { field: 'serviceDate', from: service.serviceDate },
       { field: 'payments', from: pays.length },
-      { field: 'paid', from: pays.reduce((s, p) => s + Number(p.amount), 0) },
+      {
+        field: 'paid',
+        from: servicePaid(pays.map((p) => ({ ...p, amount: Number(p.amount), deleted: false }))),
+      },
     ],
     reason: why,
     contractorId: contractor.id,
@@ -564,12 +655,20 @@ export interface ServicePaymentInput {
 /**
  * «Записать оплату» (прототип `svcPay` → `tranchDlg`): сумма больше нуля и не больше остатка, дата не
  * позже сегодняшней; оплаченную полностью и удалённую — нельзя. История оплаты: «Оплата …».
+ *
+ * `ctx.back` — «Возврат по услуге» (версия 223, П8; прототип svcBackDlg): не больше полученного, дата не в
+ * закрытом месяце, причина (`note`) обязательна.
  */
 export async function addServicePayment(
   tx: Tx,
   { service, contractor }: LockedOneOffService,
   input: ServicePaymentInput,
-  ctx: { today: IsoDate },
+  ctx: {
+    today: IsoDate;
+    back?: boolean;
+    /** Перенос от другого контрагента (версия 223, П7): номер прежней операции. */
+    movedFromId?: string;
+  },
 ): Promise<{ id: string }> {
   if (service.deletedAt) throw refuse('service_deleted', 409);
   // Повтор по ключу (Н-82) — под блокировкой, которую взял вызывающий.
@@ -579,6 +678,7 @@ export async function addServicePayment(
         id: oneOffServicePayments.id,
         mine: createdByMe(oneOffServicePayments.createdBy),
         owner: oneOffServicePayments.serviceId,
+        back: oneOffServicePayments.back,
         amount: oneOffServicePayments.amount,
         date: oneOffServicePayments.paidOn,
         note: oneOffServicePayments.note,
@@ -586,23 +686,50 @@ export async function addServicePayment(
       .from(oneOffServicePayments)
       .where(eq(oneOffServicePayments.requestKey, input.requestKey));
     if (found) {
-      const body = (x: { owner: string; amount: number; date: string; note: string }) =>
-        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+      const body = (x: {
+        owner: string;
+        back: boolean;
+        amount: number;
+        date: string;
+        note: string;
+      }) =>
+        requestBody([x.owner, x.back, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
       return replayed(
         { ...found, body: body({ ...found, amount: Number(found.amount) }) },
-        body({ owner: service.id, amount: input.amount, date: input.date, note: input.note }),
+        body({
+          owner: service.id,
+          back: !!ctx.back,
+          amount: input.amount,
+          date: input.date,
+          note: input.note,
+        }),
       )!;
     }
   }
-  const left = Number(service.amount) - (await paidOf(tx, service.id));
-  if (left <= 0) throw refuse('service_paid_full', 409);
-  const problem = servicePaymentProblem(input.amount, left);
-  if (problem) throw refuse(problem.problem as never, 400, 'amount', problem.amount);
+  const paid = await paidOf(tx, service.id);
+  const left = Number(service.amount) - paid;
+  if (!ctx.back && left <= 0) throw refuse('service_paid_full', 409);
+  const problem = ctx.back
+    ? serviceRefundProblem(input.amount, paid)
+    : servicePaymentProblem(input.amount, left);
+  if (problem)
+    throw refuse(
+      problem.problem as never,
+      problem.problem === 'service_back_none' ? 409 : 400,
+      'amount',
+      problem.amount,
+    );
   if (input.date > ctx.today) throw refuse('money_date_future', 400, 'date');
+  if (ctx.back) {
+    if (await monthClosed(tx, input.date)) throw refuse('refund_month_closed', 400, 'date');
+    if (!input.note.trim()) throw refuse('op_reason_required', 400, 'reason');
+  }
   const [row] = await tx
     .insert(oneOffServicePayments)
     .values({
       serviceId: service.id,
+      back: !!ctx.back,
+      movedFromId: ctx.movedFromId ?? null,
       amount: input.amount,
       paidOn: input.date,
       note: input.note.trim().slice(0, MONEY_NOTE_MAX),
@@ -616,9 +743,11 @@ export async function addServicePayment(
     entityId: row!.id,
     action: 'create',
     changes: [
+      ...(ctx.back ? [{ field: 'back', to: true }] : []),
       { field: 'amount', to: input.amount },
       { field: 'paidOn', to: input.date },
     ],
+    reason: ctx.back ? input.note.trim().slice(0, MONEY_NOTE_MAX) : null,
     contractorId: contractor.id,
   });
   return { id: row!.id };
@@ -742,15 +871,25 @@ export async function editServicePayment(
   const amount0 = Number(payment.amount);
   if (!(Number.isInteger(input.amount) && input.amount > 0))
     throw refuse('op_amount_required', 400, 'amount');
+  const paid = await paidOf(tx, service.id);
+  // Оплату не уменьшают ниже уже возвращённого клиенту (версия 223, П8).
+  if (!payment.back && paid - amount0 + input.amount < 0)
+    throw refuse('service_paid_negative', 409);
   const limit = opAmountLimit('sp', amount0, {
     available: 0,
     free: 0,
     orgHeld: 0,
-    service: { amount: Number(service.amount), paid: await paidOf(tx, service.id) },
+    service: { amount: Number(service.amount), paid, back: payment.back },
   });
   if (limit && input.amount > limit.max)
     throw new MoneyRefusedError(limit.code, 400, 'amount', limit.params);
   if (input.date > ctx.today) throw refuse('money_date_future', 400, 'date');
+  if (
+    closesWithMonth('sp', payment.back) &&
+    input.date !== payment.paidOn &&
+    (await monthClosed(tx, input.date))
+  )
+    throw refuse('op_date_closed', 400, 'date');
   const note = input.note.trim().slice(0, MONEY_NOTE_MAX);
   const changes: NonNullable<HistoryEntry['changes']> = [];
   if (input.amount !== amount0) changes.push({ field: 'amount', from: amount0, to: input.amount });
@@ -789,11 +928,15 @@ export async function deleteServicePayment(
   tx: Tx,
   { payment, service, contractor }: LockedServicePayment,
   reason: string,
+  /** Имя нового контрагента: оплату не удаляют, а переносят (версия 223, П7). */
+  movedTo?: string,
 ): Promise<void> {
   if (service.deletedAt) throw refuse('service_deleted', 409);
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
+  if (!payment.back && (await paidOf(tx, service.id)) < Number(payment.amount))
+    throw refuse('service_paid_negative', 409);
   await tx
     .update(oneOffServicePayments)
     .set({
@@ -810,8 +953,10 @@ export async function deleteServicePayment(
     entityId: payment.id,
     action: 'delete',
     changes: [
+      ...(payment.back ? [{ field: 'back', from: true }] : []),
       { field: 'amount', from: Number(payment.amount) },
       { field: 'paidOn', from: payment.paidOn },
+      ...(movedTo ? [{ field: 'movedTo', to: movedTo }] : []),
     ],
     reason: why,
     contractorId: contractor.id,

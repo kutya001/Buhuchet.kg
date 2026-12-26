@@ -34,11 +34,11 @@ function tgMornMsg(o,at){const HEAD=['Контрагент','Отчёт','Сро
 const tgNotifyOn=(u,k)=>{const n=notifyOf(u);return !n.off[k]&&(k==='req'||n.mode==='all'||(n.mode==='digest'&&['over','tasks','week'].includes(k))||(n.mode==='manual'&&k==='tasks'))};
 const tgIsBoss=u=>u.role==='owner'||u.role==='chief';
 // Просроченное сотрудника: несданные отчёты со сроком в прошлом и неоплаченные налоги с прошедшим сроком оплаты
-function tgOverOf(id){const L=[];REPORTS.forEach(r=>{if(r.superseded||r.resp!==id||CPM[r.cp].archived)return;
+function tgOverOf(id){const L=[];REPORTS.forEach(r=>{if(r.superseded||depNow(r.resp)!==id||cpMute(CPM[r.cp]))return;
   if(tgRepOpen(r)&&r.due<TODAY)L.push({r,due:r.due,pay:false});if(tgPayOpen(r)&&r.payDue<TODAY)L.push({r,due:r.payDue,pay:true})});
   return L.sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.r.id-b.r.id)}
 function tgWeekRows(){const[,w1]=weekRange(),E={},at=id=>E[id||'']||(E[id||'']={id:id||'',sub:0,over:0,wait:0});let n1=0,n2=0,n3=0;
-  visReports().forEach(r=>{if(CPM[r.cp].archived)return;
+  visReports().forEach(r=>{if(cpMute(CPM[r.cp]))return;
     if(tgRepOpen(r)){if(r.due<TODAY){at(r.resp).over++;n3++}else if(r.due<=w1){at(r.resp).sub++;n1++}}
     if(tgPayOpen(r)){if(r.payDue<TODAY){at(r.resp).over++;n3++}else if(r.payDue<=w1)n2++}
     if(repWait(r))at(r.resp).wait++});

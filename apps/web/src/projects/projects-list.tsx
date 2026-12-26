@@ -37,7 +37,7 @@ import { boardLeadQuery, projectFormQuery, projectSummaryQuery } from './project
 export type ProjectTab = 'active' | 'all' | 'mine';
 
 type Filters = Readonly<Record<string, ListFilterValue>>;
-type PlateId = 'run' | 'plan' | 'over' | 'left';
+type PlateId = 'run' | 'plan' | 'hold' | 'over' | 'left';
 
 /**
  * Фильтры плашек (прототип `renderProjects`, `.plates.onclick`): плашка ставит свой фильтр вместо
@@ -47,6 +47,7 @@ type PlateId = 'run' | 'plan' | 'over' | 'left';
 function plateFilters(id: PlateId, today: string): Filters {
   if (id === 'run') return { status: { type: 'enum', vals: ['in_progress'] } };
   if (id === 'plan') return { status: { type: 'enum', vals: ['planned'] } };
+  if (id === 'hold') return { status: { type: 'enum', vals: ['paused'] } };
   if (id === 'over')
     return {
       status: { type: 'enum', vals: ['in_progress'] },
@@ -73,7 +74,7 @@ function useProjectAddRequest(run: () => void) {
 
 /**
  * «Проекты контрагентов» → вкладка (ТЗ «Модуль Проекты контрагентов»; прототип modules/projects.js,
- * `renderProjects`): плашки «В работе», «Планируются», «Срок прошёл», «Осталось получить» (тому, кто
+ * `renderProjects`): плашки «В работе», «Планируются», «Приостановлены» (когда есть), «Срок прошёл», «Осталось получить» (тому, кто
  * видит деньги) — нажатие ставит фильтр списка; общий список с поиском, фильтрами, группировкой и «В
  * Excel», вид «Доска» (прототип v85 `projKanban`). Срок прошёл — строка красным, завершённые и отменённые — приглушённо. Строка открывает
  * карточку проекта; действия — «⋯», долгим нажатием и правым кликом. Пока проектов в организации нет —
@@ -199,6 +200,17 @@ export function ProjectsList({ tab }: { tab: ProjectTab }) {
           on={plateOn('plan')}
           onClick={() => goPlate('plan')}
         />
+        {s?.paused ? (
+          <Plate
+            id="hold"
+            icon="pause"
+            color="gray"
+            label={t('proj.plate.hold')}
+            value={formatCount(s.paused)}
+            on={plateOn('hold')}
+            onClick={() => goPlate('hold')}
+          />
+        ) : null}
         <Plate
           id="over"
           icon="alert"

@@ -65,6 +65,11 @@ const PLATE_FILTERS: Record<string, Filters> = {
   pau: { service: { type: 'enum', vals: ['paused'] } },
   one: { kind: { type: 'enum', vals: ['oneoff'] } },
   arc: { service: { type: 'enum', vals: ['archived'] } },
+  // «В архиве с долгом» (версия 223, П1; прототип renderCps `arcd`): долг — от тыйына.
+  arcd: {
+    service: { type: 'enum', vals: ['archived'] },
+    debt: { type: 'num', from: 1, to: null },
+  },
   nofee: { feeSet: { type: 'enum', vals: ['no'] } },
 };
 
@@ -75,7 +80,11 @@ const plateOn = (f: Filters, id: string): boolean => {
   }
   const want = PLATE_FILTERS[id];
   if (!want) return false;
-  return Object.entries(want).every(([k, v]) => v.type === 'enum' && enumIs(f, k, v.vals[0]!));
+  // «В архиве» не горит, когда выбрана «В архиве с долгом».
+  if (id === 'arc' && f.debt) return false;
+  return Object.entries(want).every(([k, v]) =>
+    v.type === 'enum' ? enumIs(f, k, v.vals[0]!) : f[k]?.type === v.type,
+  );
 };
 
 /**
@@ -190,7 +199,12 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
     if (!want) return;
     const off = plateOn(filters, id);
     setFilters(off ? {} : want);
-    if (id !== 'nofee' || off) return;
+    if (off) return;
+    if (id === 'arcd') {
+      const debt = withColumnShown(view.settings, defaultVisible, 'debt');
+      if (debt) void view.save(debt);
+    }
+    if (id !== 'nofee') return;
     const shown = withColumnShown(view.settings, defaultVisible, 'fee');
     if (shown) void view.save(shown);
     setFeeScroll((n) => n + 1);
@@ -323,6 +337,18 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
           value: formatCount(s.archived),
           sub: t('cp.plate.archived_sub'),
         }),
+        ...(s.archivedDebtors?.count
+          ? [
+              plate({
+                id: 'arcd',
+                icon: 'coins',
+                color: 'red',
+                label: t('cp.plate.archived_debt'),
+                value: formatCount(s.archivedDebtors.count),
+                sub: formatSomWithUnit(s.archivedDebtors.sum),
+              }),
+            ]
+          : []),
       ]
     : [];
 

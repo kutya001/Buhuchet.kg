@@ -48,6 +48,14 @@ describe('окно «Разовая услуга»', () => {
         { ...edit, reason: 'перенесли' },
       ),
     ).toEqual([]);
+    // Другой контрагент — причина нужна, даже если стоимость и дата прежние (версия 223, П9).
+    const same = { name: 'Проверка', date: '2026-10-01', amount: 1_000_000 };
+    expect(serviceProblems(same, { ...edit, contractorChanged: true })).toEqual([
+      { field: 'reason', problem: 'service_reason_required' },
+    ]);
+    expect(
+      serviceProblems(same, { ...edit, contractorChanged: true, reason: 'не тому записали' }),
+    ).toEqual([]);
   });
 
   it('меняются стоимость или дата', () => {

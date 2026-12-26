@@ -177,7 +177,7 @@ export const MessageTemplateText = z
  * каждой версией прототипа (v116 — 206). Предел — с большим запасом; тест сверяет его с числом шаблонов
  * (`MESSAGE_TEMPLATE_ORDER`).
  */
-export const MESSAGE_TEMPLATES_FORM_MAX = 500;
+export const MESSAGE_TEMPLATES_FORM_MAX = 1000;
 
 /** «Сохранить шаблоны»: тексты всех шаблонов вкладки с версиями. */
 export const AdminMessageTemplatesForm = z.object({

@@ -161,6 +161,8 @@ function ProjectModal({
     ? projectFormDefaults(form.today, { contractorResponsible: presetResponsible, me: form.me })
     : null;
   const [cp, setCp] = useState(preset?.id ?? '');
+  // «Изменить»: контрагента меняют, пока у проекта нет оплат (версия 223, П9; прототип `ownCpLock`).
+  const canMove = !!edit && !edit.contractorLocked;
   const [name, setName] = useState(edit?.name ?? '');
   const [from, setFrom] = useState<string>(edit?.startsOn ?? defaults?.startsOn ?? '');
   const [to, setTo] = useState<string>(edit?.endsOn ?? defaults?.endsOn ?? '');
@@ -204,6 +206,13 @@ function ProjectModal({
     (p) => form?.employees.some((e) => e.id === p.value) || members.includes(p.value),
   );
 
+  // Свой контрагент виден в списке, даже если он в архиве или вне списка окна (прототип `ownCps`).
+  const own = edit?.contractor;
+  const contractorOptions =
+    own && form && !form.contractors.some((c) => c.id === own.id)
+      ? [{ id: own.id, name: own.name, inn: '' }, ...form.contractors]
+      : (form?.contractors ?? []);
+
   /** Нажатие на сотрудника: прототип `#pd-resp` — добавить в конец или убрать, главный — первый. */
   const toggleMembers = (next: string[]) => {
     const was = new Set(members);
@@ -241,7 +250,7 @@ function ProjectModal({
     const problems = projectProblems(
       {
         name,
-        ...(edit || preset ? {} : { contractorId: cp || null }),
+        ...(canMove || !preset ? { contractorId: cp || null } : {}),
         startsOn: from as IsoDate | '',
         endsOn: to as IsoDate | '',
         members,
@@ -278,6 +287,7 @@ function ProjectModal({
     const res = edit
       ? await editProject(edit.id, {
           version: edit.version,
+          ...(canMove && cp !== edit.contractor.id ? { contractorId: cp } : {}),
           ...fields,
           works: kept.map((w) => ({
             ...(w.id ? { id: w.id } : {}),
@@ -309,8 +319,8 @@ function ProjectModal({
     if (isRecordChanged(res.error)) return setChanged(true);
     const field = fieldOf((res.error as { details?: unknown }).details);
     const message = errorText(res.error);
-    // Поля «Контрагент» нет (окно из карточки контрагента или «Изменить») — отказ уведомлением.
-    const hidden = field === 'contractor' && (!!preset || !!edit);
+    // Поля «Контрагент» нет (окно из карточки контрагента, проект с оплатами) — отказ уведомлением.
+    const hidden = field === 'contractor' && !!preset && !canMove;
     if (field && !hidden) return setErrors({ [field]: message });
     toast(message, { bad: true });
   };
@@ -396,21 +406,28 @@ function ProjectModal({
                 />
               )}
             </Field>
-            {preset ? null : (
+            {edit?.contractorLocked ? (
+              <Field id={`${id}-cp`} label={t('proj.dlg.cp')} full hint={t('proj.dlg.cp_locked')}>
+                <div id={`${id}-cp`} className="pt-1.5" data-pd-cp-locked="">
+                  {edit.contractor.name}
+                </div>
+              </Field>
+            ) : preset && !canMove ? null : (
               <Field
                 id={`${id}-cp`}
                 label={t('proj.dlg.cp')}
                 required
                 full
+                hint={edit ? t('proj.dlg.cp_hint') : undefined}
                 error={errors.contractor}
               >
                 {(control) => (
                   <ContractorSelect
                     {...control}
                     data-pd-cp=""
-                    contractors={form.contractors}
+                    contractors={contractorOptions}
                     value={cp}
-                    empty={t('proj.dlg.cp_pick')}
+                    empty={edit ? undefined : t('proj.dlg.cp_pick')}
                     onChange={(v) => {
                       // Прототип: выбор контрагента ответственных не меняет (у окна из карточки
                       // контрагента ответственный — его ответственный, иначе — тот, кто создаёт).

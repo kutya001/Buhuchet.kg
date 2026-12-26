@@ -182,8 +182,10 @@ export interface RevenueOverview {
   top5Percent: number;
   /** «Средний чек за год». */
   average: Tyiyn;
-  /** «Долг за обслуживание сейчас»: у контрагентов не в архиве. */
+  /** «Долг за обслуживание сейчас», и у архивных (версия 223, П1). */
   feeDebt: Tyiyn;
+  /** «Из них в архиве: N». */
+  feeDebtArchived: number;
 }
 
 /** Сколько контрагентов в «Топ-10» (прототип `shareChart`: `slice(0, 10)`). */
@@ -247,9 +249,8 @@ export function revenueOverview(
     paid: sorted.length,
     top5Percent: total ? Math.round((top5 / total) * 100) : 0,
     average: sorted.length ? Math.round(total / sorted.length) : 0,
-    feeDebt: contractors
-      .filter((c) => !c.archived && c.feeDebt > 0)
-      .reduce((a, c) => a + c.feeDebt, 0),
+    feeDebt: contractors.reduce((a, c) => a + Math.max(0, c.feeDebt), 0),
+    feeDebtArchived: contractors.filter((c) => c.archived && c.feeDebt > 0).length,
   };
 }
 

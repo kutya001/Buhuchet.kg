@@ -177,6 +177,8 @@ function ServiceModal({
   const id = useId();
   const canUpload = access.feature('files') && access.can('filesUpload');
   const [cp, setCp] = useState(preset?.id ?? '');
+  // «Изменить»: контрагента меняют, пока у услуги нет оплат и возвратов (версия 223, П9).
+  const canMove = !!edit && !edit.payments.length;
   const [name, setName] = useState(edit?.name ?? '');
   const [date, setDate] = useState<string>(edit?.date ?? form?.today ?? todayBishkek());
   const [amount, setAmount] = useState(edit ? formatSom(edit.amount, 'auto') : '');
@@ -204,10 +206,18 @@ function ServiceModal({
     const n = parseSom(amount);
     // Прототип serviceDlg: все отказы сразу — у своих полей.
     const found: Errors = {};
-    if (!edit && !preset && !cp) found.contractor = t('err.service_contractor_invalid');
+    if ((canMove || !preset) && !cp) found.contractor = t('err.service_contractor_invalid');
     for (const p of serviceProblems(
       { name, date: date as IsoDate | '', amount: n },
-      edit ? { paid: edit.paid, amount: edit.amount, date: edit.date, reason } : undefined,
+      edit
+        ? {
+            paid: edit.paid,
+            amount: edit.amount,
+            date: edit.date,
+            reason,
+            contractorChanged: canMove && cp !== edit.contractor.id,
+          }
+        : undefined,
     ))
       found[p.field] = problemText(t, p);
     const bad = pickedMoneyFilesProblem(t, errorText, picked);
@@ -229,7 +239,12 @@ function ServiceModal({
     };
     setBusy(true);
     const res = edit
-      ? await editService(edit.id, { version: edit.version, ...fields, reason: reason.trim() })
+      ? await editService(edit.id, {
+          version: edit.version,
+          ...(canMove && cp !== edit.contractor.id ? { contractorId: cp } : {}),
+          ...fields,
+          reason: reason.trim(),
+        })
       : await createService({
           contractorId: preset?.id ?? cp,
           ...fields,
@@ -259,6 +274,15 @@ function ServiceModal({
     fail(res.error);
   };
 
+  // Свой контрагент виден в списке, даже если он в архиве или вне списка окна (прототип `ownCps`).
+  const listed = form?.contractors ?? [];
+  const contractorOptions = [
+    ...(edit && !listed.some((c) => c.id === edit.contractor.id)
+      ? [{ id: edit.contractor.id, name: edit.contractor.name, inn: '', oneOff: false }]
+      : []),
+    ...listed,
+  ].map((c) => ({ ...c, label: c.oneOff ? t('fin.svc.cp_oneoff', { name: c.name }) : c.name }));
+
   // Прототип: действующие сотрудники и те, кто уже в бонусах услуги.
   const bonusEmployees = [
     ...(form?.performers ?? []),
@@ -268,6 +292,7 @@ function ServiceModal({
   ];
 
   const dirty =
+    cp !== (preset?.id ?? '') ||
     name !== (edit?.name ?? '') ||
     amount !== (edit ? formatSom(edit.amount, 'auto') : '') ||
     description !== (edit?.description ?? '') ||
@@ -307,27 +332,36 @@ function ServiceModal({
         {failed ? <Note tone="bad">{failed}</Note> : null}
         {form ? (
           <FormGrid>
-            {preset ? null : (
+            {edit && !canMove ? (
+              <Field
+                id={`${id}-cp`}
+                label={t('fin.svc.cp')}
+                full
+                hint={t('err.service_contractor_paid')}
+              >
+                <div id={`${id}-cp`} className="pt-1.5" data-svc-cp-locked="">
+                  {edit.contractor.name}
+                </div>
+              </Field>
+            ) : preset && !edit ? null : (
               <Field
                 id={`${id}-cp`}
                 label={t('fin.svc.cp')}
                 required
                 full
+                hint={edit ? t('fin.svc.cp_hint') : undefined}
                 error={errors.contractor}
               >
                 {(control) => (
                   <ContractorSelect
                     {...control}
                     data-svc-cp=""
-                    contractors={form.contractors.map((c) => ({
-                      ...c,
-                      label: c.oneOff ? t('fin.svc.cp_oneoff', { name: c.name }) : c.name,
-                    }))}
+                    contractors={contractorOptions}
                     value={cp}
-                    empty={t('fin.svc.cp_pick')}
+                    empty={edit ? undefined : t('fin.svc.cp_pick')}
                     onChange={(v) => {
                       setCp(v);
-                      clear('contractor');
+                      setErrors((x) => ({ ...x, contractor: undefined, reason: undefined }));
                     }}
                   />
                 )}
@@ -686,7 +720,7 @@ export function ServiceDeleteDialog({
     ? svc.payments.length
       ? t('fin.del.cons.svc', { n: svc.payments.length, amount: formatSomWithUnit(svc.paid) })
       : ''
-    : t('fin.del.cons.sp');
+    : t(pay?.back ? 'fin.back.del_svc' : 'fin.del.cons.sp');
 
   const save = async () => {
     if (!reason.trim()) return setErrors({ reason: t('err.op_reason_required') });
@@ -698,7 +732,7 @@ export function ServiceDeleteDialog({
     if (!res.ok) return fail(res.error);
     onDone();
     onClose();
-    toast(t('fin.del.done'), { icon: 'trash' });
+    toast(t(pay?.back ? 'fin.back.del_done' : 'fin.del.done'), { icon: 'trash' });
   };
 
   return (
@@ -707,9 +741,9 @@ export function ServiceDeleteDialog({
       onClose={onClose}
       kind="form"
       dirty={!!reason}
-      title={t('fin.del.title')}
+      title={t(pay?.back ? 'fin.back.del_title' : 'fin.del.title')}
       sub={t('fin.del.sub', {
-        kind: t(svc ? 'files.kind.one_off_service' : 'fin.sp.kind'),
+        kind: t(svc ? 'files.kind.one_off_service' : pay?.back ? 'fin.back.svc' : 'fin.sp.kind'),
         name: rec.contractor.name,
         amount,
         date: formatDateRu(rec.date),
@@ -785,13 +819,17 @@ export function ServicePaymentEditDialog({
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
   const fail = useFail(setErrors);
-  const kind = t('fin.sp.kind');
+  const kind = t(p.back ? 'fin.back.svc' : 'fin.sp.kind');
 
   const save = async () => {
     const n = parseSom(amount);
     if (n === null || n <= 0) return setErrors({ amount: t('err.op_amount_required') });
     if (n > p.max)
-      return setErrors({ amount: t('err.op_service_over', { max: formatSomWithUnit(p.max) }) });
+      return setErrors({
+        amount: t(p.back ? 'err.op_service_back_over' : 'err.op_service_over', {
+          max: formatSomWithUnit(p.max),
+        }),
+      });
     if (!date) return setErrors({ date: t('fin.edit.date_required') });
     if (date > p.today) return setErrors({ date: t('fin.edit.date_future') });
     const parts: ChangedPart[] = [];
@@ -968,7 +1006,7 @@ export function ServicePaymentEditDialog({
             )}
           </Field>
         </FormGrid>
-        <Note icon="info">{t('fin.edit.info')}</Note>
+        <Note icon="info">{t(p.back ? 'fin.edit.info' : 'fin.edit.info_move')}</Note>
       </div>
     </Modal>
   );

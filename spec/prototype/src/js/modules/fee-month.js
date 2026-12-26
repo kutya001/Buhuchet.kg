@@ -25,7 +25,7 @@ function feeMarkLate(c,b0){const L=c.feeLate||{},due=feeNextPay(c),cur=new Set(f
   if(Object.keys(L).length)c.feeLate=L;else delete c.feeLate}
 // Долг и аванс по контрагенту, как в карточке (derive): аванс закрывает месяцы от старых к новым; долг — месяцы, чей обычный срок оплаты наступил
 // (и просроченный, и досчитанный задним числом), — для «Что изменится»
-function feeTot(x){let pool=FEEPAYS.filter(f=>f.cp===x.id&&!f.del).reduce((a,f)=>a+fpAdv(f),0)+feeOver(x),debt=0;
+function feeTot(x){let pool=FEEPAYS.filter(f=>f.cp===x.id&&!f.del).reduce((a,f)=>a+fpAdv(f),0)+feeOver(x),debt=0;if(pool<0){debt=-pool;pool=0}
   feeMonths(x).forEach(m=>{const need=Math.max(0,feeCharge(x,m)-feePaidIn(x,m)),u=Math.min(need,Math.max(0,pool));pool-=u;if(feeDue(x,m)<=TODAY)debt+=need-u});
   return {debt:Math.max(0,feeR2(debt)),adv:Math.max(0,feeR2(pool))}}
 // «Что изменится»: mut меняет копию контрагента; по каждому месяцу «было начислено → станет», оплачено, долг и аванс до и после

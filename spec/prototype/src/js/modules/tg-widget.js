@@ -21,7 +21,7 @@
 const TG_WG_MAX=12;
 // Список виджета: свои несданные отчёты с прошедшим сроком и со сроком до конца недели
 function tgWgList(u){const[,w1]=weekRange();
-  return REPORTS.filter(r=>r.resp===u.id&&CPM[r.cp]&&!CPM[r.cp].archived&&tgRepOpen(r)&&r.due<=w1).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.id-b.id)}
+  return REPORTS.filter(r=>(r.resp===u.id||depNow(r.resp)===u.id)&&CPM[r.cp]&&!cpMute(CPM[r.cp])&&tgRepOpen(r)&&r.due<=w1).sort((a,b)=>a.due<b.due?-1:a.due>b.due?1:a.id-b.id)}
 // Снимок списка: какие отчёты в виджете (в Telegram — данные виджета, до 1 КБ), сколько всего сдать на неделе и просрочено, когда обновлён.
 // Не помещается всё — сначала отчёты недели, просроченных не меньше TG_WG_OVER (самые давние); остальное — «ещё N — на сайте»
 const TG_WG_OVER=4;

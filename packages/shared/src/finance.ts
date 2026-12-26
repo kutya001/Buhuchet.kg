@@ -6,6 +6,7 @@ import {
   MONEY_HOLDER_KINDS,
   MONEY_NOTE_MAX,
   MONEY_OP_KINDS,
+  MOVE_KINDS,
   OP_REASON_MAX,
   SERVICE_BONUS_LINES_MAX,
   SERVICE_DESCRIPTION_MAX,
@@ -86,6 +87,13 @@ const Lock = z.object({ code: z.string(), text: z.string() }).nullable();
 /** Кто и когда. */
 const Audit = z.object({ name: z.string().nullable(), at: z.string() });
 
+/** Отметки переноса другому контрагенту (версия 223, П7; прототип `movedTo`, `movedFrom`). */
+export const MovedMarks = z.object({
+  to: z.object({ id: Uuid.nullable(), contractor: z.string() }).nullable(),
+  from: z.object({ id: Uuid.nullable(), contractor: z.string(), reason: z.string() }).nullable(),
+});
+export type MovedMarks = z.infer<typeof MovedMarks>;
+
 /** Окно финансовой операции (прототип `opWin`): поля, как их вводили, и что с ней можно сделать. */
 export const OperationWindow = z.object({
   id: Uuid,
@@ -124,6 +132,8 @@ export const OperationWindow = z.object({
   updated: Audit,
   deleted: z.object({ name: z.string().nullable(), at: z.string(), reason: z.string() }).nullable(),
   locks: z.object({ edit: Lock, del: Lock }),
+  /** «Перенесена» (версия 223, П7): куда и откуда; `id` — если вторая операция сотруднику видна. */
+  moved: MovedMarks,
   /** Удалить нельзя: деньги уже потрачены — и оплаты, которые сначала изменяют или удаляют. */
   deleteBlock: z
     .object({
@@ -149,6 +159,90 @@ export const OperationWindow = z.object({
   ),
 });
 export type OperationWindow = z.infer<typeof OperationWindow>;
+
+/* ───────────── «Перенести другому контрагенту» (версия 223, П7) ───────────── */
+
+export const OperationMoveParams = z.object({ kind: z.enum(MOVE_KINDS), id: Uuid });
+export const OperationMoveQuery = z.object({
+  /** Выбранный контрагент: в ответе — «Куда ляжет», без списка контрагентов. */
+  contractor: Uuid.optional(),
+  account: z.string().max(64).optional(),
+  target: Uuid.optional(),
+});
+
+/** Окно «Перенести другому контрагенту» (прототип `opMoveDlg`). */
+export const OperationMoveForm = z.object({
+  kind: z.enum(MOVE_KINDS),
+  contractor: z.object({ id: Uuid, name: z.string() }),
+  amount: Tyiyn,
+  date: IsoDate,
+  /** «Перенести нельзя»: почему и какие операции мешают. */
+  block: z
+    .object({
+      code: z.string(),
+      text: z.string(),
+      ops: z.array(
+        z.object({
+          src: z.enum(['op', 'fee']),
+          id: Uuid,
+          kind: z.enum(['in', 'pay', 'bonus', 'refund', 'fee_back']),
+          report: z.string().nullable(),
+          date: IsoDate,
+          amount: Tyiyn,
+        }),
+      ),
+    })
+    .nullable(),
+  /** «Новый контрагент»; при выбранном — null. */
+  contractors: z
+    .array(z.object({ id: Uuid, name: z.string(), inn: z.string(), archived: z.boolean() }))
+    .nullable(),
+  /** «Куда ляжет» у выбранного контрагента. */
+  plan: z
+    .object({
+      contractor: z.object({ id: Uuid, name: z.string(), archived: z.boolean() }),
+      /** Контрагент получает деньги на другой счёт: где они лежат, куда он переводит, что выбрано. */
+      account: z
+        .object({
+          current: z.string(),
+          wanted: z.string(),
+          value: z.string(),
+          options: z.array(
+            z.object({ key: z.string(), name: z.string().nullable(), responsible: z.boolean() }),
+          ),
+        })
+        .nullable(),
+      /** Услуги или проекты, куда помещается вся сумма. */
+      targets: z.array(z.object({ id: Uuid, name: z.string(), left: Tyiyn.nullable() })).nullable(),
+      target: Uuid.nullable(),
+      lines: z.array(
+        z.object({
+          kind: z.enum(['report', 'month', 'target', 'advance']),
+          /** Отчёт, месяц `ГГГГ-ММ`, услуга или проект; у аванса — пусто. */
+          label: z.string(),
+          amount: Tyiyn,
+        }),
+      ),
+      problem: z.object({ code: z.string(), field: z.string(), text: z.string() }).nullable(),
+    })
+    .nullable(),
+});
+export type OperationMoveForm = z.infer<typeof OperationMoveForm>;
+
+export const OperationMoveRequest = z.strictObject({
+  contractorId: Uuid,
+  account: z.string().max(64).nullable().default(null),
+  target: Uuid.nullable().default(null),
+  reason: Reason,
+});
+export type OperationMoveRequest = z.input<typeof OperationMoveRequest>;
+
+/** Перенесено: новая операция — её окно открывается сразу. */
+export const OperationMoved = z.object({
+  id: Uuid,
+  contractor: z.object({ id: Uuid, name: z.string() }),
+});
+export type OperationMoved = z.infer<typeof OperationMoved>;
 
 /** Номер сотрудника в пути. */
 export const AccountEmployeeParam = z.object({ id: Uuid });
@@ -260,6 +354,10 @@ export const FinJournalRow = z.object({
   rep: z.string().nullable(),
   per: z.string().nullable(),
   note: z.string(),
+  /** Возврат аванса за обслуживание или по проекту (версия 223, П8). */
+  back: z.boolean(),
+  /** Перенесена другому контрагенту (версия 223, П7): метка «перенесена». */
+  moved: z.boolean(),
   /** Оплата за обслуживание — часть общего поступления. */
   receiptPart: z.boolean(),
   /**
@@ -267,7 +365,13 @@ export const FinJournalRow = z.object({
    * «Записать оплату»; у остальных строк — null.
    */
   service: z
-    .object({ status: z.enum(['unpaid', 'partial', 'paid']), paid: Tyiyn, pay: Lock })
+    .object({
+      status: z.enum(['unpaid', 'partial', 'paid']),
+      paid: Tyiyn,
+      /** Возвращено по услуге (версия 223, П8): метка «возврат». */
+      back: Tyiyn,
+      pay: Lock,
+    })
     .nullable(),
   /** Проект транша (столбец «Проект», «Открыть источник» — карточка проекта); у остальных — null. */
   project: z.object({ id: Uuid, name: z.string() }).nullable(),
@@ -444,6 +548,8 @@ export const FeePaymentWindow = z.object({
   contractor: z.object({ id: Uuid, name: z.string(), archived: z.boolean() }),
   date: IsoDate,
   amount: Tyiyn,
+  /** Возврат аванса (версия 223, П8): «Возврат аванса», «С какого счёта». */
+  back: z.boolean(),
   allocation: z.array(z.object({ month: Month, amount: Tyiyn })),
   /** «Куда поступили»: подпись и вид (владельцу — значок человека, как в прототипе). */
   to: z.string(),
@@ -456,6 +562,8 @@ export const FeePaymentWindow = z.object({
   updated: Audit,
   deleted: z.object({ name: z.string().nullable(), at: z.string(), reason: z.string() }).nullable(),
   locks: z.object({ edit: Lock, del: Lock }),
+  /** «Перенесена» (версия 223, П7): куда и откуда; `id` — если вторая операция сотруднику видна. */
+  moved: MovedMarks,
   /** «Изменить» у части поступления открывает окно поступления. */
   editReceipt: z.boolean(),
   files: z.boolean(),
@@ -475,6 +583,8 @@ export const FeePaymentEditForm = FeePaymentForm.extend({
     note: z.string(),
     files: z.number().int().nonnegative(),
   }),
+  /** Возврат аванса (версия 223, П8): сумма не больше этого; месяцев нет, `to` — «С какого счёта». */
+  refundMax: Tyiyn.nullable(),
 });
 export type FeePaymentEditForm = z.infer<typeof FeePaymentEditForm>;
 
@@ -539,9 +649,11 @@ export const ServiceRequest = z.strictObject({
 });
 export type ServiceRequest = z.input<typeof ServiceRequest>;
 
-/** «Сохранить» в окне «Изменить разовую услугу»: причина — если меняются стоимость или дата. */
+/** «Сохранить» в окне «Изменить разовую услугу»: причина — если меняются контрагент, стоимость или дата. */
 export const ServiceEditRequest = z.strictObject({
   version: RecordVersion,
+  /** Другой контрагент — пока у услуги нет оплат (версия 223, П9); не передан — прежний. */
+  contractorId: Uuid.optional(),
   ...ServiceFields,
   reason: EditReason,
 });
@@ -590,6 +702,8 @@ export const ServiceCard = z.object({
       id: Uuid,
       date: IsoDate,
       amount: Tyiyn,
+      /** Возврат по услуге (версия 223, П8): сумма положительная, из полученного вычитается. */
+      back: z.boolean(),
       edited: z.boolean(),
       by: z.string().nullable(),
       files: z.array(z.string()),
@@ -598,6 +712,9 @@ export const ServiceCard = z.object({
   ),
   /** Почему нельзя «Изменить», «Удалить», «Записать оплату» (прототип svcActions, `opLock`). */
   locks: z.object({ edit: Lock, del: Lock, pay: Lock }),
+  /** «Возврат по услуге» (версия 223, П8): право «Вести проекты», по услуге что-то получено. */
+  canRefund: z.boolean(),
+  today: IsoDate,
   /** Блок «Файлы»: «Файлы в карточках» включены и есть право «Просматривать файлы». */
   files: z.boolean(),
   /**
@@ -633,6 +750,12 @@ export const ServicePaymentRequest = z.strictObject({
 });
 export type ServicePaymentRequest = z.input<typeof ServicePaymentRequest>;
 
+/** «Возврат по услуге» (версия 223, П8): причина обязательна — сервер откажет у поля. */
+export const ServiceRefundRequest = ServicePaymentRequest.omit({ note: true }).extend({
+  reason: Note,
+});
+export type ServiceRefundRequest = z.input<typeof ServiceRefundRequest>;
+
 /** Окно оплаты разовой услуги (прототип opWin с `src: 'sp'`) и данные для «Изменить». */
 export const ServicePaymentWindow = z.object({
   id: Uuid,
@@ -641,6 +764,8 @@ export const ServicePaymentWindow = z.object({
   service: z.object({ id: Uuid, name: z.string(), amount: Tyiyn, paid: Tyiyn }),
   date: IsoDate,
   amount: Tyiyn,
+  /** Возврат по услуге (версия 223, П8). */
+  back: z.boolean(),
   note: z.string(),
   edited: z.boolean(),
   created: Audit,
@@ -649,6 +774,8 @@ export const ServicePaymentWindow = z.object({
   /** Удалена сама услуга: оплата в итоги не входит. */
   serviceDeleted: z.boolean(),
   locks: z.object({ edit: Lock, del: Lock }),
+  /** «Перенесена» (версия 223, П7): куда и откуда; `id` — если вторая операция сотруднику видна. */
+  moved: MovedMarks,
   /** «Изменить»: сумма не больше этого (прототип `opMax` для `sp`). */
   max: Tyiyn,
   /** Сколько файлов уже приложено; null — блока «Файлы» нет. */

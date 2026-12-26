@@ -1,4 +1,7 @@
 import {
+  archivedFeeLimit,
+  feeOwed,
+  feeRefundProblem,
   allocationText,
   canAcceptFeePayment,
   contractorFees,
@@ -61,7 +64,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
@@ -88,6 +91,7 @@ import { applyFeeOffToReports } from '../contractors/contractor-service';
 import { everServed, dateOfMonth, servicePeriodsOf } from '../contractors/service-periods';
 import { cancelOffMonthTasks } from '../tasks/tasks';
 import { phoneCodeList } from '../staff/staff';
+import { monthClosed } from '../finance/finance-journal';
 import { titleWithPlace } from '../reports/place-title';
 
 /*
@@ -127,12 +131,15 @@ export interface FeeSubject extends FeeContractor {
 
 /** Оплата за обслуживание с распределением по месяцам. */
 export interface FeePaymentRow extends FeePayment {
+  note: string;
   id: string;
   date: IsoDate;
   operationId: string | null;
   /** Изменена после ввода (задача 2.22): ярлык «изменена» во вкладке «Обслуживание». */
   edited: boolean;
   author: string | null;
+  /** Контрагент, от которого перенесена оплата (версия 223, П7). */
+  movedFrom: string | null;
   createdAt: Date;
 }
 
@@ -148,6 +155,8 @@ export interface TariffRow extends Tariff {
 }
 
 /** Кто правил ставку — для ярлыка «изменена» журнала. */
+const movedFromPayment = alias(feePayments, 'moved_from_payment');
+const movedFromContractor = alias(contractors, 'moved_from_contractor');
 const tariffEditor = alias(employees, 'tariff_editor');
 
 const baseFields = {
@@ -291,14 +300,19 @@ async function feePaymentsOf(
         id: feePayments.id,
         contractorId: feePayments.contractorId,
         amount: feePayments.amount,
+        back: feePayments.back,
+        note: feePayments.note,
         date: feePayments.paidOn,
         operationId: feePayments.operationId,
         edited: feePayments.edited,
         author: employees.shortName,
+        movedFrom: movedFromContractor.name,
         createdAt: feePayments.createdAt,
       })
       .from(feePayments)
       .leftJoin(employees, eq(employees.userId, feePayments.createdBy))
+      .leftJoin(movedFromPayment, eq(movedFromPayment.id, feePayments.movedFromId))
+      .leftJoin(movedFromContractor, eq(movedFromContractor.id, movedFromPayment.contractorId))
       .where(where)
       .orderBy(asc(feePayments.paidOn), asc(feePayments.createdAt), asc(feePayments.id)),
     tx
@@ -324,11 +338,14 @@ async function feePaymentsOf(
     l.push({
       id: p.id,
       amount: p.amount,
+      back: p.back,
+      note: p.note,
       allocation: alloc.get(p.id) ?? [],
       date: p.date,
       operationId: p.operationId,
       edited: p.edited,
       author: p.author,
+      movedFrom: p.movedFrom,
       createdAt: p.createdAt,
     });
     out.set(p.contractorId, l);
@@ -451,6 +468,16 @@ export async function feeDebtorList(
   return out;
 }
 
+/** Сколько всего должны за обслуживание эти контрагенты — всё неоплаченное, как у архивного (версия 223, П1). */
+export async function feeOwedTotal(tx: Tx, ids: readonly string[], today: IsoDate): Promise<Tyiyn> {
+  if (!ids.length) return 0;
+  const [subjects, payments] = await Promise.all([feeSubjects(tx, ids), feePaymentsOf(tx, ids)]);
+  let total = 0;
+  for (const s of subjects.values())
+    total += feeOwed(contractorFees(s, payments.get(s.id) ?? [], today));
+  return total;
+}
+
 /** Журналы тарифов и периоды обслуживания контрагентов по id (карточка организации в Админке). */
 export function feeSubjectsOf(tx: Tx, ids: readonly string[]): Promise<Map<string, FeeSubject>> {
   return ids.length ? feeSubjects(tx, ids) : Promise.resolve(new Map());
@@ -481,23 +508,36 @@ export const FEE_DEBT = {
   /** Досчитано задним числом, срок впереди (доработки 10.12.2026, блок 2, пункт 6). */
   soon: sql.raw('"fd"."soon"'),
   charged: sql.raw('"fd"."charged"'),
+  /** Всё неоплаченное, и со сроком впереди: долг архивного (версия 223, П1). */
+  owed: sql.raw('"fd"."owed"'),
+  /** Аванс: «Вернуть аванс» в меню строки (версия 223, П8). */
+  advance: sql.raw('"fd"."advance"'),
 };
 
 /**
  * Долг за обслуживание контрагентов организации (прототип derive: `c.feeDebt`): считается доменом по
  * журналу тарифов, периодам и оплатам и подставляется в запрос списка таблицей `fd` (id, debt,
  * soon — досчитано задним числом со сроком впереди, charged — есть начисление больше 0, прототип
- * `feeAccOk`). Разовых и контрагентов без начислений и долга в таблице нет; должник — `debt > 0`.
+ * `feeAccOk`). Разовых и контрагентов без начислений, долга и аванса в таблице нет; должник — `debt > 0`.
  */
 export async function feeDebtTable(tx: Tx, today: IsoDate): Promise<SQL> {
   const [subjects, payments] = await Promise.all([feeSubjects(tx, null), feePaymentsOf(tx, null)]);
-  const out: { id: string; debt: number; soon: number; charged: boolean }[] = [];
+  const out: {
+    id: string;
+    debt: number;
+    soon: number;
+    charged: boolean;
+    owed: number;
+    advance: number;
+  }[] = [];
   for (const s of subjects.values()) {
-    const { debt, soon, months } = contractorFees(s, payments.get(s.id) ?? [], today);
+    const fees = contractorFees(s, payments.get(s.id) ?? [], today);
+    const { debt, soon, months, advance } = fees;
     const charged = months.some((m) => m.charge > 0);
-    if (debt > 0 || soon > 0 || charged) out.push({ id: s.id, debt, soon, charged });
+    if (debt > 0 || soon > 0 || charged || advance > 0)
+      out.push({ id: s.id, debt, soon, charged, owed: feeOwed(fees), advance });
   }
-  return sql`jsonb_to_recordset(${JSON.stringify(out)}::jsonb) as fd(id uuid, debt bigint, soon bigint, charged boolean)`;
+  return sql`jsonb_to_recordset(${JSON.stringify(out)}::jsonb) as fd(id uuid, debt bigint, soon bigint, charged boolean, owed bigint, advance bigint)`;
 }
 
 /** «Что изменится» с тем, где действует ставка и какие месяцы она не пересчитывает (без контрагента «после»). */
@@ -1616,7 +1656,14 @@ export async function feePaymentFormOf(
   return {
     subject: found.subject,
     fees,
-    form: feePaymentForm(found.subject, found.payments, fees.debt, o.today),
+    form: feePaymentForm(
+      found.subject,
+      found.payments,
+      fees.debt,
+      o.today,
+      null,
+      found.subject.archived,
+    ),
   };
 }
 
@@ -1642,7 +1689,13 @@ export async function createFeePayment(
   tx: Tx,
   contractorId: string,
   input: FeePaymentInput,
-  ctx: { today: IsoDate; scope: SQL | undefined; t: Translate },
+  ctx: {
+    today: IsoDate;
+    scope: SQL | undefined;
+    t: Translate;
+    /** Перенос от другого контрагента (версия 223, П7): счёт — как был, даже если его уже нет в списке. */
+    moved?: Pick<typeof feePayments.$inferSelect, 'id' | 'toKind' | 'toAccountId' | 'toLabel'>;
+  },
 ): Promise<{ id: string }> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   // Повтор по ключу (Н-4) — под той же блокировкой контрагента.
@@ -1663,6 +1716,10 @@ export async function createFeePayment(
   if (allocation.some((x) => !open.has(x.month))) {
     throw new FeeRefusedError('fee_month_invalid', 400, 'allocation');
   }
+  // В архиве — не больше долга (версия 223, П1): под той же блокировкой контрагента, аванса не остаётся.
+  assertArchivedLimit(archivedFeeLimit(subject.archived, fees), input.amount);
+  if (subject.archived && input.amount > allocation.reduce((a, x) => a + x.amount, 0))
+    throw new FeeRefusedError('fee_archived_rest', 400, 'amount');
   const problem = feePaymentProblem(form.months, input.amount, allocation, input.date, ctx.today);
   if (problem) {
     throw new FeeRefusedError(
@@ -1676,18 +1733,17 @@ export async function createFeePayment(
       problem.over !== undefined ? { amount: formatSomWithUnit(problem.over) } : undefined,
     );
   }
-  const to = (await feeToOptions(tx, ctx.t)).find((x) => x.key === input.to);
-  if (!to) throw new FeeRefusedError('fee_to_invalid', 400, 'to');
-  const toKind: FeeToKind = to.key === 'owner' ? 'owner' : 'org';
+  const to = ctx.moved ?? (await feeToOf(tx, input.to, ctx.t));
   const [row] = await tx
     .insert(feePayments)
     .values({
       contractorId,
       amount: input.amount,
       paidOn: input.date,
-      toKind,
-      toAccountId: to.key.startsWith('acc:') ? to.key.slice(4) : null,
-      toLabel: to.label,
+      toKind: to.toKind,
+      toAccountId: to.toAccountId,
+      toLabel: to.toLabel,
+      movedFromId: ctx.moved?.id ?? null,
       note: input.note.trim().slice(0, MONEY_NOTE_MAX),
       requestKey: input.requestKey ?? null,
       createdBy: sql`app.current_user_id()`,
@@ -1703,8 +1759,260 @@ export async function createFeePayment(
       { field: 'amount', to: input.amount },
       { field: 'paidOn', to: input.date },
       { field: 'allocation', to: allocation.map((x) => ({ month: x.month, amount: x.amount })) },
-      { field: 'to', to: to.label },
+      { field: 'to', to: to.toLabel },
     ],
+    contractorId,
+  });
+  return { id: row!.id };
+}
+
+/** «Куда» оплаты по ключу из `feeToOptions`; такого счёта нет — отказ. */
+async function feeToOf(tx: Tx, key: string, t: Translate) {
+  const to = (await feeToOptions(tx, t)).find((x) => x.key === key);
+  if (!to) throw new FeeRefusedError('fee_to_invalid', 400, 'to');
+  const toKind: FeeToKind = to.key === 'owner' ? 'owner' : 'org';
+  return {
+    toKind,
+    toAccountId: to.key.startsWith('acc:') ? to.key.slice(4) : null,
+    toLabel: to.label,
+  };
+}
+
+/** Сумма оплаты от контрагента в архиве — не больше долга; `limit` null — предела нет. */
+export function assertArchivedLimit(limit: Tyiyn | null, amount: Tyiyn): void {
+  if (limit !== null && amount > limit)
+    throw new FeeRefusedError('fee_archived_over', 400, 'amount', {
+      amount: formatSomWithUnit(limit),
+    });
+}
+
+/**
+ * Правка, удаление и перенос денег клиента не оставляют возвращённый аванс без покрытия (версия 223, П8):
+ * `short` считают до правки (`feeShort`), после неё он не должен вырасти — иначе правка отменяется целиком.
+ */
+export async function feeShort(tx: Tx, contractorId: string, today: IsoDate): Promise<Tyiyn> {
+  const found = await feeSubject(tx, contractorId, undefined);
+  return found ? contractorFees(found.subject, found.payments, today).short : 0;
+}
+
+export async function assertRefundCovered(
+  tx: Tx,
+  contractorId: string,
+  today: IsoDate,
+  before: Tyiyn,
+): Promise<void> {
+  const over = (await feeShort(tx, contractorId, today)) - before;
+  if (over > 0)
+    throw new FeeRefusedError('fee_refund_spent', 409, 'amount', {
+      amount: formatSomWithUnit(over),
+    });
+}
+
+/* ───────────── «Вернуть аванс» (версия 223, П8) ───────────── */
+
+/** Счёт окна «Вернуть аванс» и сколько за обслуживание на нём осталось по всей организации. */
+export interface FeeRefundAccount extends FeeToOption {
+  amount: Tyiyn;
+}
+
+const accountKeyOf = (p: { toKind: string; toAccountId: string | null }) =>
+  p.toKind === 'owner' ? 'owner' : p.toAccountId ? `acc:${p.toAccountId}` : 'org';
+
+/**
+ * «С какого счёта» (версия 223, П8; прототип feeBackDlg, `feeAccBal`): счета приёма оплаты и те, куда уже
+ * платил этот контрагент; остаток — оплаты за обслуживание всей организации на этот счёт за вычетом возвратов.
+ * `current` — счёт последней оплаты контрагента. `except` — изменяемый возврат: его сумма не вычитается, а его
+ * счёт — текущий.
+ */
+export async function feeRefundAccounts(
+  tx: Tx,
+  contractorId: string,
+  t: Translate,
+  except?: string,
+): Promise<{ accounts: FeeRefundAccount[]; current: string }> {
+  const options = await feeToOptions(tx, t);
+  const own = await tx
+    .select({
+      id: feePayments.id,
+      back: feePayments.back,
+      toKind: feePayments.toKind,
+      toAccountId: feePayments.toAccountId,
+      label: feePayments.toLabel,
+    })
+    .from(feePayments)
+    .where(and(eq(feePayments.contractorId, contractorId), isNull(feePayments.deletedAt)))
+    .orderBy(desc(feePayments.paidOn), desc(feePayments.createdAt), desc(feePayments.id));
+  const list: FeeToOption[] = [...options];
+  for (const p of own) {
+    const key = accountKeyOf(p);
+    if ((p.back && p.id !== except) || list.some((a) => a.key === key)) continue;
+    list.unshift({ key, label: p.label, main: false });
+  }
+  const sums = await tx
+    .select({
+      toKind: feePayments.toKind,
+      toAccountId: feePayments.toAccountId,
+      amount: sql<string>`sum(case when ${feePayments.back} then -${feePayments.amount} else ${feePayments.amount} end)`,
+    })
+    .from(feePayments)
+    .where(
+      and(isNull(feePayments.deletedAt), except ? sql`${feePayments.id} <> ${except}` : undefined),
+    )
+    .groupBy(feePayments.toKind, feePayments.toAccountId);
+  const left = new Map(sums.map((x) => [accountKeyOf(x), Number(x.amount)]));
+  const last = own.find((p) => (except ? p.id === except : !p.back));
+  return {
+    accounts: list.map((a) => ({ ...a, amount: Math.max(0, left.get(a.key) ?? 0) })),
+    current: last ? accountKeyOf(last) : (list[0]?.key ?? 'org'),
+  };
+}
+
+/** Ввод окна «Вернуть аванс»: `reason` — причина возврата, остаётся в записи. */
+export interface FeeRefundInput {
+  amount: Tyiyn;
+  date: IsoDate;
+  from: string;
+  reason: string;
+  requestKey?: string | null;
+}
+
+/**
+ * Проверки возврата аванса — общие для нового и правки; возвращает счёт. `dateWas` — прежняя дата возврата: её
+ * месяц проверяет замок операции, а не форма.
+ */
+export async function checkFeeRefund(
+  tx: Tx,
+  input: Pick<FeeRefundInput, 'amount' | 'date' | 'from'>,
+  o: {
+    advance: Tyiyn;
+    accounts: readonly FeeRefundAccount[];
+    today: IsoDate;
+    dateWas?: IsoDate;
+  },
+): Promise<FeeRefundAccount> {
+  const problem = feeRefundProblem(input.amount, o.advance, input.date, o.today);
+  if (problem === 'refund_over')
+    throw new FeeRefusedError('fee_refund_over', 400, 'amount', {
+      amount: formatSomWithUnit(o.advance),
+    });
+  if (problem)
+    throw new FeeRefusedError(
+      `fee_${problem}`,
+      400,
+      problem === 'amount_required' ? 'amount' : 'date',
+    );
+  if (input.date !== o.dateWas && (await monthClosed(tx, input.date)))
+    throw new FeeRefusedError('fee_refund_month_closed', 400, 'date');
+  const account = o.accounts.find((a) => a.key === input.from);
+  if (!account) throw new FeeRefusedError('fee_refund_from_invalid', 400, 'from');
+  if (input.amount > account.amount)
+    throw new FeeRefusedError('fee_refund_from_over', 400, 'from', {
+      amount: formatSomWithUnit(account.amount),
+    });
+  return account;
+}
+
+/** Возвраты с общих счетов обслуживания — по очереди: остаток счёта считается по всем контрагентам. */
+export const lockFeeAccounts = (tx: Tx) =>
+  tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended('fee_refund:' || app.current_org_id()::text, 0))`,
+  );
+
+/** Окно «Вернуть аванс»: аванс и счета; null — нет такого контрагента в области. */
+export async function feeRefundForm(
+  tx: Tx,
+  contractorId: string,
+  o: { today: IsoDate; scope: SQL | undefined; t: Translate },
+): Promise<{
+  subject: FeeSubject;
+  advance: Tyiyn;
+  accounts: FeeRefundAccount[];
+  current: string;
+} | null> {
+  const found = await feeSubject(tx, contractorId, o.scope);
+  if (!found) return null;
+  const { advance } = contractorFees(found.subject, found.payments, o.today);
+  return { subject: found.subject, advance, ...(await feeRefundAccounts(tx, contractorId, o.t)) };
+}
+
+/**
+ * «Вернуть аванс» (версия 223, П8): и у контрагента в архиве; не больше аванса и не больше
+ * остатка за обслуживание на выбранном счёте; причина обязательна. Запись — оплата с `back` и положительной суммой: аванс и выручка
+ * уменьшаются на дате возврата.
+ */
+export async function createFeeRefund(
+  tx: Tx,
+  contractorId: string,
+  input: FeeRefundInput,
+  ctx: { today: IsoDate; scope: SQL | undefined; t: Translate },
+): Promise<{ id: string }> {
+  const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  const note = input.reason.trim().slice(0, MONEY_NOTE_MAX);
+  if (input.requestKey) {
+    const [found] = await tx
+      .select({
+        id: feePayments.id,
+        mine: createdByMe(feePayments.createdBy),
+        contractorId: feePayments.contractorId,
+        back: feePayments.back,
+        amount: feePayments.amount,
+        date: feePayments.paidOn,
+        toKind: feePayments.toKind,
+        toAccountId: feePayments.toAccountId,
+        note: feePayments.note,
+      })
+      .from(feePayments)
+      .where(eq(feePayments.requestKey, input.requestKey));
+    if (found)
+      return replayed(
+        {
+          ...found,
+          body: requestBody([
+            found.contractorId,
+            found.back,
+            Number(found.amount),
+            found.date,
+            accountKeyOf(found),
+            found.note,
+          ]),
+        },
+        requestBody([contractorId, true, input.amount, input.date, input.from, note]),
+      )!;
+  }
+  const { advance } = contractorFees(subject, payments, ctx.today);
+  if (advance <= 0) throw new FeeRefusedError('fee_refund_none');
+  if (!note) throw new FeeRefusedError('fee_reason_required', 400, 'reason');
+  // Остаток счёта общий для организации: два возврата разных контрагентов с одного счёта — по очереди.
+  await lockFeeAccounts(tx);
+  const { accounts } = await feeRefundAccounts(tx, contractorId, ctx.t);
+  const account = await checkFeeRefund(tx, input, { advance, accounts, today: ctx.today });
+  const [row] = await tx
+    .insert(feePayments)
+    .values({
+      contractorId,
+      back: true,
+      amount: input.amount,
+      paidOn: input.date,
+      toKind: account.key === 'owner' ? 'owner' : 'org',
+      toAccountId: account.key.startsWith('acc:') ? account.key.slice(4) : null,
+      toLabel: account.label,
+      note,
+      requestKey: input.requestKey ?? null,
+      createdBy: sql`app.current_user_id()`,
+      updatedBy: sql`app.current_user_id()`,
+    })
+    .returning({ id: feePayments.id });
+  await writeHistory(tx, {
+    entity: 'fee_payment',
+    entityId: row!.id,
+    action: 'create',
+    changes: [
+      { field: 'back', to: true },
+      { field: 'amount', to: input.amount },
+      { field: 'paidOn', to: input.date },
+      { field: 'from', to: account.label },
+    ],
+    reason: note,
     contractorId,
   });
   return { id: row!.id };
@@ -1753,7 +2061,7 @@ async function feePaymentReplay(
     .select({ month: feeAllocations.month, amount: feeAllocations.amount })
     .from(feeAllocations)
     .where(eq(feeAllocations.paymentId, p.id));
-  const to = p.toKind === 'owner' ? 'owner' : p.toAccountId ? `acc:${p.toAccountId}` : 'org';
+  const to = accountKeyOf(p);
   return replayed(
     {
       id: p.id,
@@ -1982,7 +2290,7 @@ export function feePaymentFileShown(scope: SQL | undefined): SQL {
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#К-25
 export function feePaymentFilesPart(scope: SQL | undefined, t: ListTexts): FileListPart {
-  const label = sql`replace(replace(${dictLiteral(t('files.src.fee_payment'))}::text, '{amount}', ${somUnitText(feePayments.amount)}), '{date}', to_char(${feePayments.paidOn}, 'DD.MM.YYYY'))`;
+  const label = sql`replace(replace((case when ${feePayments.back} then ${dictLiteral(t('files.src.fee_refund'))} else ${dictLiteral(t('files.src.fee_payment'))} end)::text, '{amount}', ${somUnitText(feePayments.amount)}), '{date}', to_char(${feePayments.paidOn}, 'DD.MM.YYYY'))`;
   return {
     visible: feePaymentFileShown(scope),
     source: sql`(select ${label} from ${feePayments} where ${feePayments.id} = ${files.sourceId})`,

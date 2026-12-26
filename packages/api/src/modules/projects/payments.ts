@@ -5,6 +5,7 @@ import {
   deleteProjectPayment,
   editProjectPayment,
   listSourceFiles,
+  movedMarks,
   projectOf,
   projectPaymentCard,
   projectPaymentLines,
@@ -336,6 +337,7 @@ export function projectPaymentWindowHandler(
           ? { name: card.deletedName, at: p.deletedAt.toISOString(), reason: p.deleteReason ?? '' }
           : null,
         locks: { edit, del },
+        moved: await movedMarks(tx, 'pt', p, trancheWhere(subject)),
         max: limit ? Math.max(0, limit.max) : null,
         files,
         today: todayOf(deps),

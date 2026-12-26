@@ -243,6 +243,11 @@ function Concentration({ t, v }: { t: Translate; v: RevenueOverview }) {
             value: (
               <span className={`tabular-nums ${v.feeDebt > 0 ? 'font-semibold text-danger' : ''}`}>
                 {formatSomWithUnit(v.feeDebt)}
+                {v.feeDebtArchived ? (
+                  <span className="block text-[12px] font-normal text-muted" data-an-debt-arc="">
+                    {t('home.an.conc.debt_archived', { n: formatCount(v.feeDebtArchived) })}
+                  </span>
+                ) : null}
               </span>
             ),
           },

@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 275; с повышенными правами (SECURITY DEFINER): 249, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 118 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 167 (их проверяют тесты методов API, которые функцию используют).
+Функций: 282; с повышенными правами (SECURITY DEFINER): 255, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 121 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 173 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -151,7 +151,12 @@
 | `app.contractor_telegram_receipt` | contractor-page | 0153_contractor_pay_receipts | definer | нет | нет |
 | `app.contractor_telegram_revoke` | contractor-page | 0124_contractor_telegram_guards | definer | нет | нет |
 | `app.contractor_telegram_start` | contractor-page | 0124_contractor_telegram_guards | definer | да | нет |
+| `app.contractor_change_guard` | contractors | 0217_everyday_changes | definer | нет | нет |
+| `app.contractor_info_from` | contractors | 0217_everyday_changes | invoker | — | нет |
+| `app.contractor_info_log` | contractors | 0217_everyday_changes | definer | да | нет |
+| `app.contractor_info_log_benefits` | contractors | 0217_everyday_changes | definer | да | нет |
 | `app.contractor_initial_service_period` | contractors | 0061_contractor_service_init | invoker | — | нет |
+| `app.contractor_lists_sync` | contractors | 0217_everyday_changes | definer | да | нет |
 | `app.dm_check_due` | datamart | 0173_datamart_check_functions | definer | да | `packages/api/src/modules/datamart/check-job.test.ts` |
 | `app.dm_check_mark` | datamart | 0173_datamart_check_functions | definer | да | `packages/api/src/modules/datamart/check-job.test.ts` |
 | `app.dm_console_cancel` | datamart | 0177_dm_console | invoker | — | `packages/db/src/datamart/datamart-console.test.ts` |
@@ -185,8 +190,9 @@
 | `app.file_trash_done` | files | 0168_file_trash_erase | definer | да | нет |
 | `app.file_trash_due` | files | 0168_file_trash_erase | definer | да | нет |
 | `app.file_trash_restore` | files | 0168_file_trash_erase | definer | да | нет |
+| `app.files_source_guard` | files | 0217_everyday_changes | definer | нет | нет |
 | `app.org_bytes_used` | files | 0192_admin_platform_audit_s2 | definer | да | `packages/db/src/subscriptions/subscriptions.test.ts` |
-| `app.org_usage` | files | 0165_package_2011 | definer | да | `packages/api/src/modules/admin/memory-number.test.ts`, `packages/api/src/modules/contractor-page/org-closed.test.ts` |
+| `app.org_usage` | files | 0217_everyday_changes | definer | да | `packages/api/src/modules/admin/memory-number.test.ts`, `packages/api/src/modules/contractor-page/org-closed.test.ts`, `packages/db/src/package-2612.test.ts` |
 | `app.storage_check_save` | files | 0206_site_mini_base | definer | да | `packages/db/src/subscriptions/subscription-notices.test.ts` |
 | `app.storage_key_in_use` | files | 0206_site_mini_base | definer | нет | `packages/db/src/package-2012.test.ts` |
 | `app.storage_retry_add` | files | 0155_storage_delete_retries | definer | нет | `packages/db/src/files/storage-retries.test.ts` |
@@ -244,6 +250,7 @@
 | `app.site_review_notice` | site | 0207_site_stage1 | definer | да | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_spam_phone` | site | 0208_site_stage2 | definer | да | нет |
 | `app.site_view_add` | site | 0208_site_stage2 | definer | нет — просмотр сайта без входа: только видимый сайт, предел по адресу | нет |
+| `app.employee_substitutions_overlap` | staff | 0217_everyday_changes | definer | нет | `packages/db/src/package-2612.test.ts` |
 | `app.task_series_job_guard` | tasks | 0179_tasks_series_requests_guards | invoker | — | нет |
 | `app.bell_cleanup` | telegram | 0157_package_1611 | definer | да | `packages/api/src/jobs/repeat-slots.test.ts`, `packages/db/src/package-1611.test.ts` |
 | `app.telegram_bot_state` | telegram | 0190_telegram_cleanup_job_orgs | definer | да | `packages/db/src/telegram/telegram-outbox.test.ts` |

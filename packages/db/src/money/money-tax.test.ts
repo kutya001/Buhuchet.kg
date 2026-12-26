@@ -709,7 +709,9 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
         .set({ needReceiptFile: false, serviceStatus: 'archived' })
         .where(eq(contractors.id, cpA)),
     );
-    await expect(receipt(cpA, { total: som(1) })).rejects.toEqual(refused('contractor_archived'));
+    await expect(receipt(cpA, { total: som(1) })).rejects.toEqual(
+      refused('receipt_archived_rest', 400),
+    );
     await inA((tx) =>
       tx.update(contractors).set({ serviceStatus: 'active' }).where(eq(contractors.id, cpA)),
     );

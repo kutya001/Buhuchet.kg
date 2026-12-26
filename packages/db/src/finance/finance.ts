@@ -21,7 +21,7 @@ import {
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
-import { bankNamesOf } from '../fees/fees';
+import { assertRefundCovered, bankNamesOf, feeShort } from '../fees/fees';
 import { writeHistory } from '../history';
 import { listEmployeeWallets, listOrgAccounts, type OrgAccountRecord } from '../money/money';
 import {
@@ -468,8 +468,15 @@ export async function deleteOperation(
   tx: Tx,
   { op, c }: LockedOperation,
   reason: string,
-  ctx: { scope: SQL | undefined; t: Translate },
+  ctx: {
+    scope: SQL | undefined;
+    t: Translate;
+    today: IsoDate;
+    /** Имя нового контрагента: операцию не удаляют, а переносят (версия 223, П7). */
+    movedTo?: string;
+  },
 ): Promise<void> {
+  const { movedTo } = ctx;
   if (op.cancelledAt) throw new MoneyRefusedError('op_deleted');
   if (op.kind === 'back') throw new MoneyRefusedError('op_system');
   const block = await operationDeleteBlock(tx, op, ctx.t);
@@ -486,6 +493,7 @@ export async function deleteOperation(
     report = await lockReport(tx, op.reportId, ctx.scope);
     if (report.superseded) throw new MoneyRefusedError('payment_superseded');
   }
+  const short = op.kind === 'in' ? await feeShort(tx, c.id, ctx.today) : 0;
   await tx
     .update(moneyOperations)
     .set({
@@ -512,6 +520,7 @@ export async function deleteOperation(
           .where(and(eq(feePayments.operationId, op.id), isNull(feePayments.deletedAt)))
           .returning({ id: feePayments.id, amount: feePayments.amount })
       : [];
+  if (fee.length) await assertRefundCovered(tx, c.id, ctx.today, short);
   const entries: Parameters<typeof writeHistory>[1][] = [
     {
       entity: 'money_operation',
@@ -525,6 +534,7 @@ export async function deleteOperation(
         },
         { field: 'opDate', from: op.opDate },
         ...(fee.length ? [{ field: 'feeTotal', from: feeOf(fee) }] : []),
+        ...(movedTo ? [{ field: 'movedTo', to: movedTo }] : []),
       ],
       reason: why,
       contractorId: c.id,

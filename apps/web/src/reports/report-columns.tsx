@@ -34,7 +34,7 @@ import {
   PaymentMini,
   PaymentStatusCell,
   PayOverdue,
-  reportWaitsPayment,
+  reportReceivable,
 } from '../money/report-money';
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
 import type { PendingStore } from './pending-store';
@@ -597,10 +597,10 @@ export interface ReportColumnsOptions {
 export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn<ReportRow>[] {
   const money = (v: number) => formatSom(v);
   const quick = o.bare ? null : quickOf(t, o.quick);
-  // «Принять» в «Деньгах (сверка)» — не у архивного контрагента (прототип canRecv); право и область
+  // «Принять» в «Деньгах (сверка)» — у архивного, пока под отчёт получено не всё (версия 223, П1; прототип canRecv); право и область
   // «Финансовых операций» — как у «Принять» в «Получено» (docs/deviations.md п. О-149).
   const receive = (r: ReportRow) =>
-    quick && listMoney(o.quick!.actor, r) && reportWaitsPayment(r) && !r.contractor.archived
+    quick && listMoney(o.quick!.actor, r) && reportReceivable(r)
       ? () => quick.run('receive', r)
       : null;
   const withSum = (r: ReportRow) => r.act !== 'sub' && (r.amount ?? 0) > 0;

@@ -55,6 +55,11 @@ export const feePayments = pgTable(
     toLabel: text('to_label').notNull().default(''),
     /** Общее поступление от контрагента, частью которого была оплата. */
     operationId: uuid('operation_id'),
+    /**
+     * Возврат клиенту (доработки 26.12.2026, П8; как `project_payments.back`): сумма положительная,
+     * «Получено» и аванс уменьшает.
+     */
+    back: boolean('back').notNull().default(false),
     note: text('note').notNull().default(''),
     /** Изменена в окне оплаты (задача 2.22; прототип `edited`): отметка «Изменена». */
     edited: boolean('edited').notNull().default(false),
@@ -65,6 +70,12 @@ export const feePayments = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id),
     deleteReason: text('delete_reason'),
+    /**
+     * «Перенести другому контрагенту» (доработки 26.12.2026, П7): у новой записи — откуда перенесена, у
+     * прежней — куда; прежняя при этом удалена и в суммы не входит.
+     */
+    movedFromId: uuid('moved_from_id'),
+    movedToId: uuid('moved_to_id'),
     /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
     requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
@@ -84,6 +95,23 @@ export const feePayments = pgTable(
       columns: [t.operationId, t.orgId],
       foreignColumns: [moneyOperations.id, moneyOperations.orgId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'fee_payments_moved_from_fk',
+      columns: [t.movedFromId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'fee_payments_moved_to_fk',
+      columns: [t.movedToId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    // Запись переносят один раз.
+    uniqueIndex('fee_payments_moved_from_key')
+      .on(t.movedFromId)
+      .where(sql`${t.movedFromId} is not null`),
+    check('fee_payments_moved_check', sql`${t.movedToId} is null or ${t.deletedAt} is not null`),
+    // Возврат — своя запись, не часть общего поступления.
+    check('fee_payments_back_check', sql`not ${t.back} or ${t.operationId} is null`),
     uniqueIndex('fee_payments_request_key')
       .on(t.orgId, t.requestKey)
       .where(sql`${t.requestKey} is not null`),

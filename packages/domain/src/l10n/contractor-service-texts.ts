@@ -1,4 +1,4 @@
-import { SERVICE_MESSAGES, SERVICE_NEXT_ONLY } from '../contractors/service';
+import { SERVICE_MESSAGES, SERVICE_PAST_MESSAGES, SERVICE_NEXT_ONLY } from '../contractors/service';
 import type { UiTextDefault } from './texts';
 
 const S = 'Контрагенты: обслуживание';
@@ -34,15 +34,12 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'svc.need_rollback': { ru: 'Нужно право «Откат статусов»', section: S },
   'svc.pause.title': { ru: 'Приостановить обслуживание', section: S },
   'svc.pause.from': { ru: 'Приостановить с месяца', section: S },
-  'svc.pause.from_hint': {
-    ru: 'С этого месяца отчёты не создаются, плата не начисляется, напоминаний нет',
-    section: S,
-  },
   'svc.pause.resume': { ru: 'Возобновить с месяца', section: S },
+  'svc.pause.resume_hint': { ru: 'Пусто — без срока', section: S },
   'svc.pause.reason': { ru: 'Причина', section: S },
   'svc.pause.reason_ph': { ru: 'Например: сезонная деятельность', section: S },
   'svc.pause.note': {
-    ru: 'Пример: приостановить с ноября 2026, возобновить с мая 2027. Несданные отчёты за месяцы паузы получат статус «Не требуется», сданные останутся. Ответственный и назначенные отчёты сохраняются, просрочки по приостановленному контрагенту не считаются.',
+    ru: 'С этого месяца отчёты не создаются, плата не начисляется, напоминаний нет. Несданные отчёты за месяцы паузы станут «Не требуется», сданные останутся; квартальный и годовой остаются к сдаче, если контрагент обслуживался хотя бы один месяц периода.',
     section: S,
   },
   'svc.pause.ok': { ru: 'Приостановить', section: S },
@@ -50,15 +47,66 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'svc.pause.done_off': { ru: 'Приостановлено с {month}, отчётов «Не требуется»: {n}', section: S },
   'svc.resume.title': { ru: 'Возобновить обслуживание', section: S },
   'svc.resume.from': { ru: 'Возобновить с месяца', section: S },
-  'svc.resume.from_hint': { ru: 'Отчёты за этот и следующие периоды создадутся сами', section: S },
+  'svc.resume.reason_ph': { ru: 'Например: клиент вернулся раньше', section: S },
+  'svc.resume.paused_from': { ru: 'Пауза с {month}.', section: S },
+  'svc.resume.note': {
+    ru: 'Отчёты за месяц возобновления и следующие периоды создадутся сами.',
+    section: S,
+  },
+  'svc.resume.too_early': {
+    ru: 'Не раньше {month}: пауза начинается с {pause}. Убрать паузу целиком можно кнопкой «Отменить приостановку» (нужно право «Откат статусов»)',
+    section: S,
+  },
+  // Прошлый месяц в окнах обслуживания (версия 223, П2; прототип modules/svc-period.js).
+  'svc.past.hint': {
+    ru: 'Можно выбрать прошлый месяц: окно покажет, что изменится',
+    section: S,
+  },
+  'svc.past.no_right': {
+    ru: 'Прошлые месяцы доступны с правом «Менять журнал тарифов»',
+    section: S,
+  },
+  'svc.past.reason_hint': { ru: 'Обязательна: выбран прошлый месяц', section: S },
+  'svc.past.reason_required': { ru: 'Укажите причину: выбран прошлый месяц', section: S },
+  'svc.past.before_start': { ru: 'Не раньше начала обслуживания: {month}', section: S },
+  'svc.past.min': { ru: 'Не раньше {month}', section: S },
+  'svc.past.min_ended': {
+    ru: 'Не раньше {month}: обслуживание закончилось в {end}',
+    section: S,
+  },
+  'svc.past.future': { ru: 'Не позже текущего месяца', section: S },
+  'svc.imp.title': { ru: 'Что изменится: отчёты', section: S },
+  'svc.imp.reports': { ru: 'Отчёты', section: S },
+  'svc.imp.off': { ru: 'Станет «Не требуется»: {n}', section: S },
+  'svc.imp.on': { ru: 'Будет к сдаче: {n}', section: S },
+  'svc.imp.overdue': { ru: 'Из них срок уже прошёл: {n}', section: S },
+  'svc.imp.submitted': { ru: 'Останется сданным: {list}', section: S },
+  'svc.imp.submitted_more': { ru: '{list} и ещё {n}', section: S },
+  'svc.imp.none': { ru: 'Отчёты не меняются', section: S },
+  'svc.imp.error': { ru: 'Не удалось посчитать, что изменится', section: S },
+  'svc.imp.many': { ru: 'Что изменится', section: S },
+  'svc.imp.many_fee': {
+    ru: 'Долг: {debt0} → {debt1} · Аванс: {adv0} → {adv1}',
+    section: S,
+  },
+  'svc.imp.col_cp': { ru: 'Контрагент', section: S },
+  'svc.imp.col_off': { ru: '«Не требуется»', section: S },
+  'svc.imp.col_submitted': { ru: 'Останется сдано', section: S },
+  'svc.imp.col_debt': { ru: 'Долг станет', section: S },
+  'svc.imp.col_advance': { ru: 'Аванс станет', section: S },
   'svc.resume.fee_note': {
-    ru: 'Плата начнёт начисляться по текущей ставке {sum} {per}. Новую ставку можно внести во вкладке «Обслуживание».',
+    ru: 'Плата — по текущей ставке {sum} {per}; новую ставку можно внести во вкладке «Обслуживание».',
     section: S,
   },
   'svc.per.month': { ru: 'в месяц', section: S },
   'svc.per.year': { ru: 'в год', section: S },
   'svc.resume.ok': { ru: 'Возобновить', section: S },
   'svc.resume.done': { ru: 'Обслуживание возобновится с {month}', section: S },
+  'svc.resume.done_past': { ru: 'Обслуживание возобновлено с {month}', section: S },
+  'svc.resume.done_past_on': {
+    ru: 'Обслуживание возобновлено с {month}, отчётов к сдаче: {n}',
+    section: S,
+  },
   'svc.resume.done_on': {
     ru: 'Обслуживание возобновится с {month}, отчётов вернулось в работу: {n}',
     section: S,
@@ -88,10 +136,32 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'svc.archive.title_one': { ru: 'Отправить в архив {name}?', section: S },
   'svc.archive.title_many': { ru: 'Отправить в архив {n} контрагентов?', section: S },
   'svc.archive.text': {
-    ru: 'Удалить контрагента с отчётами нельзя, его можно только архивировать. Отчёты за периоды после текущего месяца получат статус «Не требуется»; отчёты за уже обслуженные периоды остаются к сдаче, сданные — без изменений.',
+    ru: 'Отчёты за периоды после обслуживания станут «Не требуется»; за обслуженные месяцы остаются к сдаче, сданные не меняются. Долг останется в карточке: принять его можно и из архива.',
     section: S,
   },
+  'svc.archive.end': { ru: 'Обслуживание закончилось', section: S },
+  'svc.archive.end_hint': { ru: 'Последний месяц обслуживания.', section: S },
+  'svc.archive.reason_ph': { ru: 'Например: клиент ушёл к другому бухгалтеру', section: S },
+  'svc.archive.refused': { ru: 'Не получится отправить: {names}', section: S },
   'svc.archive.ok': { ru: 'В архив', section: S },
+  'svc.archive.done_debt': {
+    ru: 'Отправлено в архив. Долг {amount} можно принять в карточке',
+    section: S,
+  },
+  'svc.unarchive.title': { ru: 'Вернуть из архива', section: S },
+  'svc.unarchive.from': { ru: 'Обслуживать с месяца', section: S },
+  'svc.unarchive.reason_ph': {
+    ru: 'Например: клиент не уходил, архив по ошибке',
+    section: S,
+  },
+  'svc.unarchive.note': {
+    ru: 'Контрагент займёт место в пакете. Отчёты за текущий и следующие периоды создадутся сами.',
+    section: S,
+  },
+  'svc.unarchive.oneoff': {
+    ru: 'Разовый контрагент снова станет активным и займёт место в пакете.',
+    section: S,
+  },
   'svc.archive.done': { ru: 'Отправлено в архив', section: S },
   'svc.unarchive.done': { ru: 'Контрагент возвращён из архива', section: S },
   'svc.unarchive.done_open': {
@@ -178,6 +248,11 @@ export const CONTRACTOR_SERVICE_TEXTS = {
   'err.service_already_oneoff': { ru: SERVICE_MESSAGES.service_already_oneoff, section: E },
   'err.service_oneoff_too_late': { ru: SERVICE_MESSAGES.service_oneoff_too_late, section: E },
   'err.service_next_only': { ru: SERVICE_NEXT_ONLY, section: E },
+  'err.service_before_start': { ru: SERVICE_MESSAGES.service_before_start, section: E },
+  'err.service_month_in_future': { ru: SERVICE_MESSAGES.service_month_in_future, section: E },
+  'err.service_still_served': { ru: SERVICE_MESSAGES.service_still_served, section: E },
+  'err.service_past_right': { ru: SERVICE_PAST_MESSAGES.service_past_right, section: E },
+  'err.service_past_reason': { ru: SERVICE_PAST_MESSAGES.service_past_reason, section: E },
   'err.service_month_paid': { ru: SERVICE_MESSAGES.service_month_paid, section: E },
   'err.service_oneoff': {
     ru: 'У разового контрагента нет приостановки — сначала переведите его в постоянное обслуживание',

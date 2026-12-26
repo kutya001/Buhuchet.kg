@@ -36,7 +36,7 @@ const run = () => ({
   resetPassword: vi.fn(),
   block: vi.fn(),
   unblock: vi.fn(),
-  transfer: vi.fn(),
+  handover: vi.fn(),
 });
 const items = (list: readonly ActionEntry[]) =>
   list.filter((i): i is ActionItem => !('separator' in i));
@@ -95,7 +95,7 @@ describe('меню сотрудника', () => {
     expect(labels(list)).toEqual([
       'Открыть карточку',
       'Изменить',
-      'Передать контрагентов',
+      'Передать дела',
       'Сменить роль',
       'Сбросить пароль',
       '—',
@@ -126,7 +126,7 @@ describe('меню сотрудника', () => {
       card: true,
     })(employee());
     expect(labels(list)).toEqual([
-      'Передать контрагентов',
+      'Передать дела',
       'Сменить роль',
       'Сбросить пароль',
       '—',
@@ -151,7 +151,7 @@ describe('меню сотрудника', () => {
     expect(labels(menu(employee()))).toEqual([
       'Открыть карточку',
       'Изменить',
-      'Передать контрагентов',
+      'Передать дела',
       'Сменить роль',
       '—',
       'Заблокировать',
@@ -165,7 +165,7 @@ describe('меню сотрудника', () => {
       card: true,
     });
     expect(labels(card(employee()))).toEqual([
-      'Передать контрагентов',
+      'Передать дела',
       'Сменить роль',
       '—',
       'Заблокировать',
@@ -174,10 +174,10 @@ describe('меню сотрудника', () => {
 
   it('у себя и у того, кого вести нельзя, «Сменить роль», «Сбросить пароль» и «Заблокировать» скрыты', () => {
     const menu = staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: run() });
-    const rest = ['Открыть карточку', 'Изменить', 'Передать контрагентов'];
+    const rest = ['Открыть карточку', 'Изменить', 'Передать дела'];
     expect(labels(menu(employee({ id: ME })))).toEqual(rest);
     // Сотрудник с правами «выдаёт только владелец» или с ролью шире своей: «Изменить» и передача
-    // контрагентов (прототип: «Передать контрагентов» — до проверки empLocked).
+    // контрагентов (прототип: «Передать дела» — до проверки empLocked).
     expect(labels(menu(employee({ manageable: false })))).toEqual(rest);
     expect(labels(menu(employee({ manageable: false, active: false })))).toEqual(rest);
     const card = staffMenu({
@@ -188,24 +188,15 @@ describe('меню сотрудника', () => {
       run: run(),
       card: true,
     });
-    expect(labels(card(employee({ manageable: false })))).toEqual(['Передать контрагентов']);
+    expect(labels(card(employee({ manageable: false })))).toEqual(['Передать дела']);
   });
 
-  it('«Передать контрагентов»: без закреплённых — бледным с причиной; число неизвестно — доступно', () => {
+  it('«Передать дела» открывает окно передачи', () => {
     const r = run();
     const e = employee();
-    const transferOf = (cps: number | null) =>
-      items(
-        staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: r, cps: () => cps })(e),
-      ).find((i) => i.id === 'transfer')!;
-    expect(transferOf(0)).toMatchObject({
-      disabled: true,
-      reason: 'Нет закреплённых контрагентов',
-      icon: 'refresh',
-    });
-    expect(transferOf(3).disabled).toBeFalsy();
-    expect(transferOf(null).disabled).toBeFalsy();
-    transferOf(3).run();
-    expect(r.transfer).toHaveBeenCalledWith(e);
+    items(staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: r })(e))
+      .find((i) => i.id === 'handover')!
+      .run();
+    expect(r.handover).toHaveBeenCalledWith(e);
   });
 });

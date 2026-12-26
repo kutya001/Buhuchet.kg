@@ -50,14 +50,14 @@ function calRangeLabel(a,b){if(a===b)return calDayTitle(a);const A=D(a),B=D(b);
 /* ── События за период ── */
 // Отчёты: как в списке «Отчеты для сдачи» (visReports), без «Не требуется», прежних версий и приостановленных контрагентов
 function calReps(st){const f=st.f;return visReports().filter(r=>r.status!=='Не требуется'&&!r.superseded&&CPM[r.cp]&&!CPM[r.cp].paused&&
-  (f.who!=='mine'||r.resp===S.me)&&(!f.emp||r.resp===f.emp)&&(!f.cp||String(r.cp)===f.cp)&&(!f.rt||r.t===f.rt))}
+  (f.who!=='mine'||isMine(r.resp))&&(!f.emp||r.resp===f.emp)&&(!f.cp||String(r.cp)===f.cp)&&(!f.rt||r.t===f.rt))}
 function calTasks(place,st){if(!feat('tasks'))return [];const f=st.f;let l=taskScope();
-  if(f.who==='mine')l=l.filter(t=>t.exec===S.me);else if(f.who==='byme')l=l.filter(t=>t.by===S.me);
+  if(f.who==='mine')l=l.filter(t=>isMine(t.exec));else if(f.who==='byme')l=l.filter(t=>t.by===S.me);
   return l.filter(t=>t.status!=='Отменена'&&(!f.emp||t.exec===f.emp)&&(!f.cp||(f.cp==='gen'?!t.cp:String(t.cp)===f.cp))&&(!f.cat||t.cat===f.cat))}
 // Серии повторов, которые сотрудник видит: свои (исполнитель или постановщик) или все — с правом «Видеть задачи всех»
 function calSeries(st){if(!feat('tasks')||typeof TSER==='undefined')return [];const f=st.f;
-  return TSER.filter(s=>s.state==='Действует'&&(can('tasksAll')||me().role==='owner'||s.by===S.me||s.tpl.exec===S.me)&&
-    (f.who!=='mine'||s.tpl.exec===S.me)&&(f.who!=='byme'||s.by===S.me)&&(!f.emp||s.tpl.exec===f.emp)&&(!f.cp||(f.cp==='gen'?!s.tpl.cp:String(s.tpl.cp)===f.cp))&&(!f.cat||s.tpl.cat===f.cat))}
+  return TSER.filter(s=>s.state==='Действует'&&(can('tasksAll')||me().role==='owner'||s.by===S.me||isMine(s.tpl.exec))&&
+    (f.who!=='mine'||isMine(s.tpl.exec))&&(f.who!=='byme'||s.by===S.me)&&(!f.emp||s.tpl.exec===f.emp)&&(!f.cp||(f.cp==='gen'?!s.tpl.cp:String(s.tpl.cp)===f.cp))&&(!f.cat||s.tpl.cat===f.cat))}
 // Будущие даты серии после уже поставленной задачи: только картинка, задач в базе не прибавляется (одна ближайшая задача на серию — решение 28.11)
 function calSerDates(s,from,to){const out=[];const hz=calHorizon();if(to>hz)to=hz;const e=s.rule.end||{};let left=e.k==='count'?e.count-tsTasks(s).length:1e9;
   let d=tsUpcoming(s);let guard=0;while(d&&d<=to&&left>0&&guard++<800){if(d>=from)out.push(d);left--;d=tsNext(s,addDays(d,1))}
@@ -66,7 +66,7 @@ function calSerDates(s,from,to){const out=[];const hz=calHorizon();if(to>hz)to=h
 function calForecast(st,from,to){const f=st.f,hz=calHorizon();if(to>hz)to=hz;if(from<=TODAY)from=addDays(TODAY,1);if(from>to)return [];
   const have=new Set(REPORTS.filter(r=>!r.superseded).map(r=>r.cp+'|'+r.t+'|'+r.pkey));const out=[];
   const y0=+from.slice(0,4)-1,y1=+to.slice(0,4)+1;
-  visCps(false,'reports').forEach(c=>{if(c.paused||c.archived)return;if(f.who==='mine'&&c.resp!==S.me)return;if(f.emp&&c.resp!==f.emp)return;if(f.cp&&String(c.id)!==f.cp)return;
+  visCps(false,'reports').forEach(c=>{if(c.paused||c.archived)return;if(f.who==='mine'&&!isMine(c.resp))return;if(f.emp&&c.resp!==f.emp)return;if(f.cp&&String(c.id)!==f.cp)return;
     (c.assign||[]).forEach(a=>{if(a.to&&a.to<ym(from))return;const T0=T[a.t];if(!T0||T0.oneOff||(f.rt&&a.t!==f.rt))return;const t=tEff(T0,a,c);if(!t||t.oneOff)return;
       const ps=[];for(let y=y0;y<=y1;y++){if(t.per==='M')for(let m=1;m<=12;m++)ps.push({y,m});else if(t.per==='Q')for(let q=1;q<=4;q++){if(!(t.skipQ&&t.skipQ.includes(q)))ps.push({y,q})}else if(t.per==='H')ps.push({y,h:1},{y,h:2});else ps.push({y})}
       ps.forEach(p=>{const due=dueOf(t,p).due;if(due<from||due>to)return;const pk=pstart(t,p);if(have.has(c.id+'|'+a.t+'|'+pk))return;

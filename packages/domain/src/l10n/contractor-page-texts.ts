@@ -564,6 +564,7 @@ export const CONTRACTOR_PAGE_TEXTS = {
   'pub.files.rel.service': { ru: 'Услуга «{name}»', section: S },
   'pub.files.rel.project': { ru: 'Проект «{name}»', section: S },
   'pub.files.rel.fee_payment': { ru: 'Оплата {amount} от {date}', section: S },
+  'pub.files.rel.fee_refund': { ru: 'Возврат {amount} от {date}', section: S },
   'pub.fee.day': { ru: 'оплата до {day}-го числа', section: S },
   'pub.kpi.year_label': { ru: 'Год', section: S },
   'pub.kpi.total': { ru: '{total} {y} год', section: S },
@@ -636,6 +637,8 @@ export const CONTRACTOR_PAGE_TEXTS = {
   'pub.fee.m.partial': { ru: 'оплачено частично', section: S },
   'pub.fee.m.unpaid': { ru: 'не оплачено', section: S },
   'pub.fee.m.part': { ru: 'оплачено {got} из {charge}', section: S },
+  // Возврат аванса в «Истории оплат» (версия 223, П8).
+  'pub.fee.back': { ru: 'Возвращено', section: S },
   // Месяц без обслуживания (доработки 10.12.2026, блок 3; прототип v202 cp-page.js `mrow`).
   'pub.fee.m.off': { ru: 'без обслуживания', section: S },
   'pub.fee.cost.m': { ru: 'Стоимость {amount} в месяц', section: S },

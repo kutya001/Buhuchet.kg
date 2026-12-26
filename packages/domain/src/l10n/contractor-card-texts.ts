@@ -62,6 +62,8 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.plate.paused': { ru: 'Приостановлены', section: L },
   'cp.plate.oneoff': { ru: 'Разовые', section: L },
   'cp.plate.archived': { ru: 'В архиве', section: L },
+  'cp.plate.archived_debt': { ru: 'В архиве с долгом', section: L },
+  'cp.tag.archived': { ru: 'в архиве', section: L },
   'cp.plate.archived_sub': { ru: 'показать в списке', section: L },
   'cp.empty.all': { ru: 'Контрагентов пока нет', section: L },
   'cp.empty.first': { ru: 'Здесь будут ваши клиенты', section: L },
@@ -406,20 +408,6 @@ export const CONTRACTOR_CARD_TEXTS = {
   },
   'cp.board.confirm.none': { ru: 'без ответственного', section: L },
   'cp.board.confirm.ok': { ru: 'Передать', section: L },
-  'cp.transfer.title': { ru: 'Передать контрагентов', section: L },
-  'cp.transfer.from': { ru: 'от {name}', section: L },
-  'cp.transfer.to': { ru: 'Кому', section: L },
-  'cp.transfer.what': { ru: 'Что перейдёт', section: L },
-  'cp.transfer.cps': { ru: 'Контрагенты', section: L },
-  'cp.transfer.reports': { ru: 'Незавершённые отчёты', section: L },
-  'cp.transfer.tasks': { ru: 'Открытые задачи по ним', section: L },
-  'cp.transfer.hint': {
-    ru: 'Незавершённые — ещё не сданы или налог не оплачен. Завершённые отчёты останутся за тем, кто их сдал. Передача запишется в историю каждого контрагента.',
-    section: L,
-  },
-  'cp.transfer.ok': { ru: 'Передать', section: L },
-  'cp.transfer.done': { ru: 'Передано {n} контрагентов: {name}', section: L },
-  'cp.transfer.none': { ru: 'Нет закреплённых контрагентов', section: L },
 
   'cp.card.tabs': { ru: 'Вкладки карточки контрагента', section: C },
   'cp.card.tab.main': { ru: 'Основное', section: C },
@@ -726,6 +714,9 @@ export const CONTRACTOR_CARD_TEXTS = {
   'cp.hist.asg.bulk': { ru: '{text} · массовое назначение', section: H },
   // Окно «Изменить параметры» у выбранных (доработки 03.12.2026, часть Б, П2; прототип v189).
   'cp.hist.bulk': { ru: '{text} · массовое изменение', section: H },
+  // Пометка передачи дел у контрагента, отчёта, задачи и проекта (версия 223, П3).
+  'hist.handover': { ru: '{text} (передача дел)', section: H },
+  'cp.hist.asg.responsible': { ru: 'Ответственный за отчёт {name}: {from} → {to}', section: H },
   'cp.hist.first_month': { ru: 'Первый неполный месяц: {from} → {to}', section: H },
   'cp.hist.fee_day': { ru: 'День оплаты обслуживания: {from} → {to}', section: H },
   'cp.hist.asg.update_past': {

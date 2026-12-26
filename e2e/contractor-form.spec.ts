@@ -1,5 +1,13 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { editSection, linkTelegram, newOrgOwner, signIn, uniqueChat, uniqueLogin } from './helpers';
+import {
+  editSection,
+  linkTelegram,
+  newOrgOwner,
+  signIn,
+  uniqueChat,
+  uniqueLogin,
+  stillElement,
+} from './helpers';
 import { connectAllTypes, orgWithTypes } from './orgs';
 import { asOwner, find, manualReport, newContractor, reportsOf } from './reports';
 
@@ -809,6 +817,10 @@ test.describe('Этап 2: форма контрагента', () => {
     await form.locator('[data-cp-field="inn"]').fill(old.inn);
     await save(form, isMobile);
     await back.click();
+    // Окно «Вернуть из архива» спрашивает, с какого месяца обслуживать (версия 223, П2).
+    const again = page.getByRole('dialog', { name: 'Вернуть из архива' });
+    await stillElement(again);
+    await again.locator('[data-service-ok]').click();
     await expect(form).toBeHidden();
     await expect(
       page.getByText(/^Контрагент возвращён из архива, открытых отчётов: \d+$/),

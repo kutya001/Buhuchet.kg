@@ -313,7 +313,12 @@ export async function fileLinkLabels(
       }
     } else if (kind === 'fee_payment') {
       const rows = await tx
-        .select({ id: feePayments.id, date: feePayments.paidOn, amount: feePayments.amount })
+        .select({
+          id: feePayments.id,
+          date: feePayments.paidOn,
+          amount: feePayments.amount,
+          back: feePayments.back,
+        })
         .from(feePayments)
         .where(and(inArray(feePayments.id, ids), isNull(feePayments.deletedAt)));
       for (const r of rows) {
@@ -321,6 +326,7 @@ export async function fileLinkLabels(
           ...base,
           date: r.date as IsoDate,
           amount: Number(r.amount),
+          op: r.back ? 'back' : null,
         });
       }
     } else if (kind === 'report') {
@@ -348,6 +354,7 @@ export async function fileLinkLabels(
           id: oneOffServicePayments.id,
           date: oneOffServicePayments.paidOn,
           amount: oneOffServicePayments.amount,
+          back: oneOffServicePayments.back,
           name: oneOffServices.name,
           parentId: oneOffServices.id,
         })
@@ -367,6 +374,7 @@ export async function fileLinkLabels(
           amount: Number(r.amount),
           name: r.name,
           parentId: r.parentId,
+          op: r.back ? 'back' : null,
         });
       }
     } else if (kind === 'project') {

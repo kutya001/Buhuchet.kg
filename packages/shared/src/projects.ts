@@ -15,6 +15,7 @@ import {
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordAudit, RecordVersion, Tyiyn, Uuid } from './common';
+import { MovedMarks } from './finance';
 import { listPageSchema } from './list';
 import { RollbackReason, StatusHistoryEntry } from './status';
 
@@ -44,6 +45,8 @@ export const ProjectRow = z.object({
   name: z.string(),
   contractor: Named,
   status: ProjectStatusCode,
+  /** Статус до паузы — в него вернёт «Продолжить» (версия 223, П9); проект не на паузе — null. */
+  pausedFrom: z.enum(PROJECT_NEW_STATUSES).nullable(),
   startsOn: IsoDate,
   endsOn: IsoDate,
   lead: Named,
@@ -78,6 +81,8 @@ export const ProjectSummary = z.object({
   mine: z.number().int().nonnegative(),
   inProgress: z.number().int().nonnegative(),
   planned: z.number().int().nonnegative(),
+  /** «Приостановлены» (версия 223, П9): плашка видна, когда такие есть. */
+  paused: z.number().int().nonnegative(),
   overdue: z.number().int().nonnegative(),
   left: Tyiyn.nullable(),
   any: z.boolean(),
@@ -131,6 +136,12 @@ export const ProjectCard = z.object({
   overdue: z.boolean(),
   lead: Named,
   members: z.array(Named),
+  /** Пауза (версия 223, П9): с какого дня, почему и в какой статус вернёт «Продолжить». */
+  paused: z
+    .object({ on: IsoDate, reason: z.string(), from: z.enum(PROJECT_NEW_STATUSES) })
+    .nullable(),
+  /** Есть неудалённая оплата или возврат: контрагента не сменить. */
+  contractorLocked: z.boolean(),
   /** «Деньги по проекту» — тому, кто видит деньги; иначе null. */
   money: z.object({ plan: Tyiyn.nullable(), paid: Tyiyn }).nullable(),
   /**
@@ -253,6 +264,8 @@ export type ProjectRequest = z.input<typeof ProjectRequest>;
 /** «Сохранить» в окне «Изменить проект»: у прежних работ — номер. */
 export const ProjectEditRequest = z.strictObject({
   version: RecordVersion,
+  /** Другой контрагент — пока по проекту нет оплат (версия 223, П9); не передан — прежний. */
+  contractorId: Uuid.optional(),
   ...ProjectFields,
   works: z
     .array(WorkBody.extend({ id: Uuid.optional() }))
@@ -265,8 +278,8 @@ export const ProjectSaved = z.object({ id: Uuid });
 export type ProjectSaved = z.infer<typeof ProjectSaved>;
 
 /**
- * Смена статуса: шаг вперёд по шкале («В работу», «Завершить»), «Отменить проект» или откат на шаг
- * (тогда причина обязательна).
+ * Смена статуса: шаг вперёд по шкале («В работу», «Завершить»), «Отменить проект», «Продолжить» (в статус до
+ * паузы); «Приостановить» и откат на шаг — с обязательной причиной.
  */
 export const ProjectStatusRequest = z.strictObject({
   to: ProjectStatusCode,
@@ -361,6 +374,8 @@ export const ProjectPaymentWindow = z.object({
   updated: Audit,
   deleted: z.object({ name: z.string().nullable(), at: z.string(), reason: z.string() }).nullable(),
   locks: z.object({ edit: Lock, del: Lock }),
+  /** «Перенесена» (версия 223, П7): куда и откуда; `id` — если вторая операция сотруднику видна. */
+  moved: MovedMarks,
   /** «Изменить»: сумма не больше этого (прототип `opMax` для `pt`); null — стоимость не задана. */
   max: Tyiyn.nullable(),
   /** Сколько файлов уже приложено; null — блока «Файлы» нет. */

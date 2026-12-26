@@ -24,6 +24,7 @@ import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { checkDisplayName, checkFullName, checkPhone } from './create';
+import { checkNothingHeld } from './handover';
 import { employeeOut, error, refuse, staffActor } from './employees';
 
 const { employees } = schema;
@@ -134,6 +135,7 @@ export function updateEmployeeHandler(
 
 /** Заблокировать или разблокировать: одна и та же правка `active` с разными правилами. */
 async function setActive(
+  deps: ApiDeps,
   tx: Tx,
   actor: StaffActor,
   id: string,
@@ -144,6 +146,7 @@ async function setActive(
   const action = active ? 'unblock' : 'block';
   const refusal = staffActionRefusal(actor, target, action);
   if (refusal) refuse(refusal, action);
+  if (!active) await checkNothingHeld(deps, tx, id);
   await updateWithHistory(tx, {
     table: employees,
     entity: 'employee',
@@ -182,6 +185,11 @@ const activeRoute = (action: 'block' | 'unblock') =>
         content: error,
       },
       ...versionedSaveResponses,
+      409: {
+        description:
+          'Сотрудника изменили (`record_changed`) или при блокировке за ним есть дела (`handover_needed`)',
+        content: error,
+      },
     },
   });
 
@@ -190,8 +198,7 @@ export const unblockEmployeeRoute = activeRoute('unblock');
 
 /**
  * «Заблокировать» (прототип modules/staff.js, blockDlg): сотрудник не входит, его сеансы закрыты,
- * история сохраняется. Передача его контрагентов перед блокировкой появится вместе с контрагентами
- * (поток А).
+ * история сохраняется. Пока за ним что-то числится — отказ: сначала «Передать дела» (версия 223, П3).
  */
 export function blockEmployeeHandler(
   deps: ApiDeps,
@@ -200,7 +207,7 @@ export function blockEmployeeHandler(
     const { id } = c.req.valid('param');
     const { version } = c.req.valid('json');
     const employee = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      setActive(tx, staffActor(c), id, version, false),
+      setActive(deps, tx, staffActor(c), id, version, false),
     );
     return c.json(employee, 200);
   };
@@ -214,7 +221,7 @@ export function unblockEmployeeHandler(
     const { id } = c.req.valid('param');
     const { version } = c.req.valid('json');
     const employee = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      setActive(tx, staffActor(c), id, version, true),
+      setActive(deps, tx, staffActor(c), id, version, true),
     );
     return c.json(employee, 200);
   };

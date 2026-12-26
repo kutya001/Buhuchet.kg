@@ -6,6 +6,7 @@ import {
   dropFileLinks,
   dropPendingFile,
   fileFeeLinked,
+  fileLinksOf,
   getFile,
   getFileFolder,
   insertFileTrash,
@@ -593,6 +594,32 @@ export function completeUploadHandler(
   };
 }
 
+/**
+ * Чек перенесённой оплаты (версия 223, П7): файл остался у прежнего контрагента, а операция — у нового. Кому
+ * прежний не виден, открывает файл по видимой ему записи нового; правил для файлов своего контрагента это не
+ * меняет. Прикреплённый к плате за обслуживание — только тем, кто её видит.
+ */
+async function movedFileSource(
+  deps: FileSourcesDeps,
+  tx: Tx,
+  subject: AccessSubject,
+  file: FileRecord,
+): Promise<FileSourceRecord | null> {
+  if (!(FILE_LINKABLE_FILE_KINDS as readonly string[]).includes(file.sourceKind)) return null;
+  const links = (await fileLinksOf(tx, [file.id])).get(file.id) ?? [];
+  for (const link of links) {
+    const record = await sourceOf(deps, link.kind)?.resolve(tx, subject, link.id);
+    if (!record?.contractor || record.contractor.id === file.contractorId) continue;
+    if (!canView(subject, record)) continue;
+    if (await fileFeeLinked(tx, file.id)) {
+      const { features } = await orgMenuSettings(tx, await currentOrg(tx));
+      if (!feeSeenFor(subject, features, record.contractor)) continue;
+    }
+    return record;
+  }
+  return null;
+}
+
 /** Файл, который сотрудник видит: загружен, не удалён, запись-источник видна. */
 export async function visibleFile(
   deps: ApiDeps,
@@ -604,14 +631,10 @@ export async function visibleFile(
     const file = await getFile(tx, id);
     if (!file || file.state !== 'ready') return notFound();
     await requireFilesFeature(tx, ctx.orgId);
-    const record = await visibleSource(
-      deps,
-      tx,
-      subjectOf(c),
-      file.sourceKind,
-      file.sourceId,
-      file,
-    );
+    const subject = subjectOf(c);
+    const record =
+      (await movedFileSource(deps, tx, subject, file)) ??
+      (await visibleSource(deps, tx, subject, file.sourceKind, file.sourceId, file));
     return { file, record };
   });
 }

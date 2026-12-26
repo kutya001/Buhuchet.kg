@@ -539,6 +539,51 @@ describe.skipIf(!databaseAvailable())(
       }
     });
 
+    it('(приёмка) проект на паузе — серия ждёт, после «Продолжить» ставит только ближайшую дату (версия 223, П9)', async () => {
+      deps.clock.set('2026-10-18T06:00:00Z');
+      const a = await create('chief-a', { title: 'Пауза проекта', contractorId: cp });
+      const [project] = await f.t.admin.db
+        .insert(schema.projects)
+        .values({
+          orgId: f.a.orgId,
+          contractorId: cp,
+          name: 'Проект на паузе',
+          startsOn: '2026-10-01',
+          endsOn: '2026-12-31',
+          leadEmployeeId: employee('chief-a'),
+          status: 'paused',
+          pausedFrom: 'in_progress',
+          pausedOn: '2026-10-18',
+          pauseReason: 'Ждём документы',
+        })
+        .returning({ id: schema.projects.id });
+      const [author] = await f.t.admin.db
+        .select({ userId: schema.employees.userId })
+        .from(schema.employees)
+        .where(eq(schema.employees.id, employee('chief-a')));
+      await f.t.admin.db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('app.user_id', ${author!.userId}, true)`);
+        await tx
+          .update(schema.taskSeries)
+          .set({ projectId: project!.id })
+          .where(eq(schema.taskSeries.id, a.series!.id));
+      });
+      const before = (await seriesTasks(a.series!.id)).length;
+      deps.clock.set('2026-10-22T00:00:00Z');
+      await runNight('2026-10-22');
+      expect(await seriesTasks(a.series!.id)).toHaveLength(before);
+      expect((await seriesRow(a.series!.id)).state).toBe('active');
+      await f.t.admin.db
+        .update(schema.projects)
+        .set({ status: 'in_progress', pausedFrom: null, pausedOn: null, pauseReason: null })
+        .where(eq(schema.projects.id, project!.id));
+      await runNight('2026-10-22');
+      expect((await seriesTasks(a.series!.id)).map((r) => r.date)).toEqual([
+        '2026-10-19',
+        '2026-10-26',
+      ]);
+    });
+
     it('«После N повторов»: последняя задача — серия «Завершена», «Повтор закончился»', async () => {
       const task = await create('hr-a', {
         title: 'Два раза',

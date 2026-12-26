@@ -31,6 +31,8 @@ export const FEE_TEXTS = {
   'cp.col.one_sum': { ru: 'Платит одной суммой', section: S },
   'cp.menu.fee_accept': { ru: 'Принять оплату за обслуживание', section: S },
   'cp.menu.fee_debt': { ru: 'Долг {amount}', section: S },
+  'cp.menu.tax_in': { ru: 'Поступление денег', section: S },
+  'cp.menu.tax_owed': { ru: 'Неоплаченные налоги {amount}', section: S },
   'cp.menu.fee_remind': { ru: 'Напомнить о долге в WhatsApp', section: S },
 
   'fee.plate.tariff': { ru: 'Текущая ставка', section: S },
@@ -95,6 +97,9 @@ export const FEE_TEXTS = {
   'fee.pays.title': { ru: 'Оплаты · {n}', section: S },
   'fee.pays.from_receipt': { ru: 'из общего поступления', section: S },
   'fee.pays.advance': { ru: 'аванс', section: S },
+  'fee.pays.back': { ru: 'возврат аванса', section: S },
+  'fee.months.returned': { ru: 'возвращено', section: S },
+  'fee.months.returned_tip': { ru: 'Эти деньги возвращены контрагенту', section: S },
   'fee.pays.more': {
     ru: 'Показаны последние {n}; все оплаты — в «Финансовых операциях», вкладка «Обслуживание»',
     section: S,
@@ -223,6 +228,7 @@ export const FEE_TEXTS = {
   'fee.tedit.deleted': { ru: 'Ставка удалена из журнала', section: S },
 
   'fee.pay.title': { ru: 'Принять оплату за обслуживание', section: S },
+  'fee.pay.sub_archived': { ru: 'в архиве · долг {amount}', section: S },
   'fee.pay.sub_debt': { ru: 'долг {amount}', section: S },
   'fee.pay.sub_unpaid': { ru: 'к оплате {amount}', section: S },
   'fee.pay.sub_none': { ru: 'долгов нет', section: S },
@@ -301,6 +307,7 @@ export const FEE_TEXTS = {
   // Файлы оплат за обслуживание в «Файловом менеджере» (доработки 20.11.2026, пакет 2, блок 5, пункт 1).
   'files.plate.fee_payment': { ru: 'К оплатам за обслуживание', section: S },
   'files.src.fee_payment': { ru: 'Оплата за обслуживание {amount} от {date}', section: S },
+  'files.src.fee_refund': { ru: 'Возврат аванса {amount} от {date}', section: S },
   'money.op.basis_fee': { ru: 'За обслуживание', section: S },
   'fee.hist.tariff_undone': { ru: 'Убрана ставка {amount} {per} с {month}', section: S },
   'fee.hist.tariff': { ru: 'Новая ставка {amount} {per} с {month}', section: S },

@@ -33,8 +33,19 @@ export function opRight(kind: FinOpKind): OpRight {
 export const isWriteOff = (kind: FinOpKind): kind is 'bonus' | 'refund' =>
   kind === 'bonus' || kind === 'refund';
 
-/** Виды, которые закрытый месяц фиксирует (ТЗ «Отчёт по списаниям»; прототип `opLock`). */
-export const closesWithMonth = (kind: FinOpKind): boolean => kind === 'pay' || isWriteOff(kind);
+/**
+ * Что фиксирует закрытый месяц (ТЗ «Отчёт по списаниям»; прототип `opLock`): оплата налога, списание и возврат
+ * остатка, а с версии 223 (П8) — и возврат аванса или по услуге (`back`).
+ */
+export const closesWithMonth = (kind: FinOpKind, back = false): boolean =>
+  kind === 'pay' || isWriteOff(kind) || (back && (kind === 'fee' || kind === 'sp'));
+
+/**
+ * У контрагента в архиве не изменяют и не удаляют (версия 223, П1): перевод на счёт сотрудника, обратную
+ * запись и саму разовую услугу. Деньги — поступление, оплата налога, обслуживания, услуги и проекта — можно:
+ * он может остаться должен.
+ */
+const ARCHIVED_LOCKED: readonly FinOpKind[] = ['xfer', 'corr', 'svc'];
 
 /** Почему «Изменить» или «Удалить» нельзя — код текста `MONEY_MESSAGES`. */
 export const OP_LOCKS = [
@@ -63,6 +74,8 @@ export interface OpLockFacts {
   /** Право «Учёт денег и оплата налогов». */
   canMoney: boolean;
   archived: boolean;
+  /** Возврат клиенту: аванса за обслуживание (`fee`) или по услуге (`sp`). */
+  back?: boolean;
   /** Месяц даты операции закрыт отчётом о списаниях. */
   monthClosed: boolean;
   /** Оплата за обслуживание — часть общего поступления. */
@@ -72,9 +85,8 @@ export interface OpLockFacts {
 /**
  * Почему операцию нельзя изменить (`edit`) или удалить (`del`), null — можно (прототип `opLock`):
  * удалённая; созданная системой (возврат по уточнённому расчёту); без права — только просмотр; у
- * архивного контрагента — только списание и возврат остатка с правом «Остаток при архивировании» и
- * оплата по проекту (ТЗ «Доработки 06.12.2026: исправления по аудиту», П10; прототип v196 `opLock`:
- * `['bonus', 'refund', 'pt']`);
+ * архивного контрагента списание и возврат остатка — с правом «Остаток при архивировании», остальное —
+ * кроме `ARCHIVED_LOCKED` (версия 223, П1);
  * оплата налога, списание и возврат в закрытом месяце; часть общего поступления удаляют и меняют в
  * самом поступлении.
  */
@@ -84,8 +96,8 @@ export function opLock(f: OpLockFacts, act: 'edit' | 'del'): OpLock | null {
   if (f.kind === 'back') return 'op_system';
   const wo = isWriteOff(f.kind);
   if (!(f.canKind || (f.archived && wo && f.canArchiveRest))) return 'op_view_only';
-  if (f.archived && !wo && f.kind !== 'pt') return 'op_archived';
-  if (closesWithMonth(f.kind) && f.monthClosed) return 'month_closed';
+  if (f.archived && ARCHIVED_LOCKED.includes(f.kind)) return 'op_archived';
+  if (closesWithMonth(f.kind, f.back) && f.monthClosed) return 'month_closed';
   if (f.kind === 'fee' && f.receiptPart) {
     if (act === 'del') return 'fee_part_delete';
     if (!f.canMoney) return 'fee_part_money';
@@ -108,6 +120,7 @@ export type OpLimit = {
     | 'op_free_over'
     | 'op_xfer_over'
     | 'op_service_over'
+    | 'op_service_back_over'
     | 'op_project_over'
     | 'op_project_back_over';
   params: Record<string, string>;
@@ -124,8 +137,8 @@ export function opAmountLimit(
     /** Деньги контрагента на счёте организации (`orgHeld`). */
     orgHeld: Tyiyn;
     self?: boolean;
-    /** Разовая услуга: стоимость и получено по ней. */
-    service?: { amount: Tyiyn; paid: Tyiyn };
+    /** Разовая услуга: стоимость, получено по ней (возвраты вычтены) и возврат ли это (`back`). */
+    service?: { amount: Tyiyn; paid: Tyiyn; back?: boolean };
     /**
      * Проект транша: планируемая стоимость (null — не задана), получено по нему (возвраты вычтены) и
      * возврат ли это (`back`).
@@ -145,6 +158,10 @@ export function opAmountLimit(
   if (kind === 'xfer') {
     const max = m.orgHeld + current;
     return { max, code: 'op_xfer_over', params: { held: som(m.orgHeld), max: som(max) } };
+  }
+  if (kind === 'sp' && m.service?.back) {
+    const max = m.service.paid + current;
+    return { max, code: 'op_service_back_over', params: { max: som(max) } };
   }
   if (kind === 'sp' && m.service) {
     const max = m.service.amount - (m.service.paid - current);

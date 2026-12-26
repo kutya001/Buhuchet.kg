@@ -107,7 +107,7 @@ export const taskSeries = pgTable(
       name: 'task_series_project_fk',
       columns: [t.projectId, t.contractorId, t.orgId],
       foreignColumns: [projects.id, projects.contractorId, projects.orgId],
-    }),
+    }).onUpdate('cascade'),
     employeeRef('task_series_executor_fk', t.executorEmployeeId, t.orgId),
     employeeRef('task_series_author_fk', t.authorEmployeeId, t.orgId),
     index('task_series_author_idx').on(t.orgId, t.authorEmployeeId, t.state),
@@ -219,12 +219,13 @@ export const tasks = pgTable(
       columns: [t.contractorId, t.orgId],
       foreignColumns: [contractors.id, contractors.orgId],
     }).onDelete('cascade'),
+    // Сменили контрагента у проекта (доработки 26.12.2026, П9) — его задачи и серии переходят вместе с ним.
     // Проект — того же контрагента, что и задача (у общей задачи проекта нет — `tasks_project_check`).
     foreignKey({
       name: 'tasks_project_fk',
       columns: [t.projectId, t.contractorId, t.orgId],
       foreignColumns: [projects.id, projects.contractorId, projects.orgId],
-    }),
+    }).onUpdate('cascade'),
     employeeRef('tasks_executor_fk', t.executorEmployeeId, t.orgId),
     employeeRef('tasks_author_fk', t.authorEmployeeId, t.orgId),
     employeeRef('tasks_rework_by_fk', t.reworkByEmployeeId, t.orgId),

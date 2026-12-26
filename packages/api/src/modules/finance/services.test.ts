@@ -376,6 +376,34 @@ describe.skipIf(!databaseAvailable())(
       expect(shown?.deleted).toBe(true);
     });
 
+    it('(приёмка) смена контрагента услуги (версия 223, П9): пока нет оплат; чужому и в архив — нельзя', async () => {
+      const id = await create(owner, { amount: som(1000) });
+      const edit = async (contractorId: string, who = owner, reason = 'не тому записали') => {
+        const c = await card(owner, id);
+        return call('PUT', `/api/one-off-services/${id}`, who, {
+          version: c.version,
+          contractorId,
+          name: c.name,
+          date: c.date,
+          amount: c.amount,
+          performerId: null,
+          description: '',
+          reason,
+        });
+      };
+      const from = (await card(owner, id)).contractor.id;
+      const to = from === cpA ? cpHr : cpA;
+      expect(await refused(await edit(to, owner, ''), 400)).toBe('service_reason_required');
+      expect(await refused(await edit(cpArch), 409)).toBe('contractor_archived');
+      expect(await refused(await edit('00000000-0000-4000-8000-0000000000ff'), 400)).toBe(
+        'service_contractor_invalid',
+      );
+      await expectStatus(await edit(to), 200);
+      expect((await card(owner, id)).contractor.id).toBe(to);
+      await expectStatus(await pay(owner, id, som(400)), 201);
+      expect(await refused(await edit(from), 409)).toBe('service_contractor_paid');
+    });
+
     it('удалённая услуга: окно её оплаты — «Удалена» с причиной услуги, изменить и удалить нельзя', async () => {
       const id = await create(owner, { name: 'Перенос базы', amount: som(800) });
       await expectStatus(await pay(owner, id, som(300)), 201);

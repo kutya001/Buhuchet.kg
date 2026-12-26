@@ -473,7 +473,19 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
   it('«Должники по обслуживанию» и «Не заполнены показатели» — по правам и функциям', async () => {
     const o = await summary(owner);
     // Июль–октябрь по 30 000 сом, оплачено 60 000 сом.
-    expect(o.debtors).toEqual({ count: 1, sum: som(60_000) });
+    expect(o.debtors).toEqual({ count: 1, sum: som(60_000), archived: 0 });
+    // Должник в архиве остаётся в плашке и посчитан отдельно (версия 223, П1).
+    const status = (serviceStatus: 'archived' | 'active') =>
+      f.t.admin.db
+        .update(schema.contractors)
+        .set({ serviceStatus })
+        .where(eq(schema.contractors.id, cpA));
+    await status('archived');
+    try {
+      expect((await summary(owner)).debtors).toEqual({ count: 1, sum: som(60_000), archived: 1 });
+    } finally {
+      await status('active');
+    }
     // «Показатели» выключены.
     expect(o.plates.kmiss).toBeNull();
     // Без права «Видеть плату за обслуживание» должников не видно.
@@ -518,6 +530,32 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
     expect(v.months[9]).toEqual([0, 0, som(4_000)]);
     expect(v.prevMonths[4]).toBe(som(20_000));
     expect(v.top.map((t) => t.id)).toEqual([cpA, cpChief, cpOne]);
+
+    // Возврат по услуге (версия 223, П8) уменьшает выручку своего месяца.
+    const [service] = await f.t.admin.db
+      .select({ id: schema.oneOffServices.id })
+      .from(schema.oneOffServices)
+      .where(eq(schema.oneOffServices.contractorId, cpOne));
+    const [back] = await f.t.admin.db
+      .insert(schema.oneOffServicePayments)
+      .values({
+        orgId: f.a.orgId,
+        serviceId: service!.id,
+        amount: som(1_000),
+        paidOn: '2026-10-15',
+        back: true,
+        note: 'Не сделали',
+      })
+      .returning({ id: schema.oneOffServicePayments.id });
+    try {
+      const less = await overview(owner);
+      expect(less).toMatchObject({ svc: som(3_000), total: som(113_000), debt: som(67_000) });
+      expect(less.months[9]).toEqual([0, 0, som(3_000)]);
+    } finally {
+      await f.t.admin.db
+        .delete(schema.oneOffServicePayments)
+        .where(eq(schema.oneOffServicePayments.id, back!.id));
+    }
 
     const prev = await overview(owner, 2025);
     expect(prev).toMatchObject({ current: false, lastMonth: 11, total: som(20_000) });
@@ -595,7 +633,7 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
     expect(own.top.map((t) => t.id)).toEqual([cpOne]);
     expect((await revenue(hr)).items.map((r) => r.id)).toEqual([cpOne]);
     // «Должники по обслуживанию» — тоже только свои контрагенты: у разового контрагента долга нет.
-    expect((await summary(hr)).debtors).toEqual({ count: 0, sum: 0 });
+    expect((await summary(hr)).debtors).toEqual({ count: 0, sum: 0, archived: 0 });
 
     // Область «Все» в «Контрагентах» и «Свои» в «Проектах»: обслуживание и разовые услуги всех
     // контрагентов, транши — только видимых проектов (проект ИП Садыков ведёт главный бухгалтер).
@@ -615,7 +653,7 @@ describe.skipIf(!databaseAvailable())('Главная: «Сводка» и «А�
       expect(wide).toMatchObject({ fee: som(60_000), proj: 0, svc: som(4_000) });
       // У ИП Садыков других поступлений нет — в списке его нет.
       expect((await revenue(hr)).items.map((r) => r.id)).toEqual([cpA, cpOne]);
-      expect((await summary(hr)).debtors).toEqual({ count: 1, sum: som(60_000) });
+      expect((await summary(hr)).debtors).toEqual({ count: 1, sum: som(60_000), archived: 0 });
       await scope('projects', 'all');
       expect((await overview(hr)).proj).toBe(som(50_000));
     } finally {

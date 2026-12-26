@@ -78,7 +78,11 @@ export async function addProjectPayment(
   tx: Tx,
   { project, contractor }: LockedProject,
   input: ProjectPaymentInput,
-  ctx: { today: IsoDate },
+  ctx: {
+    today: IsoDate;
+    /** Перенос от другого контрагента (версия 223, П7): номер прежней операции. */
+    movedFromId?: string;
+  },
 ): Promise<{ id: string }> {
   const plan = project.plan === null ? null : Number(project.plan);
   // Повтор по ключу (Н-82) — под блокировкой, которую взял вызывающий.
@@ -114,6 +118,7 @@ export async function addProjectPayment(
     .insert(projectPayments)
     .values({
       projectId: project.id,
+      movedFromId: ctx.movedFromId ?? null,
       amount: input.amount,
       paidOn: input.date,
       note,
@@ -474,6 +479,8 @@ export async function deleteProjectPayment(
   tx: Tx,
   { payment, project, contractor }: LockedProjectPayment,
   reason: string,
+  /** Имя нового контрагента: транш не удаляют, а переносят (версия 223, П7). */
+  movedTo?: string,
 ): Promise<void> {
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
@@ -500,6 +507,7 @@ export async function deleteProjectPayment(
       ...(payment.back ? [{ field: 'back', from: true }] : []),
       { field: 'amount', from: Number(payment.amount) },
       { field: 'paidOn', from: payment.paidOn },
+      ...(movedTo ? [{ field: 'movedTo', to: movedTo }] : []),
     ],
     reason: why,
     contractorId: contractor.id,

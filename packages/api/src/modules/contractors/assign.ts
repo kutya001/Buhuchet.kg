@@ -1,19 +1,7 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
-import {
-  assignContractors,
-  employeeActive,
-  transferContractors,
-  transferPreview,
-  withOrgContext,
-} from '@buhuchet/db';
+import { assignContractors, withOrgContext } from '@buhuchet/db';
 import { RecordNotFoundError } from '@buhuchet/domain';
-import {
-  AssignContractorsRequest,
-  AssignContractorsResult,
-  TransferContractorsPreview,
-  TransferContractorsQuery,
-  TransferContractorsRequest,
-} from '@buhuchet/shared';
+import { AssignContractorsRequest, AssignContractorsResult } from '@buhuchet/shared';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
@@ -80,95 +68,6 @@ export function assignContractorsHandler(
         if (err instanceof RecordNotFoundError) notFound();
         throw err;
       }
-    });
-    return c.json({ changed }, 200);
-  };
-}
-
-export const transferPreviewRoute = createRoute({
-  method: 'get',
-  path: '/contractors/transfer',
-  tags: ['contractors'],
-  summary: 'Что перейдёт при передаче дел сотрудника',
-  middleware: [requirePermission('staff')] as const,
-  request: { query: TransferContractorsQuery },
-  responses: {
-    200: {
-      description: 'Число контрагентов сотрудника на обслуживании и «Кому» по умолчанию',
-      content: { 'application/json': { schema: TransferContractorsPreview } },
-    },
-    400: { description: 'Неверные данные запроса', content: error },
-    401: { description: 'Нет входа', content: error },
-    403: { description: 'Нет права «Сотрудники и роли»', content: error },
-    404: { description: 'Нет такого сотрудника', content: error },
-  },
-});
-
-/**
- * Окно «Передать контрагентов» (прототип transferDlg): сколько контрагентов перейдёт и «Кому» по
- * умолчанию — главный бухгалтер. Незавершённые отчёты, открытые задачи и деньги добавят их задачи.
- */
-export function transferPreviewHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof transferPreviewRoute, AppEnv> {
-  return async (c) => {
-    const { from } = c.req.valid('query');
-    const preview = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
-      if ((await employeeActive(tx, from)) === null) {
-        apiFail(404, 'employee_not_found', 'Сотрудник не найден');
-      }
-      return transferPreview(tx, from);
-    });
-    return c.json(preview, 200);
-  };
-}
-
-export const transferContractorsRoute = createRoute({
-  method: 'post',
-  path: '/contractors/transfer',
-  tags: ['contractors'],
-  summary: 'Передача дел: все контрагенты сотрудника — другому',
-  middleware: [requirePermission('staff')] as const,
-  request: {
-    body: {
-      required: true,
-      content: { 'application/json': { schema: TransferContractorsRequest } },
-    },
-  },
-  responses: {
-    200: {
-      description: 'Контрагенты переданы; у каждого — запись истории',
-      content: { 'application/json': { schema: AssignContractorsResult } },
-    },
-    400: {
-      description: 'Кому — тот же сотрудник, нет такого сотрудника или он заблокирован',
-      content: error,
-    },
-    401: { description: 'Нет входа', content: error },
-    403: { description: 'Нет права «Сотрудники и роли»', content: error },
-    404: { description: 'Нет такого сотрудника', content: error },
-  },
-});
-
-/**
- * «Передать контрагентов» (ТЗ «Передача дел»: при увольнении, отпуске; право «Сотрудники и роли» —
- * «передавать контрагентов»): все контрагенты сотрудника на обслуживании, в том числе
- * заблокированного, переходят к другому активному сотруднику.
- */
-export function transferContractorsHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof transferContractorsRoute, AppEnv> {
-  return async (c) => {
-    const { from, to } = c.req.valid('json');
-    if (from === to) {
-      apiFail(400, 'transfer_same', 'Выберите другого сотрудника', { field: 'to' });
-    }
-    const changed = await withOrgContext(deps.db, orgContextOf(c), async (tx) => {
-      if ((await employeeActive(tx, from)) === null) {
-        apiFail(404, 'employee_not_found', 'Сотрудник не найден');
-      }
-      await checkResponsible(tx, to);
-      return transferContractors(tx, from, to);
     });
     return c.json({ changed }, 200);
   };

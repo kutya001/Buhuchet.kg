@@ -10,6 +10,7 @@ import type { ReportHistoryEntry } from '@buhuchet/shared';
 import type { TimelineItem } from '@buhuchet/ui';
 import { fileHistoryText } from '../files/file-history';
 import type { Translate } from '../l10n/translate';
+import { withHandover } from '../staff/handover-mark';
 import { statusName } from '../status/status-view';
 
 type Change = ReportHistoryEntry['changes'][number];
@@ -215,6 +216,7 @@ export function reportHistoryText(
   // «· массовое изменение» — поле `bulk` записи (прототип v195 `repNaDlg`, `repRespDlg`; как у контрагентов).
   if (entry.changes.some((c) => c.field === 'bulk' && c.to === true))
     text = t('cp.hist.bulk', { text });
+  text = withHandover(t, entry.changes, text);
   return entry.reason ? `${text} (${entry.reason})` : text;
 }
 

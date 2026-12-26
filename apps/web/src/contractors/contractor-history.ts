@@ -20,12 +20,15 @@ import { sentHistoryActor, sentHistoryText } from '../files/sent-history';
 import {
   feePaymentDeletedText,
   feePaymentEditedText,
+  movedText,
   operationCreatedText,
   operationDeletedText,
   operationEditedText,
+  refundText,
   serviceHistoryText,
 } from '../finance/finance-history';
 import type { Translate } from '../l10n/translate';
+import { withHandover } from '../staff/handover-mark';
 import { projectHistoryText, projectPaymentHistoryText } from '../projects/project-history';
 import { sinceText, type PeriodKind } from '../reports/mass-assign-model';
 import { reportHistoryText } from '../reports/report-history';
@@ -576,20 +579,28 @@ function assignmentMoveLine(t: Translate, e: Entry, name: string): string | null
 }
 
 /** Строка изменения назначения: «Назначен отчёт: НДС», «Снят отчёт: НДС», «Изменено назначение …». */
-function assignmentLine(t: Translate, e: Entry, name: string): string {
+function assignmentLine(t: Translate, e: Entry, name: string, names: Names): string {
   if (e.action === 'create')
     return assignmentPastLine(t, e, name) ?? t('cp.hist.asg.create', { name });
   if (e.action === 'delete') return t('cp.hist.asg.delete', { name });
   if (e.changes.some((c) => c.field === 'endedOn' && c.to)) return t('cp.hist.asg.end', { name });
   const moved = assignmentMoveLine(t, e, name);
   if (moved) return moved;
+  // Передача дел (версия 223, П3): «Ответственный за отчёт НДС: … → …».
+  const resp = e.changes.find((c) => c.field === 'responsibleEmployeeId');
+  if (resp && e.changes.some((c) => c.field === 'handover'))
+    return t('cp.hist.asg.responsible', {
+      name,
+      from: nameOf(names, resp.from),
+      to: nameOf(names, resp.to),
+    });
   const fields = labelsOf(t, e.changes, ASSIGNMENT_FIELD);
   return fields ? t('cp.hist.asg.update', { name, fields }) : t('cp.hist.asg.update_any', { name });
 }
 
 /** То же с пометкой «· массовое назначение» у записи окна «Назначить отчёт нескольким контрагентам». */
-function assignmentLines(t: Translate, e: Entry): string[] {
-  const line = assignmentLine(t, e, e.subject ?? '');
+function assignmentLines(t: Translate, e: Entry, names: Names): string[] {
+  const line = assignmentLine(t, e, e.subject ?? '', names);
   const bulk = e.changes.some((c) => c.field === 'bulk' && c.to === true);
   return [bulk ? t('cp.hist.asg.bulk', { text: line }) : line];
 }
@@ -644,12 +655,20 @@ type FeeEntry = Pick<Entry, 'at' | 'actor' | 'action' | 'changes' | 'reason'>;
  */
 export function feePaymentHistoryText(t: Translate, e: FeeEntry): string {
   const own =
-    e.action === 'update'
+    movedText(t, e) ??
+    (e.action === 'update'
       ? feePaymentEditedText(t, e.changes, e.reason)
       : e.action === 'delete'
         ? feePaymentDeletedText(t, e.changes, e.reason)
-        : null;
+        : null);
   if (own) return own;
+  if (e.action === 'create' && e.changes.some((c) => c.field === 'back' && c.to === true))
+    return refundText(
+      t,
+      'fin.back.hist_fee',
+      Number(e.changes.find((c) => c.field === 'amount')?.to ?? 0),
+      e.reason,
+    );
   const text = feePaymentLines(t, e).filter(Boolean).join('; ');
   if (!e.reason) return text || t('cp.hist.update');
   return text ? `${text} (${e.reason})` : e.reason;
@@ -665,6 +684,8 @@ function feePaymentLines(t: Translate, e: FeeEntry): string[] {
   if (e.action !== 'create') return [];
   const amount = e.changes.find((c) => c.field === 'amount')?.to;
   if (typeof amount !== 'number') return [];
+  if (e.changes.some((c) => c.field === 'back' && c.to === true))
+    return [t('fin.back.hist_fee', { amount: formatSomWithUnit(amount) })];
   const allocation = monthAmounts(e.changes.find((c) => c.field === 'allocation')?.to);
   return [
     t('fee.hist.payment', {
@@ -691,7 +712,7 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
       break;
     }
     case 'assignment':
-      lines = assignmentLines(t, e);
+      lines = assignmentLines(t, e, names);
       break;
     case 'report': {
       // Ответственный отчёта — краткими именами (прежде в «Истории» контрагента стояли номера).
@@ -741,13 +762,14 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
       // Удаление и изменение операции — с причиной в тексте (прототип opLog, задача 2.22); ввод
       // списания, возврата, перевода и обратной записи — без причины, как в прототипе `log('cp', …)`.
       const op =
-        e.action === 'delete'
+        movedText(t, e) ??
+        (e.action === 'delete'
           ? operationDeletedText(t, e.changes, e.reason)
           : e.action === 'create'
             ? operationCreatedText(t, e.changes)
             : e.action === 'update'
               ? operationEditedText(t, e.changes, e.reason)
-              : null;
+              : null);
       if (op) return op;
       lines = moneyLines(t, e);
       break;
@@ -770,7 +792,9 @@ export function contractorHistoryText(t: Translate, e: Entry, names: Names): str
   }
   const joined = lines.filter(Boolean).join('; ');
   const bulk = (e.entity === 'contractor' || e.entity === 'contractor_page') && bulkOf(e);
-  const text = joined && bulk ? t('cp.hist.bulk', { text: joined }) : joined;
+  const bulked = joined && bulk ? t('cp.hist.bulk', { text: joined }) : joined;
+  // Отчёт пометку «(передача дел)» получает в своём тексте.
+  const text = e.entity === 'report' ? bulked : withHandover(t, e.changes, bulked);
   if (!e.reason) return text || t('cp.hist.update');
   return text ? `${text} (${e.reason})` : e.reason;
 }

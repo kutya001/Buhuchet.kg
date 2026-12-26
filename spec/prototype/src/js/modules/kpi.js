@@ -45,7 +45,7 @@ function kAgg(vals){const a=vals.filter(v=>v!=null);if(!a.length)return {n:0};co
 const kMonths=(from,to)=>{const o=[];for(let x=from;x<=to;x=addMonths(x,1))o.push(x);return o};
 // Текущий месяц заполнения — всегда прошлый календарный месяц (ТЗ «Индикатор незаполненных показателей», решение заказчика 27.10.2026)
 const kPrev=()=>addMonths(ym(TODAY),-1);
-const kCanEdit=c=>!isAdmin()&&can('kpiEdit')&&(seeAll('kpi')||c.resp===S.me);
+const kCanEdit=c=>!isAdmin()&&can('kpiEdit')&&(seeAll('kpi')||isMine(c.resp));
 function kReq(c,m){const ap=kInds().filter(i=>kApplies(i,c,m));const rq=ap.filter(i=>i.req);return rq.length?rq:ap}
 function kDue(c,m){const rq=kReq(c,m);const d=rq.length?Math.min(...rq.map(i=>i.dueDay||10)):10;const n=addMonths(m,1);return mkDate(+n.slice(0,4),+n.slice(5,7),d)}
 function kMonth(c,m){const id=c.id+'|'+m;let k=KMI[id];if(k)return k;if(!kReq(c,m).length)return null;

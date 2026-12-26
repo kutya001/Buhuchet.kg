@@ -4,6 +4,7 @@ import {
   formatDateRu,
   formatMomentRu,
   formatSomWithUnit,
+  projectActive,
   projectLeft,
   projectPercent,
   projectWorkExecutor,
@@ -90,9 +91,8 @@ const TAB_ICONS = {
   hist: 'history',
 } as const;
 
-/** Проект идёт: «Планируется» или «В работе» (прототип `live`). */
-const projectLive = (p: Pick<ProjectCard, 'status'>) =>
-  p.status === 'planned' || p.status === 'in_progress';
+/** Проект идёт: «Планируется», «В работе» или на паузе (прототип `live`). */
+const projectLive = (p: Pick<ProjectCard, 'status'>) => projectActive(p.status);
 
 /** Кто и когда: имя, под ним момент мелким серым (прототип `auditKv`). */
 function Audit({ who, at }: { who: string | null; at: string }) {
@@ -459,8 +459,15 @@ export function ProjectCardDialog({
   // Следующий шаг (прототип `main`): «Записать оплату», пока у идущего проекта есть остаток; иначе
   // шаг шкалы вперёд — «В работу» или «Завершить» (отмена — только в «Действиях»).
   const live = !!p && projectLive(p);
+  // На паузе главная кнопка — «Продолжить» (версия 223, П9); оплата остаётся в «Действиях».
+  const resume = p?.can.keep && p.paused ? p.paused.from : null;
   const payOk =
-    !!p && p.can.pay && live && !!p.money?.plan && projectLeft(p.money.plan, p.money.paid) > 0;
+    !!p &&
+    !p.paused &&
+    p.can.pay &&
+    live &&
+    !!p.money?.plan &&
+    projectLeft(p.money.plan, p.money.paid) > 0;
   const next =
     p && p.can.keep && live
       ? (scaleNext('project', p.status).find((x) => x !== 'cancelled') ?? null)
@@ -483,7 +490,17 @@ export function ProjectCardDialog({
         </button>
       ) : null}
       <div className="flex-1" />
-      {p && payOk ? (
+      {p && resume ? (
+        <button
+          type="button"
+          data-pj-main="resume"
+          className={buttonClass('cta')}
+          onClick={() => onNext(p, resume)}
+        >
+          <Icon name="play" size="sm" />
+          {t('proj.act.resume')}
+        </button>
+      ) : p && payOk ? (
         <button
           type="button"
           data-pj-main="pay"
@@ -636,6 +653,13 @@ function CardBody({
           ]}
           full={full}
         />
+        {p.paused ? (
+          <Note tone="info" icon="pause">
+            <span data-pj-paused="">
+              <b>{t('proj.card.paused', { date: formatDateRu(p.paused.on) })}</b> {p.paused.reason}
+            </span>
+          </Note>
+        ) : null}
         {p.description ? (
           <p
             data-pj-desc=""

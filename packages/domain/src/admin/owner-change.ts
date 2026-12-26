@@ -18,6 +18,7 @@ export interface OwnerChangeHeld {
   reports: number;
   tasks: number;
   series: number;
+  projects: number;
   money: Tyiyn;
 }
 
@@ -45,7 +46,7 @@ export function ownerChangeHistoryText(f: OwnerChangeFacts): string {
     `Прежний владелец: ${f.mode === 'off' ? 'отключён' : 'оставлен сотрудником'}, роль «${f.roleName}»` +
     (h
       ? `; новому владельцу переданы контрагенты — ${h.contractors}, незавершённые отчёты — ${h.reports}, ` +
-        `открытые задачи — ${h.tasks}, серии задач — ${h.series}, остаток на налоги — ${formatSomWithUnit(h.money)}`
+        `открытые задачи — ${h.tasks}, серии задач — ${h.series}, проекты — ${h.projects}, остаток на налоги — ${formatSomWithUnit(h.money)}`
       : '') +
     `. Закрыто сеансов — ${f.sessions}, подключений ИИ — ${f.ai}, отменено предложений ИИ — ${f.proposals}, ` +
     `отозвано токенов — ${f.tokens}, ссылок — ${f.links}`

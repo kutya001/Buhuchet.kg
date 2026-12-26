@@ -3,6 +3,10 @@ import { describe, expect, it } from 'vitest';
 import fixture from './__fixtures__/service.json';
 import {
   archivePeriods,
+  archivePeriodsAt,
+  changedMonths,
+  reportAfterPastChange,
+  unarchivePeriodsAt,
   cancelPlannedPause,
   initialPeriods,
   inService,
@@ -451,6 +455,105 @@ describe('отмена возобновления через ИИ (дорабо�
     expect(restorePeriods(now, paused, '2026-10')).toEqual({
       ok: false,
       code: 'service_month_in_past',
+    });
+  });
+});
+
+describe('прошлый месяц (версия 223, П2)', () => {
+  const M = '2026-12';
+  const P = (from: string, to: string | null = null) => ({ from, to });
+  const no = (code: string) => ({ ok: false, code });
+
+  it('пауза: только с разрешением и не раньше начала обслуживания; возобновление тоже может быть прошлым', () => {
+    const ps = [P('2026-01', '2026-03'), P('2026-06')];
+    expect(pause(ps, '2026-10', null, M)).toEqual(no('service_month_in_past'));
+    expect(pause(ps, '2025-12', null, M, true)).toEqual(no('service_before_start'));
+    // Раньше прежнего перерыва: уходит и остаток прежнего периода, и нынешний (прототип svcCut).
+    expect(pause(ps, '2026-03', null, M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-02')],
+    });
+    expect(pause(ps, '2026-02', '2026-03', M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-01'), P('2026-03', '2026-03'), P('2026-06')],
+    });
+    expect(pause(ps, '2026-05', '2026-08', M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-03'), P('2026-08')],
+    });
+    expect(pause(ps, '2026-10', '2026-11', M, true)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-03'), P('2026-06', '2026-09'), P('2026-11')],
+    });
+  });
+
+  it('возобновление: не раньше месяца, следующего за началом паузы, и при запланированном возобновлении', () => {
+    const ps = [P('2026-01', '2026-08')];
+    expect(resume(ps, '2026-10', M)).toEqual(no('service_month_in_past'));
+    expect(resume(ps, '2026-09', M, '2026-01')).toEqual(no('service_resume_before_pause'));
+    expect(resume(ps, '2026-10', M, '2026-01')).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-08'), P('2026-10')],
+    });
+    expect(resume([...ps, P('2027-03')], '2026-10', M, '2026-01')).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-08'), P('2026-10')],
+    });
+    // Периодов нет — приостановлен с первого месяца обслуживания.
+    expect(resume([], '2026-05', M, '2026-05')).toEqual(no('service_resume_before_pause'));
+    expect(resume([], '2026-06', M, '2026-05')).toEqual({ ok: true, periods: [P('2026-06')] });
+  });
+
+  it('архив и возврат: границы месяцев, прежние перерывы не меняются', () => {
+    const ps = [P('2026-01', '2026-03'), P('2026-06')];
+    expect(archivePeriodsAt(ps, '2027-01', M)).toEqual(no('service_month_in_future'));
+    expect(archivePeriodsAt(ps, '2025-12', M)).toEqual(no('service_before_start'));
+    expect(archivePeriodsAt(ps, '2026-04', M)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-03')],
+    });
+    expect(archivePeriodsAt(ps, '2026-08', M)).toEqual({
+      ok: true,
+      periods: [P('2026-01', '2026-03'), P('2026-06', '2026-08')],
+    });
+    const ended = [P('2026-01', '2026-08')];
+    const back = (from: string, oneOff = false, periods = ended) =>
+      unarchivePeriodsAt(periods, oneOff, from, M, '2026-01');
+    expect(back('2027-01')).toEqual(no('service_month_in_future'));
+    expect(back('2026-08')).toEqual(no('service_still_served'));
+    expect(back('2026-09')).toEqual({ ok: true, periods: [P('2026-01')] });
+    expect(back('2026-10')).toEqual({ ok: true, periods: [...ended, P('2026-10')] });
+    expect(back('2025-12', false, [])).toEqual(no('service_before_start'));
+    expect(back('2026-10', true)).toEqual({ ok: true, periods: ended });
+  });
+
+  it('отчёты: давно прошедший срок не мешает; квартал с одним обслуженным месяцем остаётся; сданный не меняется', () => {
+    const before = [P('2026-01')];
+    const after = { archived: false, periods: [P('2026-01', '2026-04')] };
+    const r = (x: Partial<ServiceReport>): ServiceReport => ({
+      month: '2026-05',
+      last: '2026-05',
+      due: '2026-06-20',
+      status: 'open',
+      submitted: false,
+      assigned: true,
+      byService: false,
+      ...x,
+    });
+    expect(reportAfterPastChange(r({}), before, after)).toBe('not_required');
+    expect(
+      reportAfterPastChange(r({ month: '2026-04', last: '2026-06' }), before, after),
+    ).toBeNull();
+    expect(
+      reportAfterPastChange(r({ submitted: true, status: 'other' }), before, after),
+    ).toBeNull();
+    const na = r({ status: 'not_required', byService: true });
+    const back = { archived: false, periods: before };
+    expect(reportAfterPastChange(na, after.periods, back)).toBe('to_submit');
+    expect(reportAfterPastChange({ ...na, byService: false }, after.periods, back)).toBeNull();
+    expect(changedMonths(before, [P('2026-01', '2026-09'), P('2026-11')], M)).toEqual({
+      added: [],
+      removed: ['2026-10'],
     });
   });
 });

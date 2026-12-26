@@ -202,10 +202,14 @@ export function contractorPlan<R extends PlanRow>(
 /**
  * Есть ли кнопки «Принять деньги» во вкладке (прототип `rmRecvOn`): «Учёт оплаты налогов» включён, у
  * сотрудника право «Учёт денег» (то же, что у «Принять деньги» отчёта) и контрагент не в архиве.
- * Запись поступления всё равно проверяет сервер.
+ * Архивному с неоплаченными налогами — `owed` больше 0 (версия 223, П1). Запись поступления всё равно проверяет сервер.
  */
-export const receiveShown = (o: { taxpay: boolean; canReceive: boolean; archived: boolean }) =>
-  o.taxpay && o.canReceive && !o.archived;
+export const receiveShown = (o: {
+  taxpay: boolean;
+  canReceive: boolean;
+  archived: boolean;
+  owed: number;
+}) => o.taxpay && o.canReceive && (!o.archived || o.owed > 0);
 
 /** Почему «Принять деньги» заперта (прототип `rmRecvWhy`); не заперта — `null`. */
 export function receiveWhy<R extends PlanRow>(

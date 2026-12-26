@@ -620,25 +620,23 @@ describe.skipIf(!databaseAvailable())(
           permissionId: 'filesUpload',
         });
       }
-      // Контрагент в архиве — запись не редактируется.
+      expect(await filesOf('report', id)).toEqual([]);
+      // Контрагент в архиве: файлы к его отчёту прикрепляют, как и раньше (версия 223, П1).
       await f.t.admin.db
         .update(schema.contractors)
         .set({ serviceStatus: 'archived' })
         .where(eq(schema.contractors.id, cpAcc));
       try {
-        expect(['forbidden', 'not_found']).toContain(await attach('acc-a', f.a.orgId, id, uuid(5)));
+        expect(await attach('acc-a', f.a.orgId, id, uuid(6))).toEqual({
+          id: uuid(6),
+          name: 'акт.pdf',
+        });
       } finally {
         await f.t.admin.db
           .update(schema.contractors)
           .set({ serviceStatus: 'active' })
           .where(eq(schema.contractors.id, cpAcc));
       }
-      expect(await filesOf('report', id)).toEqual([]);
-
-      expect(await attach('acc-a', f.a.orgId, id, uuid(6))).toEqual({
-        id: uuid(6),
-        name: 'акт.pdf',
-      });
       expect(await filesOf('report', id)).toMatchObject([{ id: uuid(6), state: 'ready' }]);
       const [log] = await f.t.admin.db
         .select()

@@ -42,6 +42,9 @@ export const RETIRED = {
     'tgBtnCpReqFee',
   ],
   uiTexts: [
+    // Версия 223 (П2): подсказки полей месяца заменены «Можно выбрать прошлый месяц…».
+    'svc.pause.from_hint',
+    'svc.resume.from_hint',
     // Прототип v222 (П1): таблицы «Что доступно ИИ» и «Что ИИ может менять» переехали в права роли.
     'ai.acc.all',
     'ai.acc.aria_r',
@@ -279,7 +282,6 @@ export const RETIRED = {
     'pub.tile.taxes_due',
     'pub.tile.taxes_got',
     'pub.tile.taxes_paid',
-    'svc.pause.resume_hint',
     'fin.del.ask',
     'fin.op.contractor',
     'fin.op.history',
@@ -292,7 +294,6 @@ export const RETIRED = {
     'proj.card.files',
     'proj.card.lead',
     'proj.card.term',
-    'proj.dlg.cp_hint',
     'proj.dlg.members_hint',
     'proj.dlg.plan_hint',
     'proj.dlg.sub',
@@ -582,6 +583,23 @@ export const RETIRED = {
     'video.sub_on',
     // Подключение ИИ, этап 3 (25.12.2026): вход администратора открыт, отказ «позже» не нужен.
     'ai.stop.admin_later',
+    // Версия 223, П3: вместо «Передать контрагентов» — «Передать дела» (staff.hand.*).
+    'cp.transfer.cps',
+    'cp.transfer.done',
+    'cp.transfer.from',
+    'cp.transfer.hint',
+    'cp.transfer.none',
+    'cp.transfer.ok',
+    'cp.transfer.reports',
+    'cp.transfer.tasks',
+    'cp.transfer.title',
+    'cp.transfer.to',
+    'cp.transfer.what',
+    'staff.block.transfer.few',
+    'staff.block.transfer.many',
+    'staff.block.transfer.one',
+    'staff.block.transfer_ok',
+    'staff.block.transfer_text',
   ],
 } as const;
 

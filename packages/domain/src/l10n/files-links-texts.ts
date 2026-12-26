@@ -99,6 +99,19 @@ export const FILES_LINKS_TEXTS = {
     ru: 'Возврат по проекту «{name}» {date}, {amount}',
     section: FM,
   },
+  // Возврат аванса и по разовой услуге (версия 223, П8).
+  'files.link.nm.fee_payment_back': { ru: 'Возврат аванса от {date}', section: FM },
+  'files.link.gen.fee_payment_back': { ru: 'возврата аванса от {date}', section: FM },
+  'files.link.src.fee_payment_back': { ru: 'Возврат аванса {date}, {amount}', section: FM },
+  'files.link.nm.one_off_service_payment_back': { ru: 'Возврат по услуге от {date}', section: FM },
+  'files.link.gen.one_off_service_payment_back': {
+    ru: 'возврата по услуге «{name}» от {date}',
+    section: FM,
+  },
+  'files.link.src.one_off_service_payment_back': {
+    ru: 'Возврат по услуге «{name}» {date}, {amount}',
+    section: FM,
+  },
   // Файловый менеджер: «Перейти к источнику» по каждой ссылке и «Удалить отовсюду?» (прототип `fGoActs`, `fDelDlg`).
   'files.act.source_cp': { ru: 'Перейти к источнику: файлы контрагента', section: FM },
   'files.act.source_to': { ru: 'Перейти к источнику: {name}', section: FM },

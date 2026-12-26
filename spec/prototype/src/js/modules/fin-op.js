@@ -8,8 +8,8 @@ const opKind=d=>d.src==='op'?opBase(d.ref.kind):d.src;
 const opCpId=d=>d.own?d.own.cp:d.ref.cp;
 const opDelOf=d=>d.src==='op'?(d.ref.kind.endsWith('_x')?{at:d.ref.xAt,by:d.ref.xBy,why:d.ref.xWhy}:null):d.ref.del||(d.own&&d.own.del)||null;
 const OP_OWN={fee:['Оплата за обслуживание','purple'],pt:['Оплата по проекту','blue'],sp:['Оплата разовой услуги','orange'],svc:['Разовая услуга','orange']};
-const OP_PTB=['Возврат по проекту','orange'];
-const opMeta=d=>d.src==='pt'&&d.ref.back?OP_PTB:d.src==='op'&&d.ref.self&&opKind(d)==='pay'?OP_SELF:OPK[opKind(d)]||OP_OWN[opKind(d)];
+const OP_PTB=['Возврат по проекту','orange'],OP_BACK={fee:['Возврат аванса','orange'],sp:['Возврат по услуге','orange'],pt:OP_PTB};
+const opMeta=d=>d.ref.back&&OP_BACK[d.src]?OP_BACK[d.src]:d.src==='op'&&d.ref.self&&opKind(d)==='pay'?OP_SELF:OPK[opKind(d)]||OP_OWN[opKind(d)];
 const opAmt=d=>{const x=d.ref;return d.src!=='op'?x.amount:opBase(x.kind)==='in'?(x.total??x.amount):Math.abs(x.amount)};
 const permTitle=p=>(PERM_REF.find(x=>x.id===p)||{name:p}).name;
 const accName=a=>a==='org'?'счёт организации':a==='client'?'контрагент оплатил сам, без наших счетов':'счёт '+empName(a);
@@ -32,8 +32,10 @@ function opLock(d,act){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)];
   if(opDelOf(d))return d.own&&d.own.del?'Услуга удалена':'Операция удалена';
   if(k==='back')return 'Операцию создала система (возврат по уточнённому расчёту): вручную она не изменяется и не удаляется';
   const p=opPerm(d);if(!(can(p)||(c.archived&&['bonus','refund'].includes(k)&&can('archiveRest'))))return `Только просмотр: нужно право «${permTitle(p)}»`;
-  if(c.archived&&!['bonus','refund','pt'].includes(k))return 'Контрагент в архиве: операции только для просмотра';
-  if(['pay','bonus','refund'].includes(k)&&CLOSED.has(ym(x.date)))return 'Месяц закрыт: внесите корректирующую запись';
+  // Долг из архива принимают и правят по обычным правилам (доработки 26.12.2026, П1); закрыты только перевод на счёт сотрудника и сама услуга
+  if(c.archived&&k==='xfer')return 'Контрагент в архиве: перевод на счёт сотрудника закрыт';
+  if(c.archived&&k==='svc')return 'Контрагент в архиве: саму услугу не меняют, оплату по ней принять и поправить можно';
+  if((['pay','bonus','refund'].includes(k)||x.back&&['fee','sp'].includes(d.src))&&CLOSED.has(ym(x.date)))return 'Месяц закрыт: внесите корректирующую запись';
   if(k==='fee'&&x.op){if(act==='del')return 'Эта оплата — часть общего поступления: уберите её через «Изменить» или удалите поступление целиком';if(!can('money'))return 'Эта оплата — часть общего поступления: его изменяет сотрудник с правом «Учёт денег и оплата налогов»'}
   return ''}
 // Поля операции так, как их вводили
@@ -64,13 +66,14 @@ function opWin(d){if(!d)return;if(d.src==='svc')return serviceCard(d.ref);
     else kv.push(['За что',v.rep?`<button class="linkbtn" id="ow-rep">${esc(v.what)}</button>`:esc(v.what)]);
     if(d.src==='pt'){const p=d.own;kv.push(['Проект: получено',`<span class="tnum">${som(projPaid(p))}${p.plan?' из '+som(p.plan):''}</span>`])}
     if(d.src==='sp'){const s=d.own;kv.push(['Услуга: получено',`<span class="tnum">${som(svcPaid(s))} из ${som(s.amount)}</span>`])}
-    kv.push(k==='fee'?['Куда поступили',`${ic(v.to==='owner'?'user':'building','sm')} ${esc(fpToName(v.to||'org'))}`]:[k==='xfer'?'На счёт':'Счёт',v.acc==='org'?`${ic('building','sm')} организации`:v.acc==='client'?`${ic('building','sm')} не наш: контрагент оплатил сам`:`${ic('user','sm')} сотрудника ${esc(empName(v.acc))}`]);
+    kv.push(k==='fee'?[x.back?'С какого счёта':'Куда поступили',`${ic(v.to==='owner'?'user':'building','sm')} ${esc(fpToName(v.to||'org'))}`]:[k==='xfer'?'На счёт':'Счёт',v.acc==='org'?`${ic('building','sm')} организации`:v.acc==='client'?`${ic('building','sm')} не наш: контрагент оплатил сам`:`${ic('user','sm')} сотрудника ${esc(empName(v.acc))}`]);
     if(v.note&&v.note!==v.what)kv.push(['Примечание',esc(v.note)]);
     const corr=k==='in'?OPS.filter(y=>y.kind==='corr'&&y.ref===x.id):[];
     const lockNote=!v.del&&(eL||dL)?`<div class="note">${ic('lock')}<span>${esc(eL||dL)}</span></div>`:'';
     return {title:`${esc(v.label)} ${k==='corr'?(x.amount<0?'−':'+'):''}${som(v.amount)}`,sub:`<button class="linkbtn" id="ow-cp">${esc(c.name)}</button> · ${fmtD(v.date)}`,
-    body:`${v.del||v.edited?`<div class="row">${v.del?`<span class="pill red">${ic('trash')}Удалена</span>`:''}${v.edited?`<span class="pill yellow">${ic('edit')}Изменена</span>`:''}</div>`:''}
-    ${v.del?`<div class="note bad">${ic('trash')}<span><b>Удалена</b> · ${esc(whoName(v.del.by))}, ${fmtDT(v.del.at)}${v.del.why?`. Причина: ${esc(v.del.why)}`:''}. В суммы, сверки и итоги не входит.</span></div>`:lockNote}
+    body:`${v.del||v.edited?`<div class="row">${v.del&&x.movedTo?`<span class="pill">${ic('repeat')}Перенесена</span>`:v.del?`<span class="pill red">${ic('trash')}Удалена</span>`:''}${v.edited?`<span class="pill yellow">${ic('edit')}Изменена</span>`:''}</div>`:''}
+    ${v.del&&x.movedTo?`<div class="note">${ic('repeat')}<span><b>Перенесена: ${esc(x.movedTo.name)}</b> · ${esc(whoName(v.del.by))}, ${fmtDT(v.del.at)}. Причина: ${esc(v.del.why)}. В суммы этого контрагента не входит. <button class="linkbtn" data-opw="${esc(x.movedTo.key)}">Открыть новую операцию</button></span></div>`:v.del?`<div class="note bad">${ic('trash')}<span><b>Удалена</b> · ${esc(whoName(v.del.by))}, ${fmtDT(v.del.at)}${v.del.why?`. Причина: ${esc(v.del.why)}`:''}. В суммы, сверки и итоги не входит.</span></div>`:lockNote}
+    ${x.movedFrom&&!v.del?`<div class="note">${ic('repeat')}<span><b>Перенесена от ${esc(x.movedFrom.name)}</b>. Причина: ${esc(x.movedFrom.why)}</span></div>`:''}
     ${k==='fee'&&v.in?`<div class="note">${ic('info')}<span>Часть общего поступления ${som(v.in.total??v.in.amount)} от ${fmtD(v.in.date)}: сумму и месяц меняют в самом поступлении.</span></div>`:''}
     ${kv.length?`<div class="box"><div class="kv">${kv.map(([a,b])=>`<div><span class="k">${a}</span><span class="v">${b}</span></div>`).join('')}</div></div>`:''}
     ${k==='in'?`<div class="box"><h3>Детализация</h3><table class="mini"><thead><tr><th>За что</th><th class="num">Сумма</th></tr></thead><tbody>${(x.alloc||[]).map(y=>{const r=REPORTS.find(z=>z.id===y.r);return `<tr class="clk" data-rep="${y.r}"><td>${r?esc(repTitle(r)+' · '+r.plabel):'—'}</td><td class="num">${fmtM(y.a)}</td></tr>`}).join('')}${(x.feeAlloc||[]).map(y=>`<tr><td>${ic('coins','sm')} Обслуживание · ${esc(ymLabel(y.m))}</td><td class="num">${fmtM(y.a)}</td></tr>`).join('')}${advOf(x)>0?`<tr><td class="muted">Аванс, не распределён</td><td class="num">${fmtM(advOf(x))}</td></tr>`:''}<tr><td><b>Итого</b></td><td class="num"><b>${fmtM(x.total??x.amount)}</b></td></tr></tbody></table></div>`:''}
@@ -90,6 +93,7 @@ function opActs(d,open=true){const v=opView(d),k=v.k;if(v.del)return [open&&{lab
   const eL=opLock(d,'edit'),dL=opLock(d,'del');
   return [open&&{label:'Открыть',icon:'list',run:()=>opWin(d)},{label:'Изменить',icon:'edit',disabled:!!eL,reason:eL,run:()=>opEditDlg(d)},
     k==='in'?{label:'Обратная запись',icon:'refresh',sub:'С причиной, исходная запись остаётся',disabled:!!eL,reason:eL,run:()=>corrDlg(d.ref)}:null,
+    opMoveCan(d)&&can(opPerm(d))?{label:'Перенести другому контрагенту',icon:'repeat',sub:'Записали не тому',run:()=>opMoveDlg(d)}:null,
     {label:'Открыть источник',icon:'link',sub:v.src[0],run:v.src[1]},{sep:true},
     {label:k==='bonus'?'Отменить списание':k==='refund'?'Отменить возврат':'Удалить',icon:['bonus','refund'].includes(k)?'history':'trash',danger:true,disabled:!!dL,reason:dL,run:()=>opDelDlg(d)}].filter(Boolean)}
 // Ограничение суммы при изменении: поступление — не ниже потраченного, списание и оплата — не больше свободных денег, транш — не больше плана
@@ -97,6 +101,8 @@ function opMax(d){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)],a=opAmt(d);
   if(k==='pay'&&!x.self)return {max:a+c.avail,msg:`Денег контрагента не хватает: на счёте ещё ${som(c.avail)}, оплата может быть не больше ${som(a+c.avail)}`};
   if(k==='bonus'||k==='refund')return {max:a+c.free,msg:`Свободный остаток контрагента ${som(c.free)}: сумма может быть не больше ${som(a+c.free)}`};
   if(k==='xfer')return {max:orgHeld(c)+a,msg:`На счёте организации по этому контрагенту ${som(orgHeld(c))}: перевод может быть не больше ${som(orgHeld(c)+a)}`};
+  if(k==='fee'&&x.back)return {max:Math.min(c.feeAdv+a,feeAccBal(x.to||'org',x)),msg:`Возврат не больше аванса и остатка на счёте: ${som(Math.min(c.feeAdv+a,feeAccBal(x.to||'org',x)))}`};
+  if(k==='sp'&&x.back){const mx=svcPaid(d.own)+a;return {max:mx,msg:`Возврат не больше полученного по услуге: ${som(mx)}`}}
   if(k==='pt'&&d.ref.back){const mx=projPaid(d.own)+a;return {max:mx,msg:`Возврат не больше полученного по проекту: ${som(mx)}`}}
   if(k==='pt'&&d.own.plan){const mx=d.own.plan-(projPaid(d.own)-a);return {max:mx,msg:`Больше планируемой стоимости проекта: транш может быть не больше ${som(mx)}`}}
   if(k==='sp'){const mx=d.own.amount-(svcPaid(d.own)-a);return {max:mx,msg:`Больше стоимости услуги: оплата может быть не больше ${som(mx)}`}}
@@ -104,7 +110,7 @@ function opMax(d){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)],a=opAmt(d);
 function opEditDlg(d){const k=opKind(d),x=d.ref;const L=opLock(d,'edit');if(L)return toast(L,'lock',true);
   if(k==='in')return inDlg(CPM[x.cp],x);
   if(k==='svc')return serviceDlg(x);
-  if(k==='fee')return x.op?inDlg(CPM[x.cp],OPS.find(y=>y.id===x.op)):feePayDlg(CPM[x.cp],x);
+  if(k==='fee'&&!x.back)return x.op?inDlg(CPM[x.cp],OPS.find(y=>y.id===x.op)):feePayDlg(CPM[x.cp],x);
   const v=opView(d),c=v.c,a0=v.amount,sg0=k==='corr'?(x.amount<0?'-':'+'):null;
   const note0=k==='xfer'?(x.note||'').replace(/^Со счёта организации на счёт [^.]*\.?\s*/,''):v.note;
   const hasAcc=['pay','bonus','refund','corr','xfer'].includes(k)&&!x.self;
@@ -117,7 +123,7 @@ function opEditDlg(d){const k=opKind(d),x=d.ref;const L=opLock(d,'edit');if(L)re
     ${fld(k==='bonus'?'Причина списания':'Примечание',inp('oe-note',note0),{full:true,id:'oe-note'})}
     ${fld('Добавить файлы',`<input class="inp" type="file" id="oe-f" multiple>`,{full:true,id:'oe-f',hint:v.files.length?`Уже приложено: ${v.files.length}`:''})}
     ${fld('Причина изменения',`<textarea class="inp" id="oe-why" style="min-height:56px" placeholder="Например: ошибка в сумме платёжки"></textarea>`,{full:true,id:'oe-why',hint:'Обязательна, если меняются сумма, дата'+(hasAcc?' или счёт':'')})}</div>
-    <div class="note">${ic('info')}<span>Контрагента и тип операции поменять нельзя — такую операцию удаляют и вносят заново. Изменение попадёт в историю операции: было → стало, кто, когда, причина. Статусы оплаты, остаток и баланс счёта пересчитаются сами.</span></div>`,
+    <div class="note">${ic('info')}<span>${opMoveCan(d)?'Другой контрагент — «Действия» → «Перенести другому контрагенту». Тип операции поменять нельзя: такую операцию удаляют и вносят заново.':'Контрагента и тип операции поменять нельзя: такую операцию удаляют и вносят заново.'} Изменение попадёт в историю операции: было → стало, кто, когда, причина. Статусы оплаты, остаток и баланс счёта пересчитаются сами.</span></div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="oe-ok">Сохранить</button>',
     mount(el,m){$('#oe-ok',el).onclick=()=>{const n=parseNum(val(el,'oe-sum')),dt=val(el,'oe-date'),sg=k==='corr'?val(el,'oe-sign'):null,acc=hasAcc?val(el,'oe-acc'):null,note=val(el,'oe-note'),why=val(el,'oe-why');
       const s0=k==='corr'?x.amount:a0,s1=k==='corr'?(sg==='-'?-n:n):n;
@@ -126,7 +132,7 @@ function opEditDlg(d){const k=opKind(d),x=d.ref;const L=opLock(d,'edit');if(L)re
       const files=[...$('#oe-f',el).files].map(f=>f.name),nch=note!==note0;
       const pp=k==='pay'&&!partPayOn()&&n<a0-0.001&&(()=>{const r=REPORTS.find(y=>y.id===x.report);if(!r||!(r.sum>0)||schedule(r).length>1)return false;const np=r.paid-a0+n;return np>0.001&&np<r.sum-0.001})();
       const ok=[setErr(el,'oe-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':lim.max!=null&&n>lim.max+0.001?lim.msg:pp?PARTPAY_ERR:k==='corr'&&s1-s0<-0.001&&s0-s1>c.avail+0.001?`Уменьшить остаток можно не больше чем на ${som(c.avail)}: столько денег контрагента не потрачено`:''),
-        setErr(el,'oe-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':['pay','bonus','refund'].includes(k)&&CLOSED.has(ym(dt))?'Этот месяц закрыт: перенести операцию в него нельзя':''),
+        setErr(el,'oe-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':(['pay','bonus','refund'].includes(k)||x.back)&&CLOSED.has(ym(dt))?'Этот месяц закрыт: перенести операцию в него нельзя':''),
         setErr(el,'oe-why',ch.length&&!why?'Укажите причину: меняется '+ch.map(s=>s.split(/[ :]/)[0]).join(', '):'')].every(Boolean);if(!ok)return;
       if(!ch.length&&!nch&&!files.length){m.close();return toast('Без изменений')}
       if(k==='pay'){const r=REPORTS.find(y=>y.id===x.report);if(r)r.paid=Math.max(0,Math.round((r.paid-a0+n)*100)/100)}
@@ -142,11 +148,11 @@ function inBlock(o,newTax){const c=CPM[o.cp];const need=o.amount-newTax-c.avail;
   return {min:Math.max(0,o.amount-c.avail),html:`<table class="mini"><thead><tr><th>Оплата налога</th><th>Дата</th><th class="num">Сумма</th></tr></thead><tbody>${pays.map(p=>{const r=REPORTS.find(y=>y.id===p.report);return `<tr class="clk" data-opw="op:${p.id}"><td>${r?esc(repTitle(r)+' · '+r.plabel):esc(p.note||'—')}</td><td>${fmtD(p.date)}</td><td class="num">${fmtM(p.amount)}</td></tr>`}).join('')}</tbody></table>`}}
 function opDelDlg(d){const L=opLock(d,'del');if(L)return toast(L,'lock',true);const v=opView(d),k=v.k,x=d.ref,c=v.c;
   const blk=k==='in'?inBlock(x,0):null;const neg=k==='corr'&&x.amount>0&&x.amount>c.avail+0.001;
-  const T_={bonus:['Отменить списание в бонус?','Отменить списание','Списание отменено'],refund:['Отменить возврат контрагенту?','Отменить возврат','Возврат отменён']}[k]||['Удалить операцию?','Удалить','Операция удалена'];
+  const T_=x.back&&['fee','sp'].includes(k)?['Удалить возврат?','Удалить','Возврат удалён']:{bonus:['Отменить списание в бонус?','Отменить списание','Списание отменено'],refund:['Отменить возврат контрагенту?','Отменить возврат','Возврат отменён']}[k]||['Удалить операцию?','Удалить','Операция удалена'];
   const fa=k==='in'?(x.feeAlloc||[]).reduce((a,y)=>a+y.a,0):0;
   const cons=({in:()=>`Деньги уйдут из остатка контрагента${(x.alloc||[]).length?', отчёты из детализации снова будут ждать денег':''}.${fa?` Оплата за обслуживание из этого поступления (${som(fa)}) тоже удалится, долг пересчитается.`:''}`,
     pay:()=>`Сумма вернётся в остаток контрагента, статус оплаты ${v.rep?'отчёта '+esc(T[v.rep.t].short+' · '+v.rep.plabel):'отчёта'} пересчитается.`,bonus:()=>`Сумма вернётся в свободный остаток контрагента, бонус сотрудника ${esc(empName(x.holder))} уменьшится.`,refund:()=>'Сумма вернётся в свободный остаток контрагента.',
-    xfer:()=>'Деньги вернутся на счёт организации.',corr:()=>'Остаток контрагента пересчитается.',fee:()=>fpAlloc(x).length?`Долг за обслуживание за ${esc(fpAlloc(x).map(y=>ymLabel(y.m)).join(', '))} пересчитается.`:'Аванс за обслуживание уменьшится.',pt:()=>d.ref.back?'«Получено» по проекту увеличится, остаток к получению уменьшится.':'«Получено» по проекту уменьшится.',sp:()=>'Статус оплаты услуги пересчитается.'+((d.own&&d.own.bonus||[]).length?' Если услуга перестанет быть оплаченной полностью, бонус сотрудникам по ней вернётся в ожидание.':''),
+    xfer:()=>'Деньги вернутся на счёт организации.',corr:()=>'Остаток контрагента пересчитается.',fee:()=>x.back?'Сумма вернётся в аванс контрагента за обслуживание.':fpAlloc(x).length?`Долг за обслуживание за ${esc(fpAlloc(x).map(y=>ymLabel(y.m)).join(', '))} пересчитается.`:'Аванс за обслуживание уменьшится.',pt:()=>d.ref.back?'«Получено» по проекту увеличится, остаток к получению уменьшится.':'«Получено» по проекту уменьшится.',sp:()=>x.back?'«Получено» по услуге увеличится, бонус сотрудникам пересчитается.':'Статус оплаты услуги пересчитается.'+((d.own&&d.own.bonus||[]).length?' Если услуга перестанет быть оплаченной полностью, бонус сотрудникам по ней вернётся в ожидание.':''),
     svc:()=>{const ps=x.pays.filter(p=>!p.del);return ps.length?`Оплаты по ней (${ps.length} на ${som(sumPays(ps))}) тоже уйдут из итогов.`:''}}[k]||(()=>''))();
   openModal({form:true,render:()=>({title:blk||neg?'Удалить нельзя':T_[0],sub:`${esc(v.label)} · ${esc(c.name)} · ${som(v.amount)} от ${fmtD(v.date)}`,
     body:blk?`<div class="note warn">${ic('lock')}<span>Из этого поступления уже оплачены налоги: не потрачено только ${som(c.avail)} из ${som(x.amount)}. Сначала измените или удалите оплату налога:</span></div>${blk.html}`

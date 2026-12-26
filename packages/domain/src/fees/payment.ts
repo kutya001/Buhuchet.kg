@@ -3,6 +3,7 @@ import { formatSom, type Tyiyn } from '../common/money';
 import { monthLabel, type YearMonth } from '../common/months';
 import type { Translate } from '../l10n/texts';
 import {
+  advanceReturned,
   advanceSplit,
   feeCharge,
   feeDue,
@@ -60,6 +61,7 @@ export function feePaymentForm<P extends FeePayment>(
   debt: Tyiyn,
   today: IsoDate,
   edit: P | null = null,
+  archived = false,
 ): FeePaymentForm {
   const own = paidByMonth(edit ? [edit] : []);
   const paid = paidByMonth(payments);
@@ -70,7 +72,8 @@ export function feePaymentForm<P extends FeePayment>(
     all,
     (m) => feeCharge(c, m),
     base,
-    others.reduce((a, p) => a + paymentAdvance(p), 0),
+    // Возвращённый аванс (версия 223, П8) уже не наш: месяцы он не закрывает.
+    Math.max(0, others.reduce((a, p) => a + paymentAdvance(p), 0) - advanceReturned(others)),
   );
   const rows = all
     .map((month): FeePaymentMonth => {
@@ -84,7 +87,8 @@ export function feePaymentForm<P extends FeePayment>(
   const order = edit
     ? [...rows.filter((r) => own.has(r.month)), ...rows.filter((r) => !own.has(r.month))]
     : rows;
-  const amount = edit ? edit.amount : debt || unpaid || null;
+  // У архивного — сразу весь долг: новых начислений не будет (версия 223, П1; прототип `feePayDlg`).
+  const amount = edit ? edit.amount : (archived ? unpaid : debt) || unpaid || null;
   return {
     months: rows,
     unpaid,

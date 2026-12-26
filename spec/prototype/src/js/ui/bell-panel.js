@@ -57,6 +57,7 @@ function bellGo(x){const o=x.open;bellRead(x.id);closePop();bellPaint();if(!o)re
   switch(o.k){
     case 'report':{const r=REPORTS.find(y=>String(y.id)===String(id));return r?openReport(r):gone()}
     case 'task':{const t=allTasks().find(y=>String(y.id)===String(id));return t?openTask(t):gone()}
+    case 'cps':return go('cps','mine');
     case 'contractor':return c?openCp(c):gone();
     case 'cp_money':return c?openCp(c,'money'):gone();
     case 'cp_fee':return c?openCp(c,'fee'):gone();

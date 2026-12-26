@@ -7,7 +7,9 @@ import {
 } from '@buhuchet/domain';
 import type { TimelineItem } from '@buhuchet/ui';
 import { fileHistoryText } from '../files/file-history';
+import { movedText } from '../finance/finance-history';
 import type { Translate } from '../l10n/translate';
+import { withHandover } from '../staff/handover-mark';
 
 /** Запись истории проекта: что сделано и поля «было → стало»; `paymentId` — запись о транше. */
 export interface ProjectHistoryEntry {
@@ -49,6 +51,8 @@ export function projectPaymentHistoryText(t: Translate, e: ProjectHistoryEntry):
       return note ? t('proj.hist.back_note', { amount, note }) : t('proj.hist.back', { amount });
     return note ? t('proj.hist.pay_note', { amount, note }) : t('proj.hist.pay', { amount });
   }
+  const moved = movedText(t, e);
+  if (moved) return moved;
   if (e.action === 'delete') {
     const date = str(valueOf(e, 'paidOn', 'from'));
     const params = {
@@ -78,6 +82,24 @@ export function projectPaymentHistoryText(t: Translate, e: ProjectHistoryEntry):
   return e.reason
     ? t('fin.hist.edited_why', { what, reason: e.reason })
     : t('fin.hist.edited', { what });
+}
+
+/**
+ * Проект перешёл с делами сотрудника (версия 223, П3; прототип modules/handover.js): «Ответственные: … → …,
+ * невыполненных работ передано: N»; другая правка — null.
+ */
+function handoverText(
+  t: Translate,
+  e: ProjectHistoryEntry,
+  names: Readonly<Record<string, string>>,
+): string | null {
+  const members = e.changes.find((c) => c.field === 'members');
+  if (!members || !e.changes.some((c) => c.field === 'handover')) return null;
+  const list = (v: unknown) =>
+    (Array.isArray(v) ? v : []).map((id) => names[String(id)] ?? '—').join(', ') || '—';
+  const params = { from: list(members.from), to: list(members.to) };
+  const n = num(valueOf(e, 'worksMoved', 'to'));
+  return n ? t('proj.hist.members_works', { ...params, n }) : t('proj.hist.members', params);
 }
 
 /**
@@ -132,8 +154,17 @@ export function projectHistoryText(
     case 'file_show':
       text = t('files.hist.page_show', { name: str(valueOf(e, 'file', 'to')) });
       break;
-    default:
-      text = t('proj.hist.updated');
+    default: {
+      // Другой контрагент (версия 223, П9; прототип `ownSetCp`): запись видна в истории обоих.
+      const from = str(valueOf(e, 'contractor', 'from'));
+      const to = str(valueOf(e, 'contractor', 'to'));
+      const n = num(valueOf(e, 'tasksMoved', 'to'));
+      text = !to
+        ? withHandover(t, e.changes, handoverText(t, e, names) ?? t('proj.hist.updated'))
+        : n
+          ? t('proj.hist.contractor_tasks', { from, to, n })
+          : t('proj.hist.contractor', { from, to });
+    }
   }
   return e.reason ? `${text} (${e.reason})` : text;
 }

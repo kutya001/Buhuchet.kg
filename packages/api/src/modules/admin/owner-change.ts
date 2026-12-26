@@ -137,7 +137,7 @@ export function ownerChangeInfoHandler(
         owner,
         staff: people.filter((p) => p.active && !p.isOwner),
         roles: await orgRoleOptions(tx),
-        held: await employeeWork(tx, owner.employeeId),
+        held: await employeeWork(tx, owner.employeeId, bishkekDate(now)),
         issued: { tokens: issued.tokens.length, links: issued.links.length },
         phoneCodes: await phoneCodeList(tx),
       };
@@ -264,8 +264,9 @@ async function changeOwner(
     next = staff!;
   }
 
-  const held = off ? await employeeWork(tx, previous.employeeId) : null;
-  if (held) await transferEmployeeWork(tx, previous.employeeId, next.employeeId);
+  const today = bishkekDate(o.now);
+  const held = off ? await employeeWork(tx, previous.employeeId, today) : null;
+  if (held) await transferEmployeeWork(tx, previous.employeeId, next.employeeId, today);
 
   const reason = ownerChangeHistoryText({
     from: previous,

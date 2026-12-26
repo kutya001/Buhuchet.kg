@@ -49,6 +49,7 @@ import { pickedMoneyFilesProblem, uploadMoneyFiles } from '../money/tax-data';
 import {
   feeOrderedMonths,
   feePayAmountHint,
+  feePaySub,
   feePresetAllocation,
   feePresetSum,
   type FeePaymentPreset,
@@ -371,13 +372,8 @@ function FeePaymentModal({
     toast(message, { bad: true });
   };
 
-  const subText = form
-    ? form.debt
-      ? t('fee.pay.sub_debt', { amount: formatSomWithUnit(form.debt) })
-      : form.unpaid
-        ? t('fee.pay.sub_unpaid', { amount: formatSomWithUnit(form.unpaid) })
-        : t('fee.pay.sub_none')
-    : '';
+  // Изменение оплаты говорит о долге по-прежнему (прототип: `arc && !edit`).
+  const subText = form ? feePaySub(t, form, !!edit) : '';
   const sub = form
     ? `${form.contractor.name} · ${
         form.advance && !edit
@@ -428,7 +424,11 @@ function FeePaymentModal({
             id={`${id}-sum`}
             label={t('fee.pay.amount')}
             required
-            hint={feePayAmountHint(t, presetSum, form?.debt ?? 0)}
+            hint={feePayAmountHint(
+              t,
+              presetSum,
+              (form?.contractor.archived && !edit ? form.unpaid : form?.debt) ?? 0,
+            )}
             error={errors.amount}
           >
             {(control) => (

@@ -55,6 +55,7 @@ export const HOME_TEXTS = {
   'home.plate.deb_sub.one': { ru: '{n} контрагент с долгом за обслуживание', section: S },
   'home.plate.deb_sub.few': { ru: '{n} контрагента с долгом за обслуживание', section: S },
   'home.plate.deb_sub.many': { ru: '{n} контрагентов с долгом за обслуживание', section: S },
+  'home.plate.deb_archived': { ru: ', в архиве {n}', section: S },
   'home.plate.deb_none': { ru: 'долгов за обслуживание нет', section: S },
 
   // «Аналитика»
@@ -96,6 +97,7 @@ export const HOME_TEXTS = {
   'home.an.conc.paid': { ru: 'Платили в {y}', section: A },
   'home.an.conc.top5': { ru: 'Доля топ-5', section: A },
   'home.an.conc.avg': { ru: 'Средний чек за год', section: A },
+  'home.an.conc.debt_archived': { ru: 'из них в архиве: {n}', section: A },
   'home.an.conc.debt': { ru: 'Долг за обслуживание сейчас', section: A },
   // Список контрагентов
   'home.an.col.cp': { ru: 'Контрагент', section: A },

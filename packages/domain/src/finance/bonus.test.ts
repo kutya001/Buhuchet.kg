@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accruedServiceBonus,
   bonusBalance,
   bonusOutProblems,
   serviceBonusEditBlock,
@@ -121,5 +122,24 @@ describe('бонусы сотрудников', () => {
       { field: 'amount', problem: 'bonus_out_over', amount: 1000 },
       { field: 'date', problem: 'bonus_out_date_future' },
     ]);
+  });
+
+  it('возврат по услуге (версия 223, П8) уменьшает начисленный бонус пропорционально, не отменяя его', () => {
+    const paid = { amount: 100_000, date: '2026-10-05', deleted: false };
+    const back = (amount: number, deleted = false) => ({
+      amount,
+      date: '2026-10-08',
+      back: true,
+      deleted,
+    });
+    const bonus = (...pays: Parameters<typeof accruedServiceBonus>[2][number][]) =>
+      accruedServiceBonus(9_999, 100_000, pays);
+    expect(bonus({ ...paid, amount: 99_999 })).toBe(0);
+    expect(bonus(paid)).toBe(9_999);
+    expect(bonus(paid, back(25_000))).toBe(7_499);
+    expect(bonus(paid, back(100_000))).toBe(0);
+    expect(bonus(paid, back(25_000, true))).toBe(9_999);
+    // Возврат до полной оплаты: бонуса ещё нет, пока стоимость не набралась.
+    expect(bonus(paid, { ...back(10_000), date: '2026-10-01' })).toBe(0);
   });
 });

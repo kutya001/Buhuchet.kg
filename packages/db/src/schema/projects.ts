@@ -2,6 +2,7 @@ import {
   MONEY_AMOUNT_MAX,
   MONEY_NOTE_MAX,
   OP_REASON_MAX,
+  PROJECT_ACTIVE_STATUSES,
   PROJECT_DESCRIPTION_MAX,
   PROJECT_NAME_MAX,
   PROJECT_STATUSES,
@@ -60,6 +61,10 @@ export const projects = pgTable(
     /** Планируемая стоимость, тыйыны; пусто — не задана («стоимость договорная»). */
     plan: money('plan'),
     status: text('status', { enum: PROJECT_STATUSES }).notNull().default('planned'),
+    /** «Приостановлен» (доработки 26.12.2026, П9): какой статус вернёт «Продолжить», с какого дня и почему. */
+    pausedFrom: text('paused_from', { enum: PROJECT_ACTIVE_STATUSES }),
+    pausedOn: date('paused_on', { mode: 'string' }),
+    pauseReason: text('pause_reason'),
     /** Главный ответственный — один из ответственных (`project_members`, проверяет API). */
     leadEmployeeId: uuid('lead_employee_id').notNull(),
     createdBy: uuid('created_by').references(() => users.id),
@@ -84,6 +89,10 @@ export const projects = pgTable(
     index('projects_contractor_idx').on(t.orgId, t.contractorId),
     index('projects_ends_idx').on(t.orgId, t.endsOn),
     check('projects_status_check', sql`${t.status} in (${codes(PROJECT_STATUSES)})`),
+    check(
+      'projects_pause_check',
+      sql`case when ${t.status} = 'paused' then ${t.pausedFrom} is not null and ${t.pausedFrom} in (${codes(PROJECT_ACTIVE_STATUSES)}) and ${t.pausedOn} is not null and btrim(coalesce(${t.pauseReason}, '')) <> '' and char_length(${t.pauseReason}) <= ${sql.raw(String(OP_REASON_MAX))} else ${t.pausedFrom} is null and ${t.pausedOn} is null and ${t.pauseReason} is null end`,
+    ),
     check('projects_dates_check', sql`${t.endsOn} >= ${t.startsOn}`),
     check(
       'projects_plan_check',
@@ -197,6 +206,12 @@ export const projectPayments = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id),
     deleteReason: text('delete_reason'),
+    /**
+     * «Перенести другому контрагенту» (доработки 26.12.2026, П7): у новой записи — откуда перенесена, у
+     * прежней — куда; прежняя при этом удалена и в суммы не входит.
+     */
+    movedFromId: uuid('moved_from_id'),
+    movedToId: uuid('moved_to_id'),
     /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
     requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
@@ -211,6 +226,24 @@ export const projectPayments = pgTable(
       columns: [t.projectId, t.orgId],
       foreignColumns: [projects.id, projects.orgId],
     }).onDelete('restrict'),
+    foreignKey({
+      name: 'project_payments_moved_from_fk',
+      columns: [t.movedFromId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    foreignKey({
+      name: 'project_payments_moved_to_fk',
+      columns: [t.movedToId, t.orgId],
+      foreignColumns: [t.id, t.orgId],
+    }).onDelete('restrict'),
+    // Запись переносят один раз.
+    uniqueIndex('project_payments_moved_from_key')
+      .on(t.movedFromId)
+      .where(sql`${t.movedFromId} is not null`),
+    check(
+      'project_payments_moved_check',
+      sql`${t.movedToId} is null or ${t.deletedAt} is not null`,
+    ),
     uniqueIndex('project_payments_request_key')
       .on(t.orgId, t.requestKey)
       .where(sql`${t.requestKey} is not null`),

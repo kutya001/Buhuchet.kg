@@ -21,10 +21,13 @@ import { api, callApi } from '../api-client';
 import { useEnablePages } from '../contractor-page/page-box';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useFinanceRefresh } from '../finance/finance-data';
+import { FeeRefundDialog } from '../finance/refund-dialog';
 import { ServiceDialog } from '../finance/service-dialogs';
 import { useFeeDialogs } from '../fees/fee-dialogs';
-import { feeMenuEntries, type FeeMenuContractor } from '../fees/fee-menu';
+import { feeMenuEntries, feeRefundEntries, type FeeMenuContractor } from '../fees/fee-menu';
 import { useErrorText, useT } from '../l10n/provider';
+import { useMoneyRefresh } from '../money/tax-data';
+import { ReceiptDialog } from '../money/tax-dialogs';
 import { useProjectActions } from '../projects/project-actions';
 import { responsibleOptionsQuery } from '../reports/reports-data';
 import { useShell } from '../shell/context';
@@ -42,6 +45,7 @@ import { NewContractorDialog } from './contractor-form';
 import { RegdocsDialog } from './contractor-regdocs';
 import type { RegdocsPrefill } from './contractor-regdocs-model';
 import {
+  archivedReceiptEntries,
   contractorMenuEntries,
   menuContractorOf,
   newProjectMenuEntries,
@@ -83,7 +87,7 @@ const feeOfCard = (c: Contractor, f: ContractorFees | undefined): FeeMenuContrac
   f
     ? {
         archived: c.serviceStatus === 'archived',
-        feeDebt: f.debt,
+        feeDebt: c.serviceStatus === 'archived' ? f.owed : f.debt,
         charged: f.months.some((m) => m.charge > 0),
       }
     : null;
@@ -153,6 +157,9 @@ export function useContractorActions(): {
     done: () => void;
   }> | null>(null);
   const [fillSlot, setFill] = useState<DialogSlot<FillSlot> | null>(null);
+  const [receipt, setReceipt] = useState<DialogSlot<string> | null>(null);
+  const [refund, setRefund] = useState<DialogSlot<string> | null>(null);
+  const moneyRefresh = useMoneyRefresh();
   const [remove, setRemove] = useState<{ id: string; name: string } | null>(null);
   const [move, setMove] = useState<{
     id: string;
@@ -178,6 +185,7 @@ export function useContractorActions(): {
     serviceEntries: readonly ActionEntry[],
     card: boolean,
     feeOf: FeeMenuContractor | null,
+    money: { taxOwed?: number | null; advance?: number | null },
   ) =>
     contractorMenuEntries({
       c,
@@ -193,6 +201,13 @@ export function useContractorActions(): {
             run: { accept: () => fee.accept(c.id), remind: () => fee.remind(c.id) },
           })
         : [],
+      taxIn: archivedReceiptEntries(t, money.taxOwed, () => setReceipt(openSlot(c.id))),
+      refund: feeRefundEntries({
+        advance: money.advance,
+        rights: feeRights,
+        t,
+        run: () => setRefund(openSlot(c.id)),
+      }),
       projects: [
         ...oneOffMenuEntries({
           on: oneOffOn,
@@ -239,6 +254,7 @@ export function useContractorActions(): {
         feeDebt: r.feeDebt,
         charged: r.feeCharged ?? false,
       },
+      { taxOwed: r.taxOwed, advance: r.feeAdvance },
     );
     // «Открыть карточку» строки — со строкой: карточка сразу показывает название и ИНН.
     return entries.map((e) =>
@@ -247,7 +263,7 @@ export function useContractorActions(): {
   };
 
   const card: CardActions = {
-    actions: (c, s, f) =>
+    actions: (c, s, f, taxOwed) =>
       menu(
         {
           id: c.id,
@@ -260,6 +276,7 @@ export function useContractorActions(): {
         s ? service.actions(serviceOf(c), s) : [],
         true,
         feeOfCard(c, f),
+        { taxOwed, advance: f?.canRefund ? f.advance : null },
       ),
     serviceActions: (c, s) => service.actions(serviceOf(c), s),
     onResponsible: people
@@ -414,7 +431,7 @@ export function useContractorActions(): {
             danger: true,
             run: (rows, done) =>
               service.archive(
-                rows.map((r) => ({ id: r.id, name: r.name })),
+                rows.map((r) => ({ id: r.id, name: r.name, oneOff: r.kind === 'oneoff' })),
                 done,
               ),
           } satisfies GridBulkAction<ContractorRow>,
@@ -504,6 +521,26 @@ export function useContractorActions(): {
           onClose={() => setCreate(closeSlot)}
           onCreated={(c) => openContractorCard({ id: c.id })}
           onUnarchived={(c) => openContractorCard({ id: c.id })}
+        />
+      ) : null}
+      {receipt ? (
+        <ReceiptDialog
+          key={`receipt-${receipt.n}`}
+          contractorId={receipt.data}
+          preset={null}
+          filesOn={access.feature('files')}
+          canUpload={access.feature('files') && access.can('filesUpload')}
+          open={receipt.open}
+          onClose={() => setReceipt(closeSlot)}
+          onDone={moneyRefresh}
+        />
+      ) : null}
+      {refund ? (
+        <FeeRefundDialog
+          key={`refund-${refund.n}`}
+          contractorId={refund.data}
+          open={refund.open}
+          onClose={() => setRefund(closeSlot)}
         />
       ) : null}
       {projectActions.dialogs}

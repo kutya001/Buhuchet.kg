@@ -527,7 +527,7 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов',
     });
   });
 
-  it('роль приложения не удаляет проекты и сделанные работы, не меняет контрагента и автора', async () => {
+  it('роль приложения не удаляет проекты и сделанные работы, не меняет автора', async () => {
     const { id } = await create({
       works: [{ name: 'Сделанная', executorEmployeeId: alisher, due: null }],
     });
@@ -538,9 +538,6 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов',
     await expect(inA((tx) => tx.delete(projects).where(eq(projects.id, id)))).rejects.toEqual(
       permissionDenied,
     );
-    await expect(
-      inA((tx) => tx.update(projects).set({ contractorId: cpOther }).where(eq(projects.id, id))),
-    ).rejects.toEqual(permissionDenied);
     await expect(
       inA((tx) => tx.update(projects).set({ createdBy: null }).where(eq(projects.id, id))),
     ).rejects.toEqual(permissionDenied);

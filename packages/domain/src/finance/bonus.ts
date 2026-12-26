@@ -30,20 +30,48 @@ export interface ServiceBonusLine {
   amount: Tyiyn;
 }
 
+/** Оплата услуги для бонусов; порядок записей одного дня — порядок ввода. */
+export interface ServiceBonusPay {
+  amount: Tyiyn;
+  date: IsoDate;
+  deleted: boolean;
+  /** Возврат клиенту (версия 223, П8). */
+  back?: boolean;
+}
+
 /**
  * Дата начисления бонуса за услугу (прототип `svcBonusOn`): день, когда услуга оплачена полностью, —
- * дата последней действующей оплаты; null — ещё не оплачена.
+ * дата последней действующей оплаты; null — ещё не оплачена. Возврат клиенту после этого дня начисления не
+ * отменяет, а уменьшает бонус (`accruedServiceBonus`).
  */
 export function serviceBonusOn(
   amount: Tyiyn,
-  payments: readonly { amount: Tyiyn; date: IsoDate; deleted: boolean }[],
+  payments: readonly ServiceBonusPay[],
 ): IsoDate | null {
-  const live = payments.filter((p) => !p.deleted);
-  if (!(amount > 0) || servicePaid(live) < amount) return null;
-  return live.reduce<IsoDate | null>(
-    (last, p) => (last === null || p.date > last ? p.date : last),
-    null,
-  );
+  if (!(amount > 0)) return null;
+  const live = payments
+    .filter((p) => !p.deleted)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  let got = 0;
+  for (const p of live) {
+    got += p.back ? -p.amount : p.amount;
+    if (got >= amount) return p.date;
+  }
+  return null;
+}
+
+/**
+ * Начисленный бонус строки услуги (версия 223, П8): пока услуга не была оплачена полностью — 0, дальше — бонус;
+ * возврат клиенту уменьшает его пропорционально тому, что осталось полученным.
+ */
+export function accruedServiceBonus(
+  bonus: Tyiyn,
+  cost: Tyiyn,
+  payments: readonly ServiceBonusPay[],
+): Tyiyn {
+  if (serviceBonusOn(cost, payments) === null) return 0;
+  const got = Math.min(cost, Math.max(0, servicePaid(payments)));
+  return Math.round((bonus * got) / cost);
 }
 
 /** Сумма бонусов услуги (прототип `svcBonus`). */
@@ -104,18 +132,22 @@ export const EMPTY_BONUS_BALANCE: BonusBalance = { cp: 0, svc: 0, wait: 0, out: 
  * Правка услуги не уводит уже списанный бонус в минус (прототип `serviceDlg`: `bad`). `was` — бонус
  * услуги был начислен (услуга оплачена полностью), `will` — останется начисленным при новой стоимости.
  * Отказ называет сотрудника, его остаток и что мешает: `less` — уменьшить настолько нельзя, `wait` —
- * услуга перестанет быть оплаченной, и бонус уйдёт в ожидание.
+ * услуга перестанет быть оплаченной, и бонус уйдёт в ожидание. `wasOf`, `willOf` — сколько из бонуса строки
+ * начислено до и после правки (`accruedServiceBonus`: возврат клиенту бонус уменьшает); нет — весь.
  */
 export function serviceBonusEditBlock(o: {
   was: boolean;
   will: boolean;
+  wasOf?: (bonus: Tyiyn) => Tyiyn;
+  willOf?: (bonus: Tyiyn) => Tyiyn;
   prev: readonly ServiceBonusLine[];
   next: readonly ServiceBonusLine[];
   balanceOf: (employeeId: string) => Tyiyn;
 }): { employeeId: string; balance: Tyiyn; variant: 'less' | 'wait' } | null {
   for (const old of o.prev) {
-    const before = o.was ? old.amount : 0;
-    const after = o.will ? (o.next.find((b) => b.employeeId === old.employeeId)?.amount ?? 0) : 0;
+    const next = o.next.find((b) => b.employeeId === old.employeeId)?.amount ?? 0;
+    const before = o.was ? (o.wasOf?.(old.amount) ?? old.amount) : 0;
+    const after = o.will ? (o.willOf?.(next) ?? next) : 0;
     const balance = o.balanceOf(old.employeeId);
     if (after < before && balance - (before - after) < 0)
       return { employeeId: old.employeeId, balance, variant: o.will ? 'less' : 'wait' };

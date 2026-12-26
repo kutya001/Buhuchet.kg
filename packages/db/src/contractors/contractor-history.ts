@@ -53,7 +53,14 @@ const actor = alias(employees, 'cp_hist_actor');
 
 /** Поля, значения которых — сотрудник. */
 // `executor` — исполнитель работы проекта («Добавлена работа: … (исполнитель)», задача 2.26).
-const EMPLOYEE_FIELDS = new Set(['responsibleEmployeeId', 'executorEmployeeId', 'executor']);
+const EMPLOYEE_FIELDS = new Set([
+  'responsibleEmployeeId',
+  'executorEmployeeId',
+  'executor',
+  // Ответственные и главный проекта (передача дел, версия 223, П3).
+  'members',
+  'lead',
+]);
 /** Поля со справочным кодом: форма собственности, режимы, УГНС, льготы. */
 const CODE_FIELDS = new Set(['formCode', 'regimeCode', 'regime2Code', 'taxOfficeCode', 'benefits']);
 

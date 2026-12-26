@@ -1520,6 +1520,13 @@
       "when": 1798207550745,
       "tag": "0216_owner_change",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1798303076810,
+      "tag": "0217_everyday_changes",
+      "breakpoints": true
     }
   ]
 }

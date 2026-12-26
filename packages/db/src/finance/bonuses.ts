@@ -8,8 +8,10 @@ import {
   formatText,
   RecordChangedError,
   RecordNotFoundError,
+  accruedServiceBonus,
   serviceBonusEditBlock,
   serviceBonusOn,
+  servicePaid,
   serviceBonusProblem,
   SERVICE_BONUS_LINES_MAX,
   type BonusBalance,
@@ -113,10 +115,16 @@ async function servicePayments(tx: Tx, serviceId: string) {
     .select({
       amount: oneOffServicePayments.amount,
       date: oneOffServicePayments.paidOn,
+      back: oneOffServicePayments.back,
       deleted: sql<boolean>`${oneOffServicePayments.deletedAt} is not null`,
     })
     .from(oneOffServicePayments)
-    .where(eq(oneOffServicePayments.serviceId, serviceId));
+    .where(eq(oneOffServicePayments.serviceId, serviceId))
+    .orderBy(
+      asc(oneOffServicePayments.paidOn),
+      asc(oneOffServicePayments.createdAt),
+      asc(oneOffServicePayments.id),
+    );
   return rows.map((r) => ({ ...r, amount: Number(r.amount) }));
 }
 
@@ -187,6 +195,8 @@ export async function saveServiceBonuses(
     const block = serviceBonusEditBlock({
       was,
       will,
+      wasOf: (b) => accruedServiceBonus(b, o.wasCost ?? o.cost, pays),
+      willOf: (b) => accruedServiceBonus(b, o.cost, pays),
       prev,
       next: lines,
       balanceOf: (id) => (balances.get(id) ?? EMPTY_BONUS_BALANCE).bal,
@@ -244,6 +254,8 @@ export async function checkServiceBonusCost(
   const block = serviceBonusEditBlock({
     was: serviceBonusOn(o.wasCost, pays) !== null,
     will: serviceBonusOn(o.cost, pays) !== null,
+    wasOf: (b) => accruedServiceBonus(b, o.wasCost, pays),
+    willOf: (b) => accruedServiceBonus(b, o.cost, pays),
     prev,
     next: prev,
     balanceOf: (id) => (balances.get(id) ?? EMPTY_BONUS_BALANCE).bal,
@@ -338,8 +350,8 @@ export async function bonusLogRows(
         createdAt: stamp(oneOffServices.createdAt),
         seen: seen(see.services),
         pays: sql<
-          { amount: number; date: IsoDate }[]
-        >`coalesce((select jsonb_agg(jsonb_build_object('amount', p.amount, 'date', p.paid_on)) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null), '[]'::jsonb)`,
+          { amount: number; date: IsoDate; back: boolean }[]
+        >`coalesce((select jsonb_agg(jsonb_build_object('amount', p.amount, 'date', p.paid_on, 'back', p.back) order by p.paid_on, p.created_at, p.id) from ${oneOffServicePayments} p where p.service_id = ${oneOffServices.id} and p.deleted_at is null), '[]'::jsonb)`,
       })
       .from(oneOffServiceBonuses)
       .innerJoin(oneOffServices, eq(oneOffServices.id, oneOffServiceBonuses.serviceId))
@@ -384,7 +396,7 @@ export async function bonusLogRows(
     })),
     ...lines.map((b): BonusLogRow => {
       const cost = Number(b.cost);
-      const pays = b.pays.map((p) => ({ amount: Number(p.amount), date: p.date, deleted: false }));
+      const pays = b.pays.map((p) => ({ ...p, amount: Number(p.amount), deleted: false }));
       const on = serviceBonusOn(cost, pays);
       return {
         ...base,
@@ -393,11 +405,12 @@ export async function bonusLogRows(
         date: on ?? b.serviceDate,
         employeeId: b.employeeId,
         employeeName: b.employeeName,
-        amount: Number(b.amount),
+        // Возврат по услуге уменьшает начисленный бонус (версия 223, П8).
+        amount: on ? accruedServiceBonus(Number(b.amount), cost, pays) : Number(b.amount),
         contractor: b.seen ? { id: b.contractorId, name: b.contractorName } : null,
         contractorInn: b.seen ? b.contractorInn : null,
         what: b.seen ? b.name : '',
-        paid: on ? null : pays.reduce((sum, p) => sum + p.amount, 0),
+        paid: on ? null : servicePaid(pays),
         cost: on ? null : cost,
         by: b.by,
         createdAt: b.createdAt,

@@ -219,7 +219,7 @@ function aiUndoDlg(x,done){const u=aiUndoOf(x);if(!u)return;if(u.why)return toas
 
 /* ── Просьбы об изменениях и две готовые просьбы (пример разговора) ── */
 // Контрагент по имени из просьбы, иначе свой первый подходящий
-const aiMineCps=f=>{const L=visCps(false,'cps').filter(c=>c.kind!=='oneoff'&&(!f||f(c)));return L.filter(c=>c.resp===S.me).concat(L.filter(c=>c.resp!==S.me))};
+const aiMineCps=f=>{const L=visCps(false,'cps').filter(c=>c.kind!=='oneoff'&&(!f||f(c)));return L.filter(c=>isMine(c.resp)).concat(L.filter(c=>!isMine(c.resp)))};
 const aiNamed=x=>{const t=norm(x.text||'');return t&&visCps(false,'cps').find(c=>aiCore(c.name).length>3&&t.includes(aiCore(c.name)))};
 const aiPickCp=(x,f)=>{const c=aiNamed(x);return c?(!f||f(c)?c:null):aiMineCps(f)[0]};
 const aiPickReps=(x,f,n=1)=>{const c=aiNamed(x);return aiMineFirst(visReports().filter(r=>!tR(r).payOnly&&!CPM[r.cp].archived&&(!c||r.cp===c.id)&&f(r))).sort((a,b)=>a.due<b.due?-1:1).slice(0,n)};
@@ -255,6 +255,6 @@ Object.assign(aiTools,{
     return {args:'ГКЭД, телефон, обязательные отчёты',...aiPageOf(['Контрагент','Чего не хватает'],L.map(x=>[x.c.name,x.w.join('; ')]),`Нужно дополнить контрагентов: ${L.length}.`,'У всех ваших контрагентов есть ГКЭД, телефон и обязательные отчёты.',fix?[{l:'Подготовить назначение недостающих отчётов',o:{k:'say',ask:'cp_types',q:'Назначь недостающие отчёты'},cta:1}]:null),rl:L.slice(0,AI_PAGE).map(x=>({k:'cp',id:x.c.id}))}}},
   day:{sec:'day',q:'Мой план на день',run(){const R=[],rl=[],no=[],links=[],b=addDays(TODAY,7),part=(sec,t,f)=>{const w=aiSecWhy(me(),sec);w?no.push(`${t}: ${w[0].toLowerCase()+w.slice(1)}`):f()},add=(a,o)=>{R.push(a);rl.push(o)};
     part('rep','Отчёты',()=>{aiMineFirst(visReports().filter(r=>OPEN.has(r.status)&&!tR(r).payOnly&&r.due<=b&&!CPM[r.cp].archived)).sort((x,y)=>x.due<y.due?-1:1).slice(0,15).forEach(r=>add([r.due<TODAY?'Просрочен':tR(r).sum&&r.sum==null?'Нет суммы':'Сдать',`${T[r.t].short}, ${CPM[r.cp].name}`,fmtD(r.due)],{k:'report',id:r.id}));links.push({l:'Отчёты',o:{k:'nav',mod:'reports',tab:'week'}})});
-    part('tasks','Задачи',()=>{allTasks().filter(t=>t.exec===S.me&&taskOpen(t)&&t.date<=b).sort((x,y)=>x.date<y.date?-1:1).slice(0,10).forEach(t=>add(['Задача',t.title,fmtD(t.date)],{k:'task',id:t.id}));links.push({l:'Задачи',o:{k:'nav',mod:'tasks',tab:'mine'}})});
-    part('fee','Долги',()=>{const L=visCps(false,'cps').filter(c=>c.feeDebt>0),m=L.filter(c=>c.resp===S.me);(m.length?m:L).sort((x,y)=>y.feeDebt-x.feeDebt).slice(0,5).forEach(c=>add(['Долг',c.name,som(c.feeDebt)],{k:'cp',id:c.id}));links.push({l:'Должники',o:{k:'nav',mod:'cps',tab:'debtors'}})});
+    part('tasks','Задачи',()=>{allTasks().filter(t=>isMine(t.exec)&&taskOpen(t)&&t.date<=b).sort((x,y)=>x.date<y.date?-1:1).slice(0,10).forEach(t=>add(['Задача',t.title,fmtD(t.date)],{k:'task',id:t.id}));links.push({l:'Задачи',o:{k:'nav',mod:'tasks',tab:'mine'}})});
+    part('fee','Долги',()=>{const L=visCps(false,'cps').filter(c=>c.feeDebt>0),m=L.filter(c=>isMine(c.resp));(m.length?m:L).sort((x,y)=>y.feeDebt-x.feeDebt).slice(0,5).forEach(c=>add(['Долг',c.name,som(c.feeDebt)],{k:'cp',id:c.id}));links.push({l:'Должники',o:{k:'nav',mod:'cps',tab:'debtors'}})});
     return {args:`Сегодня и до ${fmtD(b)}`,t:R.length?`План на ${fmtD(TODAY)}: дел — ${R.length}.`:'На сегодня дел нет.',head:['Что','Подробно','Срок или сумма'],rows:R,rl,n:R.length,x:no.length?`Не показываю: ${no.join('; ')}.`:'',links}}}});
