@@ -5,6 +5,7 @@ import {
   type ContractorRow,
   type ContractorFees,
   type ContractorService,
+  type PlannedChange,
 } from '@buhuchet/shared';
 import {
   ActionMenu,
@@ -72,7 +73,7 @@ export interface ContractorCardProps {
   /** «сменить» у ответственного; null — нет права. */
   onResponsible: ((c: Contractor) => void) | null;
   /** «Указать» ГКЭД и «Изменить»; null — нет права. */
-  onEdit: ((c: Contractor) => void) | null;
+  onEdit: ((c: Contractor, plan?: PlannedChange) => void) | null;
   /** «Отменить приостановку» у отметки; null — нет права. */
   onCancelPause: ((c: Contractor, service: ContractorService) => void) | null;
 }

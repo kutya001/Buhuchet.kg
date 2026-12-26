@@ -46,6 +46,8 @@ export const CONTRACTOR_INFO_TEXTS = {
     ru: 'Перемена попала внутрь периода, отчёт останется по прежним сведениям, проверьте его: {names}.',
     section: F,
   },
+  'since.saved_form': { ru: 'Сохранено. С {month}: {what}', section: F },
+  'since.saved_past': { ru: 'Сохранено, действует с {month}', section: F },
   'since.saved_plan': { ru: 'Начнёт действовать с {month}', section: F },
   'since.pick_other': {
     ru: 'Отчёты для этой перемены выберет сотрудник с правом назначать отчёты',

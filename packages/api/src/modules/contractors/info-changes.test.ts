@@ -6,6 +6,7 @@ import {
   ContractorInfoOut,
   ContractorSaved,
   CpBulkParamsResult,
+  ReportCard,
   ReportList,
   SincePreview,
 } from '@buhuchet/shared';
@@ -299,6 +300,14 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     expect((await notes(cp.id)).at(-1)).toMatch(
       /^Действует с августа 2026: Льготы и статусы: нет →/,
     );
+    // Карточка отчёта, начатого раньше перемены, называет сведения своего периода (месяц «сейчас» — по часам базы).
+    const noteOf = async (id: string) =>
+      (await okAs(await call('GET', `reports/${id}`, owner), ReportCard)).infoNote;
+    expect(await noteOf(before[0]!.id)).toBe('');
+    await saved(cp.id, { version: s.version, bizSize: 'medium' });
+    expect(await noteOf(before[0]!.id)).toMatch(
+      /^Сведения контрагента за .+: размер бизнеса — Малый, сейчас Средний$/,
+    );
   });
 
   it('месяц раньше начала и дальше двух лет — отказ; чужая организация и сотрудник без области — «не найдено»', async () => {
@@ -381,7 +390,8 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     ]);
     const before = (await reportsOf(a.id)).map((r) => [r.id, r.dueDate]).sort();
     expect((await bulk({ ...past, apply: true, check: seen.check })).applied).toBe(true);
-    expect((await reportsOf(a.id)).map((r) => [r.id, r.dueDate]).sort()).toEqual(before);
+    const after = await reportsOf(a.id);
+    expect(after.map((r) => [r.id, r.dueDate]).sort()).toEqual(before);
     const card = await info(a.id);
     expect(card.waitFrom).toBe('2026-08');
     expect(card.journal.map((x) => [x.month, x.kind]).sort()).toEqual([

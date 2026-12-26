@@ -7,7 +7,7 @@ import {
   type ContractorKind,
   type PhoneCode,
 } from '@buhuchet/domain';
-import type { Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
+import type { PlannedChange, Contractor, ContractorFees, ContractorRow } from '@buhuchet/shared';
 import {
   ConfirmDialog,
   useToast,
@@ -22,6 +22,7 @@ import { useEnablePages } from '../contractor-page/page-box';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useFinanceRefresh } from '../finance/finance-data';
 import { FeeRefundDialog } from '../finance/refund-dialog';
+import { useSinceNext } from './since';
 import { ServiceDialog } from '../finance/service-dialogs';
 import { useFeeDialogs } from '../fees/fee-dialogs';
 import { feeMenuEntries, feeRefundEntries, type FeeMenuContractor } from '../fees/fee-menu';
@@ -67,6 +68,12 @@ type CardActions = Pick<
 interface NewContractorSlot {
   kind: ContractorKind;
   pre?: RegdocsPrefill;
+}
+
+/** «Изменить» карточку или её запланированную перемену. */
+interface EditSlot {
+  id: string;
+  plan: PlannedChange | undefined;
 }
 
 /** «Сменить ответственного» одному или выбранным; `done` — снять галочки списка. */
@@ -149,7 +156,8 @@ export function useContractorActions(): {
   // Область группы «Проекты»: «Свои» — только контрагенты, за которых отвечает сам сотрудник.
   const projAll = !editor || scopeOf(editor.subject, 'projects') === 'all';
   const pages = useEnablePages();
-  const [edit, setEdit] = useState<DialogSlot<string> | null>(null);
+  const [edit, setEdit] = useState<DialogSlot<EditSlot> | null>(null);
+  const since = useSinceNext();
   const [bases, setBases] = useState<DialogSlot<BaseChanges> | null>(null);
   const [resp, setResp] = useState<DialogSlot<RespTargets> | null>(null);
   const [params, setParams] = useState<DialogSlot<{
@@ -224,7 +232,7 @@ export function useContractorActions(): {
       ],
       run: {
         open: () => openContractorCard({ id: c.id }),
-        edit: () => setEdit(openSlot(c.id)),
+        edit: () => setEdit(openSlot<EditSlot>({ id: c.id, plan: undefined })),
         responsible: () =>
           setResp(
             openSlot({ targets: [{ id: c.id, name: c.name, responsibleId: c.responsibleId }] }),
@@ -287,7 +295,7 @@ export function useContractorActions(): {
             }),
           )
       : null,
-    onEdit: rights.createCp ? (c) => setEdit(openSlot(c.id)) : null,
+    onEdit: rights.createCp ? (c, plan) => setEdit(openSlot({ id: c.id, plan })) : null,
     onCancelPause: access.can('rollback')
       ? (c, s) => {
           const entry = service
@@ -442,16 +450,19 @@ export function useContractorActions(): {
   const dialogs = (
     <>
       {service.dialogs}
+      {since.dialogs}
       {seat.node}
       {fee.dialogs}
       {pages.dialog}
       {edit ? (
         <EditContractorDialog
           key={`edit-${edit.n}`}
-          contractorId={edit.data}
+          contractorId={edit.data.id}
+          plan={edit.data.plan}
           open={edit.open}
           onClose={() => setEdit(closeSlot)}
           onBases={(diff) => setBases(openSlot(diff))}
+          onSaved={(s) => since.next(s, s.since)}
         />
       ) : null}
       {bases ? (

@@ -1,10 +1,11 @@
-import { defaultUiTexts, type PermissionId } from '@buhuchet/domain';
+import { CP_INFO_PARAMS, defaultUiTexts, type PermissionId } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
 import { makeTranslate } from '../l10n/translate';
 import {
   EMPTY_PARAMS_DRAFT,
   emptyFeeDraft,
   feeDraftErrors,
+  infoOptions,
   moneyTexts,
   paramNeed,
   paramsDoneText,
@@ -29,16 +30,20 @@ const E1 = '00000000-0000-4000-8000-000000000001';
 /** Суммы и даты пишутся с неразрывными пробелами — в ожиданиях обычные. */
 const sp = (s: string | null) => s?.replace(/[\u00a0\u202f]/g, ' ') ?? null;
 
+/** Сведения с «Действует с» — в окне всегда, последними (доработки 26.12.2026, П5). */
+const INFO = CP_INFO_PARAMS;
+
 describe('«Изменить параметры»: поля окна', () => {
   it('параметра выключенной функции нет; порядок — как в окне', () => {
-    expect(shownParams(() => false)).toEqual(['svc', 'resp']);
-    expect(shownParams((f) => f === 'taxpay')).toEqual(['pays', 'needf', 'svc', 'resp']);
+    expect(shownParams(() => false)).toEqual(['svc', 'resp', ...INFO]);
+    expect(shownParams((f) => f === 'taxpay')).toEqual(['pays', 'needf', 'svc', 'resp', ...INFO]);
     expect(shownParams((f) => f === 'taxpay' || f === 'files')).toEqual([
       'pays',
       'needf',
       'needpf',
       'svc',
       'resp',
+      ...INFO,
     ]);
     expect(shownParams(() => true)).toEqual([
       'pays',
@@ -54,6 +59,7 @@ describe('«Изменить параметры»: поля окна', () => {
       'fday',
       'off',
       'own',
+      ...INFO,
     ]);
     // Параметры оплаты — только при функции «Плата за обслуживание».
     expect(shownParams((f) => f === 'fee')).toEqual([
@@ -65,6 +71,7 @@ describe('«Изменить параметры»: поля окна', () => {
       'fday',
       'off',
       'own',
+      ...INFO,
     ]);
   });
 
@@ -365,6 +372,64 @@ describe('«Изменить параметры»: параметры оплат
       'ИП Асанов — Дата начала обслуживания: Отчёт «ЕН» сдан 15.04.2026: дата начала должна быть не позже',
       'ИП Асанов — Дата начала обслуживания: Дата начала должна быть не позже месяца: март 2026',
       'ИП Асанов — Дата начала обслуживания: Дата начала должна быть не позже 15.04.2026',
+    ]);
+  });
+});
+
+describe('«Изменить параметры»: сведения с «Действует с»', () => {
+  const options = infoOptions(t, {
+    regimes: [
+      { code: 'РЕЖ-01', name: 'Общий', fullName: 'Общий налоговый режим', active: true },
+      { code: 'РЕЖ-02', name: 'Старый', fullName: '', active: false },
+    ],
+    benefits: [{ code: 'ЛЬГ-09', name: 'ПВТ', active: true }],
+    forms: [{ code: 'ФС-01', name: 'ОсОО', active: true }],
+    offices: [
+      { code: 'У-1', name: 'Ленинский', gnsCode: '001', active: true },
+      { code: 'У-2', name: 'Ошский', gnsCode: null, active: true },
+    ],
+  });
+
+  it('варианты — действующие значения, режим можно снять; значения уходят кодами', () => {
+    expect(options.regime).toEqual([
+      ['-', 'Не указан'],
+      ['РЕЖ-01', 'Общий налоговый режим'],
+    ]);
+    expect(options.office.map(([, x]) => x)).toEqual(['001 · Ленинский', 'Ошский']);
+    expect(options.size.map(([x]) => x)).toEqual(['small', 'medium', 'large']);
+    const draft = { ...EMPTY_PARAMS_DRAFT, regime: '-', size: 'medium', benOn: 'ЛЬГ-09' };
+    expect(paramsValues(draft, ['regime', 'size', 'benOn', 'form'])).toEqual({
+      regime: '-',
+      size: 'medium',
+      benOn: 'ЛЬГ-09',
+    });
+    const text = (since: string | null) =>
+      paramValueText(t, 'size', draft, '2026-12', [], {}, '2026-12-26', { options, since });
+    expect(text(null)).toBe('Средний');
+    expect(text('2027-01')).toBe('Средний, с января 2027');
+  });
+
+  it('строки «Было → станет» и причины пропуска', () => {
+    const row = {
+      id: E1,
+      name: 'А',
+      params: ['size' as const],
+      info: [{ param: 'size' as const, was: 'Малый', now: 'Средний' }],
+    };
+    expect(rowLines(t, row, { size: 'medium' })).toEqual(['Размер бизнеса: Малый → Средний']);
+    const skipped = [
+      { id: E1, name: 'А', param: 'office' as const, reason: 'blocked' as const, text: 'Занят' },
+      {
+        id: E1,
+        name: 'Б',
+        param: 'size' as const,
+        reason: 'since_start' as const,
+        month: '2026-09',
+      },
+    ];
+    expect(skippedLines(t, skipped).lines).toEqual([
+      'А — Налоговый орган (УГНС): Занят',
+      'Б — Размер бизнеса: Не раньше начала обслуживания: сентябрь 2026',
     ]);
   });
 });

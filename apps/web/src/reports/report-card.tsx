@@ -976,6 +976,12 @@ function CardBody({
         </div>
       ) : null}
       <FixBox t={t} r={r} />
+      {/* Отчёт прошлого периода: сведения контрагента, которые действовали тогда (доработки 26.12.2026, П5). */}
+      {r.infoNote ? (
+        <div data-report-info="">
+          <Note icon="history">{r.infoNote}</Note>
+        </div>
+      ) : null}
       <Box>
         {kv.length > 0 ? <KeyValues items={kv} /> : null}
         {r.penalty ? (

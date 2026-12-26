@@ -4,8 +4,10 @@ import {
   bishkekDate,
   CP_PARAMS_MAX,
   cpPauseDefault,
+  isInfoParam,
   pluralForm,
   type CpParam,
+  type YearMonth,
 } from '@buhuchet/domain';
 import { CP_PARAMS_REASON_MAX, CpBulkParamsResult } from '@buhuchet/shared';
 import {
@@ -26,12 +28,14 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
+import { catalogQuery, valueDictsQuery } from '../dicts/dicts-data';
 import { useErrorText, useT } from '../l10n/provider';
 import { responsibleOptionsQuery } from '../reports/reports-data';
 import { useShell } from '../shell/context';
 import {
   contractorsText,
   EMPTY_PARAMS_DRAFT,
+  infoOptions,
   emptyFeeDraft,
   FDAY_OPTIONS,
   feeDraftErrors,
@@ -52,6 +56,7 @@ import {
   type FeeDraft,
   type ParamsDraft,
 } from './bulk-params-model';
+import { SinceField } from './since';
 import { formOptionsQuery, useContractorsRefresh } from './contractor-data';
 
 /*
@@ -106,6 +111,23 @@ export function BulkParamsDialog({
   const values = paramsValues(draft, open_, fee);
   const chosen = open_.filter((p) => draft[p]);
   const withReason = reasonShown(draft, open_);
+  // Сведения — с общим «Действует с» (доработки 26.12.2026, П5): null — сейчас.
+  const [since, setSince] = useState<YearMonth | null>(null);
+  const [sinceError, setSinceError] = useState<string | undefined>();
+  const withInfo = chosen.some(isInfoParam);
+  const from = withInfo && since !== current ? since : null;
+  const infoOpen = open_.some(isInfoParam);
+  const catalog = useQuery({ ...catalogQuery, enabled: infoOpen }).data;
+  const dicts = useQuery({ ...valueDictsQuery, enabled: infoOpen }).data;
+  const options =
+    catalog && dicts
+      ? infoOptions(t, {
+          regimes: catalog.regimes,
+          benefits: catalog.benefits,
+          forms: dicts.forms,
+          offices: dicts.offices,
+        })
+      : null;
   const editFee = (patch: Partial<FeeDraft>, p: CpParam) => {
     setFee({ ...fee, ...patch });
     setErrors((x) => ({ ...x, [p]: undefined, reason: undefined }));
@@ -138,6 +160,7 @@ export function BulkParamsDialog({
           ids: rows.map((r) => r.id),
           values,
           ...(values.svc === 'pause' ? { month } : {}),
+          ...(from ? { since: from } : {}),
           ...(withReason ? { reason: reason.trim() } : {}),
           apply,
           ...(check ? { check } : {}),
@@ -146,7 +169,9 @@ export function BulkParamsDialog({
     );
     setBusy(false);
     if (!res.ok) {
-      setError(errorText(res.error));
+      const field = (res.error.details as { field?: unknown } | undefined)?.field;
+      if (field === 'since') setSinceError(errorText(res.error));
+      else setError(errorText(res.error));
       return null;
     }
     return CpBulkParamsResult.parse(res.data);
@@ -154,7 +179,9 @@ export function BulkParamsDialog({
   const next = async () => {
     const errs = feeDraftErrors(t, draft, open_, fee, reason, today);
     setErrors(errs);
-    if (Object.values(errs).some(Boolean)) return;
+    const noMonth = withInfo && since === '';
+    setSinceError(noMonth ? t('since.err.empty') : undefined);
+    if (noMonth || Object.values(errs).some(Boolean)) return;
     const out = await send(false);
     if (out) {
       setPlan(out);
@@ -227,7 +254,7 @@ export function BulkParamsDialog({
               {plan.counts.map((c) => (
                 <li key={c.param} data-cp-params-change={c.param}>
                   <b>{paramLabel(t, c.param)}</b>
-                  {`: ${paramValueText(t, c.param, draft, month, employees, values, today)} — ${contractorsText(t, c.n)}`}
+                  {`: ${paramValueText(t, c.param, draft, month, employees, values, today, { options, since: from })} — ${contractorsText(t, c.n)}`}
                 </li>
               ))}
             </ul>
@@ -375,11 +402,17 @@ export function BulkParamsDialog({
                                 {t('cp.params.opt.fday', { n })}
                               </option>
                             ))
-                          : PARAM_OPTIONS[p].map(([v, key]) => (
-                              <option key={v} value={v}>
-                                {t(key)}
-                              </option>
-                            ))}
+                          : isInfoParam(p)
+                            ? options?.[p].map(([v, label]) => (
+                                <option key={v} value={v}>
+                                  {label}
+                                </option>
+                              ))
+                            : PARAM_OPTIONS[p].map(([v, key]) => (
+                                <option key={v} value={v}>
+                                  {t(key)}
+                                </option>
+                              ))}
                     </select>
                     {p === 'svc' && draft.svc === 'pause' && !why ? (
                       <MonthInput
@@ -408,6 +441,18 @@ export function BulkParamsDialog({
               </Field>
             );
           })}
+          {withInfo ? (
+            <SinceField
+              id={`${id}-since`}
+              value={since}
+              hint={t('cp.params.since_hint')}
+              error={sinceError}
+              onChange={(v) => {
+                setSince(v);
+                setSinceError(undefined);
+              }}
+            />
+          ) : null}
           {withReason ? (
             <Field
               id={`${id}-reason`}

@@ -36,7 +36,6 @@ import {
   writeInfoNote,
   type ContractorFields,
   type BulkParamContractor,
-  type ContractorRecord,
   type PlannedChangeRow,
   type Tx,
 } from '@buhuchet/db';
@@ -58,7 +57,6 @@ import {
   monthLabelGen,
   monthOf,
   periodLabel,
-  pickInfo,
   placeClosed,
   REPORT_MESSAGES,
   reportPickChanges,
@@ -86,7 +84,7 @@ import {
   SincePreview,
   SincePreviewRequest,
   Uuid,
-  ContractorInfoPatch,
+  type ContractorInfoPatch,
   type SinceSaved,
 } from '@buhuchet/shared';
 import type { SQL } from 'drizzle-orm';
@@ -107,6 +105,7 @@ import {
   todayOf,
   translateOf,
 } from './common';
+import { recordInfo } from './info-view';
 import {
   assignPickedTypes,
   checkAddedTypes,
@@ -758,17 +757,6 @@ export function contractorInfoHandler(
     return c.json(out, 200);
   };
 }
-
-/** Сведения карточки, прочитанной для ответа. */
-const recordInfo = (r: ContractorRecord): ContractorInfo =>
-  infoOf({
-    formCode: r.form.code,
-    regimeCode: r.regime?.code ?? null,
-    regime2Code: r.regime2?.code ?? null,
-    taxOfficeCode: r.taxOffice?.code ?? null,
-    bizSize: r.bizSize,
-    benefits: r.benefits,
-  });
 
 /** Сведения окна поверх карточки. */
 const infoFromPatch = (before: ContractorInfo, p: z.output<typeof ContractorInfoPatch>) => {

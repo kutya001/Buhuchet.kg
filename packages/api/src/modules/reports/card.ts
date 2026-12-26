@@ -51,6 +51,7 @@ import {
   ManualReportSaved,
   ReportSaved,
 } from '@buhuchet/shared';
+import { reportInfoNote } from './info-note';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
@@ -229,10 +230,16 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
         taxpay,
       });
       if (!card) return null;
-      const [view, socfund, target] = await Promise.all([
+      const [view, socfund, target, infoNote] = await Promise.all([
         reportSubmitView(tx, id, t),
         socfundOfReport(tx, card, today, t),
         reportFileTarget(tx, id, undefined),
+        reportInfoNote(
+          tx,
+          { period: card.period, start: card.periodStart, contractorId: card.contractor.id },
+          today,
+          t,
+        ),
       ]);
       const contractor = target?.contractor;
       const filesVisible = reportFilesVisible(subject, contractor, settings.features.files);
@@ -250,10 +257,11 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
           hasPermission(subject, 'fee') &&
           canSeeContractor(subject, 'cps', contractor),
       );
-      return { card, view, settings, ...socfund, contractor, filesVisible, money };
+      return { card, view, settings, ...socfund, contractor, filesVisible, money, infoNote };
     });
     if (!out) notFound();
-    const { card, view, settings, socfund, penalty, contractor, filesVisible, money } = out;
+    const { card, view, settings, socfund, penalty, contractor, filesVisible, money, infoNote } =
+      out;
     const confirmOn = settings.reportConfirm;
     const filesOn = settings.features.files;
     // «Повторять эту сумму» меняет назначение контрагента: галочка — только у своего контрагента.
@@ -301,6 +309,7 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
       taxpay: settings.features.taxpay,
       payFirst: settings.payFirst,
       money,
+      infoNote,
     };
     return c.json(body, 200);
   };
