@@ -321,6 +321,34 @@ describe.skipIf(!databaseAvailable())('«Передать дела» (верси
     expect((await preview(one.id)).contractors).toEqual([]);
   });
 
+  it('серии задач уходят вместе с задачами', async () => {
+    const [series] = await db()
+      .insert(schema.taskSeries)
+      .values({
+        orgId: f.a.orgId,
+        title: 'Сверка каждый месяц',
+        categoryCode: 'КАТ-001',
+        executorEmployeeId: one.id,
+        authorEmployeeId: chief(),
+        confirm: false,
+        unit: 'month',
+        monthMode: 'date',
+        startDate: '2026-10-30',
+        nextDate: '2026-10-30',
+      })
+      .returning({ id: schema.taskSeries.id });
+    expect((await preview(one.id)).series).toBe(1);
+    const res = HandoverDone.parse(await ok(await send(one, { block: true })));
+    // Задача без контрагента и серия; задача своего контрагента ушла вместе с ним.
+    expect(res.to.find((x) => x.id === chief())!.tasks).toBe(2);
+    const [after] = await db()
+      .select({ to: schema.taskSeries.executorEmployeeId, state: schema.taskSeries.state })
+      .from(schema.taskSeries)
+      .where(eq(schema.taskSeries.id, series!.id));
+    expect(after).toEqual({ to: chief(), state: 'active' });
+    expect(await active(one.id)).toBe(false);
+  });
+
   it('отказ — и ничего не передано: нет получателя, сам себе, заблокированный, чужой, изменился список', async () => {
     const no = async (body: Record<string, unknown>, status: number, code: string) =>
       expect((await refused(await send(one, { block: true, ...body }), status)).code).toBe(code);

@@ -443,6 +443,36 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
     }
   });
 
+  it('возвращённый аванс (версия 223, П8): строкой «Возвращено» — дата и сумма, без причины и счёта', async () => {
+    await hide(uks, ['money']);
+    const before = await view(uks, uksCookie);
+    expect(before.fee!.backs).toEqual([]);
+    const pays = await f.t.admin.db
+      .insert(schema.feePayments)
+      .values(
+        [false, true].map((back) => ({
+          orgId: f.a.orgId,
+          contractorId: uks.id,
+          amount: 5_000,
+          paidOn: '2026-10-16',
+          toKind: 'org' as const,
+          back,
+          note: back ? 'Внутренняя причина' : '',
+        })),
+      )
+      .returning({ id: schema.feePayments.id });
+    try {
+      const after = await view(uks, uksCookie);
+      expect(after.fee!.backs).toEqual([{ date: '2026-10-16', amount: 5_000 }]);
+      expect(after.fee!.debt).toBe(before.fee!.debt);
+      expect(JSON.stringify(after)).not.toContain('Внутренняя причина');
+    } finally {
+      for (const p of pays)
+        await f.t.admin.db.delete(schema.feePayments).where(eq(schema.feePayments.id, p.id));
+      await hide(uks, []);
+    }
+  });
+
   it('доработки 10.12.2026, блок 3: месяц без обслуживания — строкой «без обслуживания», без начисления и долга', async () => {
     await hide(uks, ['money']);
     const before = await view(uks, uksCookie);

@@ -341,6 +341,22 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
     );
   });
 
+  it('контрагент услуги с оплатой не меняется и прямым запросом, без оплат — меняется', async () => {
+    const [s] = await run<{ id: string }>(
+      a,
+      sql`insert into one_off_services (contractor_id, name, service_date, amount)
+        values (${cp.full}, 'Справка', '2026-12-10', 500) returning id`,
+    );
+    const move = (to: string) =>
+      run(a, sql`update one_off_services set contractor_id = ${to} where id = ${s!.id}`);
+    await move(cp.phoneOnly);
+    await run(
+      a,
+      sql`insert into one_off_service_payments (service_id, amount, paid_on) values (${s!.id}, 100, '2026-12-20')`,
+    );
+    await expect(move(cp.full)).rejects.toThrow(violates('contractor_change_paid'));
+  });
+
   it('перенесённая запись — только удалённая; возврат — не часть общего поступления', async () => {
     const [x] = await run<{ id: string }>(
       a,
@@ -367,6 +383,19 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
       const t = sql.identifier(table);
       expect((await run(a, sql`select 1 from ${t}`)).length, table).toBeGreaterThan(0);
       expect(await run(b, sql`select 1 from ${t}`), table).toEqual([]);
+      // И не меняет: строк чужой организации для неё нет; журнал не меняет никто.
+      const touch = [
+        sql`delete from ${t} where org_id = ${a.orgId} returning 1`,
+        sql`update ${t} set contractor_id = contractor_id where org_id = ${a.orgId} returning 1`,
+      ];
+      for (const q of table === 'employee_substitutions' ? touch.slice(0, 1) : touch) {
+        const rows = await run(b, q).catch((e: { cause?: { code?: string } }) => {
+          // Нет права на столбец или на удаление — тоже «не меняет».
+          expect(e.cause?.code, table).toBe('42501');
+          return [];
+        });
+        expect(rows, table).toEqual([]);
+      }
     }
     await expect(
       run(b, sql`insert into contractor_contacts (contractor_id, name) values (${cp.full}, 'х')`),

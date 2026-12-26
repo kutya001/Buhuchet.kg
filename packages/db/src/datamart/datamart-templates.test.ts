@@ -969,6 +969,54 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(dates).toEqual([...dates].sort());
   });
 
+  it('возврат по услуге и контрагент в архиве (версия 223, П1 и П8): «Выручка», «Проекты и разовые услуги» и «Должники»', async () => {
+    const [service] = await db.admin.db
+      .select({ id: oneOffServices.id })
+      .from(oneOffServices)
+      .where(eq(oneOffServices.orgId, b.orgId));
+    const revenue = async () =>
+      (await run('revenue', { year: '2026' }, b.orgId)).objs.find((x) => x.contractor_id === bCp)!;
+    const debtor = async () =>
+      (await run('debtors', { date: TODAY }, b.orgId)).objs.find((x) => x.contractor_id === bCp)!;
+    const row = async () =>
+      (
+        await run('projects-services', { date_from: '2026-10-01', date_to: '2026-10-31' }, b.orgId)
+      ).objs.find((x) => x.name === 'Услуга Б')!;
+    const before = await revenue();
+    const debt = await debtor();
+    expect(await row()).toMatchObject({ cost: 30_000, paid: 30_000, debt: 0 });
+    const [back] = await db.admin.db
+      .insert(oneOffServicePayments)
+      .values({
+        orgId: b.orgId,
+        serviceId: service!.id,
+        amount: 10_000,
+        paidOn: '2026-10-20',
+        back: true,
+        note: 'Не сделали',
+      })
+      .returning({ id: oneOffServicePayments.id });
+    const status = (serviceStatus: 'archived' | 'active') =>
+      db.admin.db.update(contractors).set({ serviceStatus }).where(eq(contractors.id, bCp));
+    await status('archived');
+    try {
+      const after = await revenue();
+      expect([num(after.svc), num(after.total)]).toEqual([
+        num(before.svc) - 10_000,
+        num(before.total) - 10_000,
+      ]);
+      expect(await row()).toMatchObject({ cost: 30_000, paid: 20_000, debt: 10_000 });
+      // Долг архивного остаётся в списке — с пометкой.
+      const archived = await debtor();
+      expect(num(archived.debt)).toBe(num(debt.debt));
+      expect(Object.values(archived)).toContain(`${B_NAME} (в архиве)`);
+    } finally {
+      // Другие тесты читают организацию Б без возврата и вне архива.
+      await status('active');
+      await db.admin.db.delete(oneOffServicePayments).where(eq(oneOffServicePayments.id, back!.id));
+    }
+  });
+
   it('возврат по проекту (аудит 06.12, Н-84; прототип v200): «Выручка по контрагентам» и «Проекты и разовые услуги» вычитают его из оплаченного — как «Аналитика» на «Главной»', async () => {
     const [project] = await db.admin.db
       .select({ id: projects.id })

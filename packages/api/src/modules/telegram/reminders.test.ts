@@ -519,4 +519,52 @@ describe.skipIf(!databaseAvailable())('Напоминания и сообщен�
       clock.set('2026-10-19T03:00:00Z');
     }
   });
+
+  it('проект на паузе (версия 223, П9) о своих задачах не напоминает, снятый с паузы — снова', async () => {
+    const [project] = await f.t.admin.db
+      .insert(schema.projects)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cpAcc,
+        name: 'Восстановление учёта',
+        startsOn: '2026-10-01',
+        endsOn: '2027-12-31',
+        leadEmployeeId: employee('acc-a'),
+        status: 'in_progress',
+      })
+      .returning({ id: schema.projects.id });
+    await f.t.admin.db.insert(schema.tasks).values({
+      orgId: f.a.orgId,
+      title: 'Задача проекта на паузе',
+      categoryCode: 'КАТ-001',
+      contractorId: cpAcc,
+      projectId: project!.id,
+      executorEmployeeId: employee('acc-a'),
+      authorEmployeeId: employee('chief-a'),
+      dueDate: '2026-11-16',
+      confirm: false,
+    });
+    const run = async (day: string) => {
+      clock.set(`${day}T03:00:00Z`);
+      const before = to(CHAT.acc).length;
+      await telegramRemindersJob(BASE, noPause).run(deps, clock.now());
+      await telegramSendJob(noPause).run(deps, clock.now());
+      return to(CHAT.acc).slice(before).join('\n');
+    };
+    const pause = (values: Partial<typeof schema.projects.$inferInsert>) =>
+      f.t.admin.db.update(schema.projects).set(values).where(eq(schema.projects.id, project!.id));
+    try {
+      await pause({
+        status: 'paused',
+        pausedFrom: 'in_progress',
+        pausedOn: '2026-11-18',
+        pauseReason: 'Ждём документы',
+      });
+      expect(await run('2026-11-19')).not.toContain('Задача проекта на паузе');
+      await pause({ status: 'in_progress', pausedFrom: null, pausedOn: null, pauseReason: null });
+      expect(await run('2026-11-20')).toContain('Задача проекта на паузе');
+    } finally {
+      clock.set('2026-10-19T03:00:00Z');
+    }
+  });
 });
