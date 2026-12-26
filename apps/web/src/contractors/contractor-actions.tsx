@@ -17,7 +17,7 @@ import {
 } from '@buhuchet/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { api, callApi } from '../api-client';
+import { api, ApiFailure, callApi } from '../api-client';
 import { useEnablePages } from '../contractor-page/page-box';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useFinanceRefresh } from '../finance/finance-data';
@@ -40,11 +40,12 @@ import { BulkParamsDialog } from './bulk-params-dialog';
 import { closeContractorCard, openContractorCard, useContractorCardRequest } from './card-store';
 import { ContractorCardWindow, type ContractorCardProps } from './contractor-card';
 import { contractorMove } from './contractor-board';
-import { formOptionsQuery, useContractorsRefresh } from './contractor-data';
+import { contractorQuery, formOptionsQuery, useContractorsRefresh } from './contractor-data';
 import { EditContractorDialog, type BaseChanges } from './contractor-edit';
 import { NewContractorDialog } from './contractor-form';
 import { RegdocsDialog } from './contractor-regdocs';
 import type { RegdocsPrefill } from './contractor-regdocs-model';
+import type { ReregPrefill } from './contractor-rereg-model';
 import {
   archivedReceiptEntries,
   contractorMenuEntries,
@@ -68,6 +69,7 @@ type CardActions = Pick<
 interface NewContractorSlot {
   kind: ContractorKind;
   pre?: RegdocsPrefill;
+  rereg?: ReregPrefill;
 }
 
 /** «Изменить» карточку или её запланированную перемену. */
@@ -177,8 +179,20 @@ export function useContractorActions(): {
   } | null>(null);
   const client = useQueryClient();
   const [create, setCreate] = useState<DialogSlot<NewContractorSlot> | null>(null);
-  const [regdocs, setRegdocs] = useState<DialogSlot<null> | null>(null);
+  const [regdocs, setRegdocs] = useState<DialogSlot<ReregPrefill | null> | null>(null);
   const [oneOff, setOneOff] = useState<DialogSlot<{ id: string; name: string }> | null>(null);
+
+  // «Перерегистрация (новый ИНН)»: форма заполняется по свежей карточке; место в пакете у пары одно.
+  const reregister = (id: string) =>
+    client
+      .fetchQuery({ ...contractorQuery(id), staleTime: 0 })
+      .then((old) => setCreate(openSlot<NewContractorSlot>({ kind: old.kind, rereg: { old } })))
+      .catch((e: unknown) =>
+        toast(errorText(e instanceof ApiFailure ? e.error : { code: 'unknown', message: '' }), {
+          icon: 'alert',
+          bad: true,
+        }),
+      );
 
   const removeNow = async (c: { id: string; name: string }) => {
     const res = await callApi(() => api.api.contractors[':id'].$delete({ param: { id: c.id } }));
@@ -239,6 +253,7 @@ export function useContractorActions(): {
           ),
         pick: () => openContractorCard({ id: c.id }, 'pick'),
         remove: () => setRemove({ id: c.id, name: c.name }),
+        rereg: () => void reregister(c.id),
       },
     });
 
@@ -280,6 +295,7 @@ export function useContractorActions(): {
           archived: c.serviceStatus === 'archived',
           oneoff: c.kind === 'oneoff',
           hasReports: c.hasReports,
+          reregistered: c.reregistered,
         },
         s ? service.actions(serviceOf(c), s) : [],
         true,
@@ -529,8 +545,16 @@ export function useContractorActions(): {
           open={create.open}
           kind={create.data.kind}
           pre={create.data.pre}
+          rereg={create.data.rereg}
+          onRegdocs={(state) => {
+            const { rereg } = create.data;
+            setCreate(closeSlot);
+            if (rereg) setRegdocs(openSlot<ReregPrefill | null>({ old: rereg.old, state }));
+          }}
           onClose={() => setCreate(closeSlot)}
-          onCreated={(c) => openContractorCard({ id: c.id })}
+          onCreated={(c) =>
+            openContractorCard({ id: c.id }, c.rereg && c.kind === 'regular' ? 'pick' : undefined)
+          }
           onUnarchived={(c) => openContractorCard({ id: c.id })}
         />
       ) : null}
@@ -575,7 +599,14 @@ export function useContractorActions(): {
           onClose={() => setRegdocs(closeSlot)}
           onFill={(pre) => {
             setRegdocs(closeSlot);
-            setCreate(openSlot<NewContractorSlot>({ kind: 'regular', pre }));
+            const rereg = regdocs.data;
+            setCreate(
+              openSlot<NewContractorSlot>({
+                kind: rereg?.old.kind ?? 'regular',
+                pre,
+                ...(rereg ? { rereg } : {}),
+              }),
+            );
           }}
           onOpen={(id) => {
             setRegdocs(closeSlot);
@@ -593,7 +624,8 @@ export function useContractorActions(): {
     // Пакет заполнен — вместо формы окно «В пакете нет свободных мест» (прототип v152: addCpDlg → seatOk).
     newContractor: (kind: ContractorKind = 'regular') =>
       void seat.ask().then((ok) => ok && setCreate(openSlot<NewContractorSlot>({ kind }))),
-    regdocs: () => void seat.ask().then((ok) => ok && setRegdocs(openSlot(null))),
+    regdocs: () =>
+      void seat.ask().then((ok) => ok && setRegdocs(openSlot<ReregPrefill | null>(null))),
     setRate: fee.rate,
     card,
     dialogs,

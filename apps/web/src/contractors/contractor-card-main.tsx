@@ -49,6 +49,7 @@ import { ContractorListsBoxes } from './contractor-lists';
 import { GkedNotesView } from './contractor-fields';
 import { serviceScaleSteps } from './contractor-menu';
 import { ServicePlanNote } from './service-actions';
+import { ReregPlates } from './contractor-rereg';
 import { InfoJournal, PlannedChanges } from './since';
 import { servicePeriodsText } from './service-periods-text';
 import { type ContractorCardProps, type ContractorCardTab } from './contractor-card';
@@ -320,6 +321,7 @@ export function MainTab({
         }
       />
       <HotPlates t={t} c={c} tabs={tabs} onTab={onTab} />
+      <ReregPlates c={c} />
       <PlannedChanges c={c} onEdit={onEdit} onPick={onPick} />
       {regular || c.gked ? <GkedNotesView notes={c.gkedNotes} /> : null}
       <Box>

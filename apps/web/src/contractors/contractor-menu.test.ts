@@ -23,6 +23,7 @@ const cp = (over: Partial<MenuContractor> = {}): MenuContractor => ({
   archived: false,
   oneoff: false,
   hasReports: false,
+  reregistered: false,
   ...over,
 });
 
@@ -32,6 +33,7 @@ const run = () => ({
   responsible: vi.fn(),
   pick: vi.fn(),
   remove: vi.fn(),
+  rereg: vi.fn(),
 });
 
 const SERVICE: ActionEntry[] = [
@@ -55,6 +57,7 @@ describe('меню контрагента', () => {
       'Подобрать отчёты',
       '—',
       'Приостановить обслуживание',
+      'Перерегистрация (новый ИНН)',
       'В архив',
       '—',
       'Удалить',
@@ -104,7 +107,15 @@ describe('меню контрагента', () => {
       labels(
         contractorMenuEntries({ c: cp({ oneoff: true }), rights: ALL, t, run: run(), service: [] }),
       ),
-    ).toEqual(['Открыть карточку', 'Изменить', 'Сменить ответственного', '—', 'Удалить']);
+    ).toEqual([
+      'Открыть карточку',
+      'Изменить',
+      'Сменить ответственного',
+      '—',
+      'Перерегистрация (новый ИНН)',
+      '—',
+      'Удалить',
+    ]);
     const back: ActionEntry[] = [
       { id: 'unarchive', label: 'Вернуть из архива', icon: 'refresh', run: () => {} },
     ];
@@ -126,7 +137,35 @@ describe('меню контрагента', () => {
       labels(
         contractorMenuEntries({ c: cp(), rights: ALL, t, run: run(), service: [], card: true }),
       ),
-    ).toEqual(['Изменить', 'Сменить ответственного', '—', 'Удалить']);
+    ).toEqual([
+      'Изменить',
+      'Сменить ответственного',
+      '—',
+      'Перерегистрация (новый ИНН)',
+      '—',
+      'Удалить',
+    ]);
+  });
+
+  it('«Перерегистрация» — с обоими правами, пока у карточки нет новой; связанную не удалить', () => {
+    const list = (over: Partial<ContractorRights>, c = cp()) =>
+      contractorMenuEntries({
+        c,
+        rights: { ...ALL, ...over },
+        t,
+        run: run(),
+        service: SERVICE,
+      });
+    expect(item(list({}), 'rereg')).toMatchObject({ sub: 'Новая карточка вместо старой' });
+    expect(item(list({ createCp: false }), 'rereg')).toBeUndefined();
+    expect(item(list({ cpArchive: false }), 'rereg')).toBeUndefined();
+    const linked = list({}, cp({ reregistered: true }));
+    expect(item(linked, 'rereg')).toBeUndefined();
+    expect(item(linked, 'delete')).toMatchObject({
+      disabled: true,
+      reason: 'Карточка связана перерегистрацией — её можно только отправить в архив',
+    });
+    expect(item(list({}, cp({ archived: true })), 'rereg')).toBeUndefined();
   });
 });
 

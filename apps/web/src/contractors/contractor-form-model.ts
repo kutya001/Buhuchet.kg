@@ -31,6 +31,7 @@ import type {
   UpdateContractorRequest,
 } from '@buhuchet/shared';
 import type { BenefitChoice } from './benefit-pick';
+import type { ReregField } from './contractor-rereg-model';
 import type { GkedValue } from './gked-pick';
 import { EMPTY_RATES, reportsOf, type EnRow, type RateState } from './rate-rows';
 import {
@@ -68,7 +69,8 @@ export type FormField =
   | 'responsibleEmployeeId'
   | 'tariff'
   | 'startDate'
-  | 'contractDate';
+  | 'contractDate'
+  | ReregField;
 
 /** Раздел поля: при ошибке на телефоне форма переходит на его шаг. */
 export const FIELD_SECTION: Readonly<Record<FormField, FormSection>> = {
@@ -88,6 +90,9 @@ export const FIELD_SECTION: Readonly<Record<FormField, FormSection>> = {
   tariff: 3,
   startDate: 3,
   contractDate: 3,
+  'rereg.from': 1,
+  till: 1,
+  reregReason: 1,
 };
 
 /** Поля «Изменить»: ещё день оплаты обслуживания и причина изменения даты начала. */

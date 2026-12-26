@@ -11,6 +11,11 @@ export const CONTRACTOR_REREG_TEXTS = {
   'cp.menu.rereg': { ru: 'Перерегистрация (новый ИНН)', section: M },
   'cp.menu.rereg_sub': { ru: 'Новая карточка вместо старой', section: M },
   // ── Форма ──
+  'rereg.sub': {
+    ru: 'Введите ИНН, название, форму, УГНС и режим новой фирмы',
+    section: F,
+  },
+  'rereg.start_hint': { ru: 'По месяцу из блока «Старая карточка»', section: F },
   'rereg.old': { ru: 'Старая карточка: {name}', section: F },
   'rereg.regdocs': { ru: 'Заполнить из свидетельства', section: F },
   'rereg.from': { ru: 'Обслуживать с месяца', section: F },

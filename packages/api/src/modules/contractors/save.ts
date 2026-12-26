@@ -337,7 +337,7 @@ export async function createContractorIn(
     // по умолчанию и без поля — «Полный месяц» (прототип v86, docs/deviations.md#О-78).
     firstMonthMode: body.firstMonthMode ?? 'full',
     feeDay: body.feeDay ?? rereg?.old.feeDay ?? DEFAULT_FEE_DAY,
-    paysTo: body.paysTo,
+    paysTo: rereg?.old.paysTo ?? body.paysTo,
     gkedConfirmation: null,
     socfundFlags: {},
     socfundTariff: null,

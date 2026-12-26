@@ -47,6 +47,9 @@ describe('Удаление контрагента', () => {
     expect(contractorDeleteRefusal({ reports: 0, money: 1, projects: 1, linked: false })).toBe(
       'has_money',
     );
+    expect(contractorDeleteRefusal({ reports: 0, money: 0, projects: 0, linked: true })).toBe(
+      'linked',
+    );
     expect(contractorDeleteRefusal({ reports: 0, money: 0, projects: 3, linked: false })).toBe(
       'has_projects',
     );

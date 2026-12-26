@@ -9,6 +9,8 @@ export interface MenuContractor {
   archived: boolean;
   oneoff: boolean;
   hasReports: boolean;
+  /** Уже есть новая карточка с новым ИНН. */
+  reregistered: boolean;
 }
 
 /** Права сотрудника, от которых зависят пункты меню контрагента. */
@@ -24,6 +26,8 @@ export interface ContractorMenuRun {
   responsible: () => void;
   pick: () => void;
   remove: () => void;
+  /** «Перерегистрация (новый ИНН)». */
+  rereg: () => void;
 }
 
 /**
@@ -91,7 +95,19 @@ export function contractorMenuEntries({
     const remind = fee.filter((e) => !('separator' in e) && e.id === 'fee-remind');
     items.push(...fee.filter((e) => !remind.includes(e)), ...projects, ...remind);
   } else items.push(...taxIn, ...fee);
-  if (service.length) items.push({ id: 'sep-service', separator: true }, ...service);
+  // «Перерегистрация (новый ИНН)» — перед «В архив» (доработки 26.12.2026, П6).
+  const around: ActionEntry[] = [...service];
+  if (!c.archived && !c.reregistered && rights.createCp && rights.cpArchive) {
+    const at = around.findIndex((e) => !('separator' in e) && e.id === 'archive');
+    around.splice(at < 0 ? around.length : at, 0, {
+      id: 'rereg',
+      label: t('cp.menu.rereg'),
+      sub: t('cp.menu.rereg_sub'),
+      icon: 'repeat',
+      run: run.rereg,
+    });
+  }
+  if (around.length) items.push({ id: 'sep-service', separator: true }, ...around);
   items.push(...refund);
   if (!c.archived && rights.cpArchive) {
     items.push(
@@ -102,7 +118,11 @@ export function contractorMenuEntries({
         icon: 'trash',
         danger: true,
         run: run.remove,
-        ...(c.hasReports ? { disabled: true, reason: t('cp.menu.delete_has_reports') } : {}),
+        ...(c.reregistered
+          ? { disabled: true, reason: t('err.contractor_in_use.linked') }
+          : c.hasReports
+            ? { disabled: true, reason: t('cp.menu.delete_has_reports') }
+            : {}),
       },
     );
   }
@@ -134,6 +154,7 @@ export const menuContractorOf = (r: ContractorRow): MenuContractor => ({
   archived: r.serviceStatus === 'archived',
   oneoff: r.kind === 'oneoff',
   hasReports: r.hasReports,
+  reregistered: r.reregistered,
 });
 
 /**

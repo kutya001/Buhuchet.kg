@@ -181,7 +181,14 @@ const isMonth = (v: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** Подпись поля в окне. */
-export const paramLabel = (t: Translate, p: CpParam) => t(`cp.params.label.${p}`);
+export const paramLabel = (t: Translate, p: CpParam) =>
+  t(
+    p === 'benOn'
+      ? 'cp.params.label.ben_on'
+      : p === 'benOff'
+        ? 'cp.params.label.ben_off'
+        : `cp.params.label.${p}`,
+  );
 
 /** Параметр в «Пропускаются» — до двоеточия подписи (прототип `d.l.split(':')[0]`). */
 export const paramShort = (t: Translate, p: CpParam) => paramLabel(t, p).split(':')[0]!;
