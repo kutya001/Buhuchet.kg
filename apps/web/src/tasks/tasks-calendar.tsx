@@ -82,9 +82,9 @@ export function TasksCalendarTab() {
 function TaskSliceList({ sel, q, tasks }: { sel: SliceSel; q: CalSliceQuery; tasks: TaskActions }) {
   const t = useT();
   const labels = useGridLabels('task.count');
-  const columns = useMemo(() => taskColumns(t), [t]);
+  const { search, clearSearch, access, acting } = useShell();
+  const columns = useMemo(() => taskColumns(t, acting), [t, acting]);
   const view = useViewSettings('tasks.cal');
-  const { search, clearSearch, access } = useShell();
   const qKey = JSON.stringify(q);
   const extra = useMemo(
     () => ({ tab: 'cal' as const, ...(JSON.parse(qKey) as CalSliceQuery) }),

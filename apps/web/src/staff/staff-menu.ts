@@ -11,6 +11,7 @@ export interface StaffMenuRun {
   block: (e: Employee) => void;
   unblock: (e: Employee) => void;
   handover: (e: Employee) => void;
+  substitute: (e: Employee) => void;
 }
 
 /**
@@ -64,11 +65,24 @@ export function staffMenu({
             run: () => run.handover(e),
           },
         ];
-    if (!e.manageable) return [...open, ...edit, ...handover];
+    // «Назначить заместителя» (версия 223, П4; прототип depActs) — у любого незаблокированного.
+    const substitute: ActionEntry[] = e.active
+      ? [
+          {
+            id: 'substitute',
+            label: t('staff.dep.assign'),
+            sub: t('staff.dep.assign_sub'),
+            icon: 'users',
+            run: () => run.substitute(e),
+          },
+        ]
+      : [];
+    if (!e.manageable) return [...open, ...edit, ...handover, ...substitute];
     return [
       ...open,
       ...edit,
       ...handover,
+      ...substitute,
       {
         id: 'change-role',
         label: t('staff.action.change_role'),

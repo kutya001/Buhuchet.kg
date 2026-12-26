@@ -38,6 +38,7 @@ import { useViewSettings } from '../lists/view-settings';
 import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
 import { moduleHref, tabHref } from '../shell/modules';
+import { withActing } from '../staff/acting';
 import { useMassAssign } from './mass-assign';
 import { useReportActions, useReportAddRequest } from './report-actions';
 import { isPlateFilter, plateFilters, type PlateFilter } from './report-plates';
@@ -192,7 +193,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   const preset = usePresetFilters('reports', tab);
   const labels = useGridLabels('report.count');
   const phone = useMediaQuery(PHONE_QUERY);
-  const { search, clearSearch, access } = useShell();
+  const { search, clearSearch, access, acting } = useShell();
   const summary = useQuery(reportSummaryQuery);
   const s = summary.data;
   const waiting = tab === 'waiting';
@@ -203,20 +204,24 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
     () =>
       reportColumns(t, {
         waiting,
+        acting,
         confirm: access.reportConfirm,
         waitDays: s?.waitDays ?? 3,
         phone,
         taxpay,
         quick: stepQuick,
       }),
-    [t, waiting, access.reportConfirm, s?.waitDays, phone, taxpay, stepQuick],
+    [t, waiting, acting, access.reportConfirm, s?.waitDays, phone, taxpay, stepQuick],
   );
   // Телефон (прототип v141): короткая карточка отчёта.
   const phoneCard = useMemo(
     () => reportShortCard(t, { confirm: access.reportConfirm, quick: stepQuick }),
     [t, access.reportConfirm, stepQuick],
   );
-  const defaultVisible = useMemo(() => reportDefaultVisible(waiting, taxpay), [waiting, taxpay]);
+  const defaultVisible = useMemo(
+    () => withActing(reportDefaultVisible(waiting, taxpay), acting),
+    [waiting, taxpay, acting],
+  );
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('reports');
   const quick = useReportQuick();
@@ -261,12 +266,13 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
   const mass = useMassAssign();
   useReportAddRequest({ adhoc: reports.newReport, mass: mass.open });
 
+  const actingIds = useMemo(() => acting.map((x) => x.id), [acting]);
   // Плашка с другой вкладки: фильтр на «Все отчёты» и адрес без `?plate=`.
   useEffect(() => {
     if (tab !== 'all' || !s || !isPlateFilter(plateParam)) return;
-    setFilters(plateFilters(plateParam, s.month));
+    setFilters(plateFilters(plateParam, s.month, actingIds));
     router.replace(tabHref('reports', 'all'), { scroll: false });
-  }, [tab, s, plateParam, setFilters, router]);
+  }, [tab, s, plateParam, actingIds, setFilters, router]);
 
   // Ссылка «Открыть» из сообщения бота: карточка отчёта и адрес без `?report=`.
   const openLinked = useEffectEvent((value: string) => {
@@ -280,7 +286,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
 
   const goPlate = (plate: PlateFilter) => {
     if (!s) return;
-    if (tab === 'all') setFilters(plateFilters(plate, s.month));
+    if (tab === 'all') setFilters(plateFilters(plate, s.month, actingIds));
     else router.push(`${tabHref('reports', 'all')}?plate=${plate}`);
   };
   const goTab = (to: ReportListTab) => {
@@ -318,6 +324,22 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
           on: wk,
           onClick: toggleWeek,
         },
+        // «Замещаю» (версия 223, П4): несданные отчёты отсутствующих; ещё раз — снять фильтр.
+        ...(acting.length
+          ? [
+              {
+                id: 'dep',
+                icon: 'users',
+                color: 'blue',
+                label: t('staff.dep.col'),
+                value: formatCount(s.acting),
+                sub: t('staff.dep.plate_reports'),
+                on: tab === 'all' && !!list.filters.acting,
+                onClick: () =>
+                  tab === 'all' && list.filters.acting ? setFilters({}) : goPlate('acting'),
+              } satisfies PlateProps,
+            ]
+          : []),
         ...(access.reportConfirm
           ? [
               {

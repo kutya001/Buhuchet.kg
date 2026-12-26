@@ -48,7 +48,8 @@ const NO_ACCESS: ShellAccess = {
   feature: () => false,
 };
 
-const NOBODY: ShellState['acting'] = [];
+/** Никого не замещает: одна и та же ссылка, чтобы списки не перерисовывались. */
+export const NOBODY: ShellState['acting'] = [];
 
 export const ShellContext = createContext<ShellState>({
   search: '',

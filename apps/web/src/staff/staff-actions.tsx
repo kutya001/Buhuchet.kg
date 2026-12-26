@@ -6,6 +6,7 @@ import {
   type Employee,
   type PhoneCodes,
   type RoleListItem,
+  type Substitutions,
 } from '@buhuchet/shared';
 import {
   buttonClass,
@@ -30,9 +31,16 @@ import { EmployeeCard } from './employee-card';
 import { ChangeRoleDialog, EditEmployeeDialog, NewEmployeeDialog } from './employee-forms';
 import { HandoverDialog } from './handover-dialog';
 import { visibleRows } from './handover-model';
-import { allRolesQuery, handoverQuery, phoneCodesQuery, useStaffRefresh } from './staff-data';
+import {
+  allRolesQuery,
+  handoverQuery,
+  phoneCodesQuery,
+  substitutionsQuery,
+  useStaffRefresh,
+} from './staff-data';
 import { staffMove } from './staff-board';
 import { canEditEmployee, staffMenu } from './staff-menu';
+import { SubstitutionDialog } from './substitutions';
 
 /** «Передать дела»; `block` — вместе с блокировкой («Передать и заблокировать»). */
 interface HandoverSlot {
@@ -91,6 +99,10 @@ export function useStaffActions(): {
   const [askBlock, setAskBlock] = useState<Employee | null>(null);
   const [askRole, setAskRole] = useState<{ employee: Employee; to: BoardValue } | null>(null);
   const [handover, setHandover] = useState<DialogSlot<HandoverSlot> | null>(null);
+  const [substitute, setSubstitute] = useState<DialogSlot<{
+    employee: Employee;
+    candidates: Substitutions['candidates'];
+  }> | null>(null);
   const [reset, setReset] = useState<{ employee: Employee; password: string } | null>(null);
   // Сотрудники, по которым запрос ещё идёт: повторное действие над ними не шлёт второй запрос
   // (иначе окно могло бы показать уже недействительный временный пароль).
@@ -196,6 +208,13 @@ export function useStaffActions(): {
     else toast(t('err.handover_empty'), { icon: 'check' });
   };
 
+  const assignSubstitute = async (e: Employee) => {
+    const data = await load(e.id, () =>
+      client.fetchQuery({ ...substitutionsQuery(e.id), staleTime: 0 }),
+    );
+    if (data) setSubstitute(openSlot({ employee: e, candidates: data.candidates }));
+  };
+
   // В карточке — свежая запись (версия для «Заблокировать»); в списке — строка списка.
   const run = {
     open: (e: Employee) => setCard(openSlot(e)),
@@ -205,6 +224,7 @@ export function useStaffActions(): {
     block: (e: Employee) => void handOver(e, true),
     unblock: (e: Employee) => void setActive(e, true),
     handover: (e: Employee) => void handOver(e, false),
+    substitute: (e: Employee) => void assignSubstitute(e),
   };
   const isOwner = editor?.isOwner ?? false;
   const actions = staffMenu({ canManage, isOwner, employeeId, t, run });
@@ -236,6 +256,16 @@ export function useStaffActions(): {
             void client.invalidateQueries({ queryKey: ['tasks'] });
             void client.invalidateQueries({ queryKey: ['projects'] });
           }}
+        />
+      ) : null}
+      {substitute ? (
+        <SubstitutionDialog
+          key={`substitute-${substitute.n}`}
+          person={substitute.data.employee}
+          mode={{ kind: 'assign' }}
+          candidates={substitute.data.candidates}
+          open={substitute.open}
+          onClose={() => setSubstitute(closeSlot)}
         />
       ) : null}
       {role ? (

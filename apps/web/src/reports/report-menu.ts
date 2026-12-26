@@ -46,6 +46,8 @@ export type ReportMenuRow = ReportRow & { superseded?: boolean };
  */
 export interface ReportActor {
   employeeId: string | null;
+  /** Кого он сегодня замещает (версия 223, П4). */
+  actingFor?: readonly string[];
   isOwner: boolean;
   confirmOn: boolean;
   filesOn: boolean;

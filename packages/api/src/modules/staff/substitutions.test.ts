@@ -1,15 +1,18 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { addDays, bishkekDate } from '@buhuchet/domain';
-import { ApiError, ContractorList, MeResponse, Substitutions, TaskList } from '@buhuchet/shared';
+import {
+  ApiError,
+  ContractorList,
+  ContractorSummary,
+  EmployeeList,
+  MeResponse,
+  Substitutions,
+  TaskList,
+} from '@buhuchet/shared';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import {
-  apiRequest,
-  createStaffFixture,
-  signIn,
-  TEST_PASSWORD,
-} from '../../testing';
+import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 import { substitutionsJob } from './substitutions-job';
 
 /**
@@ -67,9 +70,11 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
     ...patch,
   });
   const assign = async (absent: string, substitute: string, patch: object = {}) =>
-    (await ok(
-      await call('POST', `staff/${idOf(absent)}/substitutions`, owner, plan(substitute, patch)),
-    ))[0]!;
+    (
+      await ok(
+        await call('POST', `staff/${idOf(absent)}/substitutions`, owner, plan(substitute, patch)),
+      )
+    )[0]!;
   const bells = async (login: string) =>
     (
       await f.t.admin.db
@@ -77,10 +82,7 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
         .from(schema.bellNotifications)
         .innerJoin(schema.employees, eq(schema.employees.userId, schema.bellNotifications.userId))
         .where(
-          and(
-            eq(schema.employees.id, idOf(login)),
-            eq(schema.bellNotifications.event, 'stand_in'),
-          ),
+          and(eq(schema.employees.id, idOf(login)), eq(schema.bellNotifications.event, 'stand_in')),
         )
         .orderBy(asc(schema.bellNotifications.createdAt), asc(schema.bellNotifications.id))
     ).map((x) => x.text);
@@ -113,9 +115,9 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
   it('в дни замещения заместитель видит и ведёт чужие дела, после «Завершить» — уже нет', async () => {
     const cp = await contractor('acc-a');
     const own = async () =>
-      ContractorList.parse(await (await call('GET', 'contractors?tab=mine', senior)).json()).items.map(
-        (r) => r.id,
-      );
+      ContractorList.parse(
+        await (await call('GET', 'contractors?tab=mine', senior)).json(),
+      ).items.map((r) => r.id);
     expect((await call('GET', `contractors/${cp.id}`, senior)).status).toBe(404);
     expect(await own()).not.toContain(cp.id);
 
@@ -127,6 +129,21 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
     expect(me.employee!.actingFor).toEqual([
       { id: idOf('acc-a'), name: expect.any(String), to: TO },
     ]);
+    // Столбец и плашка «Замещаю», строка под именем в списке сотрудников.
+    const by = await call(
+      'GET',
+      `contractors?filters=${encodeURIComponent(JSON.stringify({ acting: { type: 'enum', vals: [idOf('acc-a')] } }))}`,
+      senior,
+    );
+    expect(ContractorList.parse(await by.json()).items.map((r) => r.id)).toEqual([cp.id]);
+    const summary = ContractorSummary.parse(
+      await (await call('GET', 'contractors/summary', senior)).json(),
+    );
+    expect(summary.acting).toBe(1);
+    const staff = EmployeeList.parse(await (await call('GET', 'staff?size=all', owner)).json());
+    const standIn = (login: string) => staff.items.find((e) => e.id === idOf(login))!.standIn;
+    expect(standIn('acc-a')).toMatchObject({ kind: 'away', to: TO });
+    expect(standIn('senior-a')).toMatchObject({ kind: 'acting', names: [expect.any(String)] });
     // Ответственный в данных не меняется, и сам отсутствующий дела видит.
     const [after] = await f.t.admin.db
       .select()
@@ -195,8 +212,7 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
         dueDate: '2026-10-20',
       })
       .returning();
-    const done = () =>
-      call('POST', `tasks/${task!.id}/done`, senior, {});
+    const done = () => call('POST', `tasks/${task!.id}/done`, senior, {});
     expect((await done()).status).not.toBe(200);
     await assign('acc-a', 'senior-a');
     const list = TaskList.parse(await (await call('GET', 'tasks?tab=mine', senior)).json());
@@ -248,7 +264,9 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
       }),
     );
     expect((await bells('acc-a')).join('\n')).toContain('он сам в отпуске');
-    const [third] = await ok(await call('POST', `staff/${idOf('acc-a')}/substitutions`, acc, again));
+    const [third] = await ok(
+      await call('POST', `staff/${idOf('acc-a')}/substitutions`, acc, again),
+    );
     const [recalled] = await ok(
       await call('POST', `staff/substitutions/${third!.id}/end`, acc, { version: third!.version }),
     );
@@ -286,9 +304,8 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
     const row = await assign('acc-a', 'senior-a');
     expect((await call('GET', `staff/${idOf('acc-a')}/substitutions`, ownerB)).status).toBe(404);
     expect(
-      (
-        await call('POST', `staff/substitutions/${row.id}/end`, ownerB, { version: row.version })
-      ).status,
+      (await call('POST', `staff/substitutions/${row.id}/end`, ownerB, { version: row.version }))
+        .status,
     ).toBe(404);
   });
 
@@ -301,7 +318,10 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
     const res = await call('POST', `staff/${hr!.id}/block`, owner, { version: hr!.version });
     expect(res.status, await res.clone().text()).toBe(200);
     const [row] = await ok(await call('GET', `staff/${idOf('acc-a')}/substitutions`, owner));
-    expect(row).toMatchObject({ status: 'ended', endReason: expect.stringContaining('заблокирован') });
+    expect(row).toMatchObject({
+      status: 'ended',
+      endReason: expect.stringContaining('заблокирован'),
+    });
     expect((await bells('acc-a')).join('\n')).toContain('заблокирован');
   });
 

@@ -64,6 +64,7 @@ import {
   statusName,
   statusPillView,
 } from '../status/status-view';
+import { ActingTag } from '../staff/acting';
 import { reportHistoryItem } from './report-history';
 import { reportFacts, type ReportActor } from './report-menu';
 import {
@@ -933,6 +934,7 @@ function CardBody({
           <>
             <Icon name="user" size="sm" />
             <span>{r.responsible?.shortName ?? '—'}</span>
+            <ActingTag of={[r.responsible?.id, r.contractor.responsibleId]} />
             {onResponsible ? (
               <button
                 type="button"

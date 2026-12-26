@@ -17,6 +17,7 @@ import { useListPage, type FetchListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
+import { withActing } from '../staff/acting';
 import { useTaskActions } from './task-actions';
 import {
   TASK_AUDIT,
@@ -79,11 +80,12 @@ export function TasksList({ tab }: { tab: TaskTab }) {
   const gridKey: GridKey = `tasks.${tab}`;
   const preset = usePresetFilters('tasks', tab);
   const labels = useGridLabels('task.count');
-  const columns = useMemo(() => taskColumns(t), [t]);
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('tasks');
   const summary = useQuery(taskSummaryQuery);
-  const { search, clearSearch, access } = useShell();
+  const { search, clearSearch, access, acting } = useShell();
+  const columns = useMemo(() => taskColumns(t, acting), [t, acting]);
+  const defaultVisible = useMemo(() => withActing(TASK_DEFAULT_VISIBLE, acting), [acting]);
   const fetchPage = useCallback<FetchListPage<TaskListRow>>(
     async (params) => {
       const res = await api.api.tasks.$get({ query: { ...params, tab } });
@@ -118,7 +120,7 @@ export function TasksList({ tab }: { tab: TaskTab }) {
     gridKey,
     columns,
     kanban,
-    defaultVisible: TASK_DEFAULT_VISIBLE,
+    defaultVisible,
     settings: view.settings,
     defaultSort: TASK_DEFAULT_SORT,
     search,
@@ -182,22 +184,42 @@ export function TasksList({ tab }: { tab: TaskTab }) {
 
   return (
     <div className="flex flex-col gap-3.5">
-      {plates ? (
+      {plates || acting.length ? (
         <Plates shown={stats.shown}>
-          <Plate
-            id="pend"
-            icon="hourglass"
-            color={s?.pending ? 'purple' : 'green'}
-            label={t('task.plate.pending')}
-            value={s ? formatCount(s.pending) : ''}
-            sub={
-              s?.pending
-                ? t('task.plate.pending_sub', { n: s.canConfirm })
-                : t('task.plate.pending_none')
-            }
-            on={pending}
-            onClick={() => list.setFilters(pending ? {} : PENDING_FILTER)}
-          />
+          {acting.length ? (
+            <Plate
+              id="dep"
+              icon="users"
+              color="blue"
+              label={t('staff.dep.col')}
+              value={s ? formatCount(s.acting) : ''}
+              sub={acting.map((x) => x.name).join(', ')}
+              on={!!list.filters.acting}
+              onClick={() =>
+                list.setFilters(
+                  list.filters.acting
+                    ? {}
+                    : { acting: { type: 'enum', vals: acting.map((x) => x.id) } },
+                )
+              }
+            />
+          ) : null}
+          {plates ? (
+            <Plate
+              id="pend"
+              icon="hourglass"
+              color={s?.pending ? 'purple' : 'green'}
+              label={t('task.plate.pending')}
+              value={s ? formatCount(s.pending) : ''}
+              sub={
+                s?.pending
+                  ? t('task.plate.pending_sub', { n: s.canConfirm })
+                  : t('task.plate.pending_none')
+              }
+              on={pending}
+              onClick={() => list.setFilters(pending ? {} : PENDING_FILTER)}
+            />
+          ) : null}
         </Plates>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
@@ -221,7 +243,7 @@ export function TasksList({ tab }: { tab: TaskTab }) {
       <DataGrid
         columns={columns}
         audit={TASK_AUDIT}
-        defaultVisible={TASK_DEFAULT_VISIBLE}
+        defaultVisible={defaultVisible}
         defaultSort={TASK_DEFAULT_SORT}
         settings={view.settings}
         onSettingsChange={view.save}

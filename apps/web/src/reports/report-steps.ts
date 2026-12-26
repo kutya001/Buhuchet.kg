@@ -1,4 +1,4 @@
-import { OPEN_REPORT_STATUSES, reportHasAmount, reportWaiting } from '@buhuchet/domain';
+import { isMineOf, OPEN_REPORT_STATUSES, reportHasAmount, reportWaiting } from '@buhuchet/domain';
 import type { IconName } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { payFirstWhy, reportReceivable } from '../money/report-money';
@@ -50,7 +50,11 @@ export interface ReportStepMoney {
 export function finScopeOpen(actor: ReportActor, r: ReportMenuRow): boolean {
   return (
     actor.finAll ||
-    (r.contractor.responsibleId !== null && r.contractor.responsibleId === actor.employeeId)
+    (!!actor.employeeId &&
+      isMineOf(
+        { employeeId: actor.employeeId, actingFor: actor.actingFor },
+        r.contractor.responsibleId,
+      ))
   );
 }
 

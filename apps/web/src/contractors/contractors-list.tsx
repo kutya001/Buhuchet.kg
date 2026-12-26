@@ -23,6 +23,7 @@ import { useViewSettings } from '../lists/view-settings';
 import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
+import { actingUntil, withActing } from '../staff/acting';
 import { openContractorCard } from './card-store';
 import { useContractorActions } from './contractor-actions';
 import { useContractorAddRequest } from './contractor-add';
@@ -105,7 +106,7 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   const contractorParam = useSearchParams().get('contractor');
   const gridKey: GridKey = `cps.${tab}`;
   const labels = useGridLabels('cp.count');
-  const { search, clearSearch, access } = useShell();
+  const { search, clearSearch, access, acting } = useShell();
   const fee = access.feature('fee') && access.can('fee');
   const kpi = access.feature('indicators') && access.can('kpiView');
   const free = access.feature('taxpay') && access.can('money');
@@ -121,13 +122,14 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   const columns = useMemo(
     () =>
       contractorColumns(t, {
+        acting,
         fee,
         kpi,
         free,
         setRate,
         audit: { tasks: auditTasks, projects: auditProjects, files: auditFiles, page: auditPage },
       }),
-    [t, fee, kpi, free, setRate, auditTasks, auditProjects, auditFiles, auditPage],
+    [t, acting, fee, kpi, free, setRate, auditTasks, auditProjects, auditFiles, auditPage],
   );
   const view = useViewSettings(gridKey);
   const stats = useModuleStats('cps');
@@ -154,7 +156,11 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
   // `cpKanban`, `show.resp`).
   const boardStaff = useQuery(boardResponsibleQuery(tab));
   const kanban = contractorKanban<ContractorRow>(t, boardStaff.data ?? [], cps.drop);
-  const defaultVisible = tab === 'debtors' ? DEBTORS_DEFAULT_VISIBLE : CONTRACTOR_DEFAULT_VISIBLE;
+  const defaultVisible = useMemo(
+    () =>
+      withActing(tab === 'debtors' ? DEBTORS_DEFAULT_VISIBLE : CONTRACTOR_DEFAULT_VISIBLE, acting),
+    [tab, acting],
+  );
   const defaultSort = tab === 'debtors' ? DEBTORS_DEFAULT_SORT : CONTRACTOR_DEFAULT_SORT;
   const list = useListPage({
     gridKey,
@@ -235,6 +241,26 @@ export function ContractorsList({ tab }: { tab: ContractorTab }) {
           sub: t(s.scopeAll ? 'cp.plate.active_all' : 'cp.plate.active_mine'),
           onClick: () => setFilters({}),
         },
+        // «Замещаю» (версия 223, П4): контрагенты отсутствующих; выбраны — отметка снимает фильтр.
+        ...(acting.length
+          ? [
+              {
+                id: 'dep',
+                icon: 'users',
+                color: 'blue',
+                label: t('staff.dep.col'),
+                value: formatCount(s.acting),
+                sub: actingUntil(acting, (x) => t('staff.dep.plate_until', x)),
+                on: !!filters.acting,
+                onClick: () =>
+                  setFilters(
+                    filters.acting
+                      ? {}
+                      : { acting: { type: 'enum', vals: acting.map((x) => x.id) } },
+                  ),
+              } satisfies PlateProps,
+            ]
+          : []),
         plate({
           id: 'noresp',
           icon: 'alert',

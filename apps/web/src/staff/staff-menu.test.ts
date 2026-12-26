@@ -37,6 +37,7 @@ const run = () => ({
   block: vi.fn(),
   unblock: vi.fn(),
   handover: vi.fn(),
+  substitute: vi.fn(),
 });
 const items = (list: readonly ActionEntry[]) =>
   list.filter((i): i is ActionItem => !('separator' in i));
@@ -53,30 +54,29 @@ describe('меню сотрудника', () => {
     expect(r.open).toHaveBeenCalledWith(e);
   });
 
-  it('у владельца организации — только «Открыть карточку», в карточке «Действий» нет', () => {
+  it('у владельца организации — «Открыть карточку» и «Назначить заместителя»', () => {
     const owner = employee({ isOwner: true });
     expect(
       labels(staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: run() })(owner)),
-    ).toEqual(['Открыть карточку']);
+    ).toEqual(['Открыть карточку', 'Назначить заместителя']);
     expect(
-      staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: run(), card: true })(
-        owner,
+      labels(
+        staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: run(), card: true })(
+          owner,
+        ),
       ),
-    ).toEqual([]);
+    ).toEqual(['Назначить заместителя']);
   });
 
-  it('сам владелец на своей строке может «Изменить» ФИО и телефон; в карточке «Действий» нет', () => {
+  it('сам владелец на своей строке может «Изменить» ФИО и телефон', () => {
     const r = run();
     const owner = employee({ id: ME, isOwner: true });
     const list = staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: r })(owner);
-    expect(labels(list)).toEqual(['Открыть карточку', 'Изменить']);
+    expect(labels(list)).toEqual(['Открыть карточку', 'Изменить', 'Назначить заместителя']);
     const edit = items(list)[1]!;
     expect(edit).toMatchObject({ label: 'Изменить', icon: 'edit' });
     edit.run();
     expect(r.edit).toHaveBeenCalledWith(owner);
-    expect(
-      staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: r, card: true })(owner),
-    ).toEqual([]);
   });
 
   it('кнопка «Изменить» в карточке: с правом — у любого не владельца и у себя; владельца — только сам он', () => {
@@ -96,12 +96,13 @@ describe('меню сотрудника', () => {
       'Открыть карточку',
       'Изменить',
       'Передать дела',
+      'Назначить заместителя',
       'Сменить роль',
       'Сбросить пароль',
       '—',
       'Заблокировать',
     ]);
-    const [, edit, , role, reset, block] = items(list);
+    const [, edit, , , role, reset, block] = items(list);
     expect(role).toMatchObject({ icon: 'shield' });
     expect(role!.disabled).toBeFalsy();
     expect(block).toMatchObject({ danger: true, icon: 'lock' });
@@ -127,6 +128,7 @@ describe('меню сотрудника', () => {
     })(employee());
     expect(labels(list)).toEqual([
       'Передать дела',
+      'Назначить заместителя',
       'Сменить роль',
       'Сбросить пароль',
       '—',
@@ -152,6 +154,7 @@ describe('меню сотрудника', () => {
       'Открыть карточку',
       'Изменить',
       'Передать дела',
+      'Назначить заместителя',
       'Сменить роль',
       '—',
       'Заблокировать',
@@ -166,6 +169,7 @@ describe('меню сотрудника', () => {
     });
     expect(labels(card(employee()))).toEqual([
       'Передать дела',
+      'Назначить заместителя',
       'Сменить роль',
       '—',
       'Заблокировать',
@@ -174,12 +178,12 @@ describe('меню сотрудника', () => {
 
   it('у себя и у того, кого вести нельзя, «Сменить роль», «Сбросить пароль» и «Заблокировать» скрыты', () => {
     const menu = staffMenu({ canManage: true, isOwner: true, employeeId: ME, t, run: run() });
-    const rest = ['Открыть карточку', 'Изменить', 'Передать дела'];
+    const rest = ['Открыть карточку', 'Изменить', 'Передать дела', 'Назначить заместителя'];
     expect(labels(menu(employee({ id: ME })))).toEqual(rest);
     // Сотрудник с правами «выдаёт только владелец» или с ролью шире своей: «Изменить» и передача
     // контрагентов (прототип: «Передать дела» — до проверки empLocked).
     expect(labels(menu(employee({ manageable: false })))).toEqual(rest);
-    expect(labels(menu(employee({ manageable: false, active: false })))).toEqual(rest);
+    expect(labels(menu(employee({ manageable: false, active: false })))).toEqual(rest.slice(0, 3));
     const card = staffMenu({
       canManage: true,
       isOwner: true,
@@ -188,7 +192,21 @@ describe('меню сотрудника', () => {
       run: run(),
       card: true,
     });
-    expect(labels(card(employee({ manageable: false })))).toEqual(['Передать дела']);
+    expect(labels(card(employee({ manageable: false })))).toEqual([
+      'Передать дела',
+      'Назначить заместителя',
+    ]);
+  });
+
+  it('«Назначить заместителя» открывает окно; заблокированному — нет', () => {
+    const r = run();
+    const e = employee();
+    const menu = staffMenu({ canManage: true, isOwner: false, employeeId: ME, t, run: r });
+    const item = items(menu(e)).find((i) => i.id === 'substitute')!;
+    expect(item.sub).toBe('На время отпуска или болезни');
+    item.run();
+    expect(r.substitute).toHaveBeenCalledWith(e);
+    expect(labels(menu(employee({ active: false })))).not.toContain('Назначить заместителя');
   });
 
   it('«Передать дела» открывает окно передачи', () => {

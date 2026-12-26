@@ -29,6 +29,7 @@ import { EmployeePhotoRow } from '../profile/profile-photo';
 import { useShell } from '../shell/context';
 import { visibleRows } from './handover-model';
 import { handoverQuery, useEmployee } from './staff-data';
+import { SubstitutionBox } from './substitutions';
 
 type CardTabId = 'main' | 'cps' | 'acc';
 
@@ -241,6 +242,7 @@ function MainTab({ t, e, canRemovePhoto }: { t: Translate; e: Employee; canRemov
         <KeyValues items={items} />
       </Box>
       <EmployeeWalletsBox employeeId={e.id} />
+      {e.active ? <SubstitutionBox person={e} /> : null}
     </>
   );
 }

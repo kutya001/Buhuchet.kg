@@ -88,6 +88,7 @@ export function useTaskActions(): {
   const actor: TaskActor | null = employeeId
     ? {
         employeeId,
+        actingFor: editor?.subject.actingFor,
         isOwner: editor?.isOwner ?? false,
         canConfirm: access.can('tasksConfirm'),
         canRollback: access.can('rollback'),

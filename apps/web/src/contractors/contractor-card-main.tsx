@@ -41,6 +41,7 @@ import {
   scaleView,
   statusEvents,
 } from '../status/status-view';
+import { ActingTag } from '../staff/acting';
 import { useCardEdits, type CardEdits } from './card-edits';
 import { hotPlates, type HotTab } from './contractor-card-model';
 import { contractText, PhoneLinks } from './contractor-columns';
@@ -291,6 +292,7 @@ export function MainTab({
                 </Pill>
               )}
             </span>
+            <ActingTag of={[c.responsible?.id]} />
             {onResponsible && live ? (
               <button
                 type="button"

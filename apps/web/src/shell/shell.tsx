@@ -69,7 +69,7 @@ import { ShellBell } from './bell';
 import { skipNextIntro } from './brand-intro';
 import { PHONE_QUERY, saveNavHidden, saveTree, saveWide, toggleTheme } from './browser';
 import { Clock, SheetTop } from './clock';
-import { ShellContext, type AddRequest } from './context';
+import { NOBODY, ShellContext, type AddRequest } from './context';
 import {
   addActions,
   APP_PATH,
