@@ -35,6 +35,7 @@ import { CONTRACTOR_SERVICE_TEXTS } from './contractor-service-texts';
 import { CONTRACTOR_PAGE_TEXTS } from './contractor-page-texts';
 import { CONTRACTOR_PAGE_HELP_TEXTS } from './contractor-page-help-texts';
 import { CONTRACTOR_INFO_TEXTS } from './contractor-info-texts';
+import { CONTRACTOR_REREG_TEXTS } from './contractor-rereg-texts';
 import { CONTRACTOR_LISTS_TEXTS } from './contractor-lists-texts';
 import { CONTRACTORS_TEXTS } from './contractors-texts';
 import { DATAMART_TEXTS } from './datamart-texts';
@@ -147,6 +148,7 @@ export const UI_TEXTS = {
   ...CONTRACTORS_TEXTS,
   ...CONTRACTOR_CARD_TEXTS,
   ...CONTRACTOR_INFO_TEXTS,
+  ...CONTRACTOR_REREG_TEXTS,
   ...CONTRACTOR_LISTS_TEXTS,
   ...PLACES_TEXTS,
   ...CONTRACTOR_IMPORT_TEXTS,

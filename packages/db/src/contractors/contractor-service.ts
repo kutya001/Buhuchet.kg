@@ -281,7 +281,8 @@ function plan(
         : withReasons(unwrap(archivePeriodsAt(cp.periods, action.end ?? month, month)), cp.periods),
       archived: true,
       oneOff,
-      set: {},
+      // Архив наступил: старая карточка перерегистрации его больше не ждёт.
+      set: { closingMonth: null },
     };
   }
   if (action.kind === 'to_regular') {

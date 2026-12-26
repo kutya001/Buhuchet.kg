@@ -81,6 +81,7 @@ import {
   todayOf,
   translateOf,
 } from './common';
+import { finishRereg, openRereg, sendMoved, type OpenRereg } from './rereg';
 import { checkSince, pastNote, planInfo, sinceSaved } from './info-changes';
 import { createNewReports, planNewReports } from './new-reports';
 import { serviceTextsOf } from './service';
@@ -263,12 +264,17 @@ export function createContractorHandler(
     const regdocs = body.regdocs ? await storedRegdocs(deps, c, body.regdocs.files) : [];
     const takeLine = body.aiLine && (await aiLine(c, body.aiLine));
     try {
-      const out = await withOrgContext(deps.db, ctx, async (tx) => {
+      const { out, messages } = await withOrgContext(deps.db, ctx, async (tx) => {
         const done = await takeLine?.(tx);
-        const created = await createContractorIn(tx, who, body, regdocs);
+        const rereg = body.rereg ? await openRereg(tx, body, who) : null;
+        const created = await createContractorIn(tx, who, body, regdocs, rereg);
         await done?.(created);
-        return created;
+        if (!rereg) return { out: created, messages: [] };
+        const { done: closed, messages } = await finishRereg(deps, tx, rereg, created, who);
+        const saved = await savedOut(tx, created.id, { ...who, notices: created.notices });
+        return { out: { ...created, ...saved, rereg: closed }, messages };
       });
+      await sendMoved(deps, { orgId: ctx.orgId, userId: ctx.userId ?? null }, messages);
       return c.json(out, 201);
     } catch (err) {
       await innRace(deps, c, err, body.inn, null);
@@ -286,6 +292,8 @@ export async function createContractorIn(
   who: ContractorWriter,
   body: z.output<typeof CreateContractorRequest>,
   regdocs: readonly string[] = [],
+  /** Перерегистрация (версия 223, П6): место в пакете одно на пару, ставка — старой карточки. */
+  rereg: OpenRereg | null = null,
 ): Promise<ContractorCreated> {
   const { orgId, userId, subject, today, now, t, texts } = who;
   const fee = await feeVisible(tx, orgId, subject);
@@ -328,7 +336,7 @@ export async function createContractorIn(
     // ОТКЛОНЕНИЕ: docs/deviations.md#А-1 — поле есть у того, кто видит плату, при ставке «в месяц»;
     // по умолчанию и без поля — «Полный месяц» (прототип v86, docs/deviations.md#О-78).
     firstMonthMode: body.firstMonthMode ?? 'full',
-    feeDay: body.feeDay ?? DEFAULT_FEE_DAY,
+    feeDay: body.feeDay ?? rereg?.old.feeDay ?? DEFAULT_FEE_DAY,
     paysTo: body.paysTo,
     gkedConfirmation: null,
     socfundFlags: {},
@@ -377,14 +385,15 @@ export async function createContractorIn(
     : null;
   // Пакет заполнен — новый контрагент не добавляется (доработки 20.11.2026, блок 3, пункт 1): после
   // проверки полей и ИНН, как прототип addCpDlg (повтор ИНН архивного — «Вернуть из архива»).
-  await requireSeats(tx, today, 1, subject, t);
+  if (!rereg) await requireSeats(tx, today, 1, subject, t);
+  const tariff = body.tariff ?? rereg?.tariff ?? null;
   const id = await createContractor(
     tx,
     orgId,
     fields,
-    body.tariff && {
-      amount: body.tariff.amount,
-      period: body.tariff.period,
+    tariff && {
+      amount: tariff.amount,
+      period: tariff.period,
       validFrom: firstOf(body.startDate),
       note: t('cp.tariff.first'),
     },
@@ -432,6 +441,7 @@ export async function createContractorIn(
       notices: office.notes,
     })),
     reportsCreated,
+    rereg: null,
   };
 }
 

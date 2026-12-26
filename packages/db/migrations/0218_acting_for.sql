@@ -1,10 +1,10 @@
--- Версия 223, П4: заместитель на время отпуска; П5: журнал льгот. Только функции: таблицы и данные не меняются, блокировок нет.
+-- Версия 223, П4: заместитель на время отпуска; П5: журнал льгот; П6: чаты новой карточки. Только функции: таблицы и данные не меняются, блокировок нет.
 -- Общий слой API узнаёт, кого сотрудник замещает сегодня, тем же одним обращением к базе: в ответе
 -- app.request_access и app.ai_access к областям роли добавлен ключ "acting" — сотрудники, чьи дела он ведёт
 -- сегодня. Состав столбцов прежний: прежний код незнакомый ключ пропускает, новый код без него считает, что
 -- никого, — порядок «миграция или выкладка сайта» не важен.
 -- Откат — новой миграцией: тела app.request_access из 0195, app.ai_access из 0214 и
--- app.contractor_info_log_benefits из 0217, DROP FUNCTION app.acting_for.
+-- app.contractor_info_log_benefits из 0217, DROP FUNCTION app.acting_for и app.contractor_telegram_move.
 --
 -- Кого замещает сотрудник сегодня по Бишкеку. Роль приложения её не зовёт: права на вызов нет ни у кого,
 -- кроме владельца (её зовут только две функции ниже).
@@ -172,3 +172,40 @@ CREATE OR REPLACE FUNCTION app.contractor_info_log_benefits() RETURNS trigger
     RETURN NULL;
   END
   $$;
+--> statement-breakpoint
+-- ── П6: чаты Telegram переходят к новой карточке после перерегистрации ──
+-- Подключение создаёт только база (0124): роль приложения строк contractor_telegram_links не вставляет. Функция
+-- переносит подключённые чаты лишь между парой карточек своей организации, где новая уже ссылается на старую.
+CREATE FUNCTION app.contractor_telegram_move(p_old uuid, p_new uuid)
+  RETURNS TABLE (link_id uuid, chat_id bigint, name text)
+  LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path = pg_catalog, pg_temp
+  AS $$
+  #variable_conflict use_column
+  DECLARE
+    v_org uuid := app.current_org_id();
+    v_by uuid := app.current_user_id();
+  BEGIN
+    IF v_org IS NULL OR v_by IS NULL OR NOT EXISTS (
+      SELECT 1 FROM public.contractors n JOIN public.contractors o ON o.id = n.previous_contractor_id
+      WHERE n.id = p_new AND o.id = p_old AND n.org_id = v_org AND o.org_id = v_org
+        AND n.service_status <> 'archived') THEN
+      RAISE EXCEPTION 'чаты переносятся только на новую карточку этого контрагента' USING ERRCODE = '42501';
+    END IF;
+    RETURN QUERY
+      WITH moved AS (
+        UPDATE public.contractor_telegram_links l
+          SET status = 'off', by_client = false, decided_by = v_by, decided_at = now(), updated_by = v_by,
+            updated_at = now(), version = l.version + 1
+          WHERE l.org_id = v_org AND l.contractor_id = p_old AND l.status = 'on'
+          RETURNING l.chat_id, l.name, l.requested_at, l.no_debt
+      )
+      INSERT INTO public.contractor_telegram_links AS n
+          (org_id, contractor_id, chat_id, name, status, requested_at, no_debt, decided_by, decided_at, updated_by)
+        SELECT v_org, p_new, m.chat_id, m.name, 'on', m.requested_at, m.no_debt, v_by, now(), v_by
+        FROM moved m ORDER BY m.requested_at, m.chat_id
+        RETURNING n.id, n.chat_id, n.name;
+  END
+  $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.contractor_telegram_move(uuid, uuid) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION app.contractor_telegram_move(uuid, uuid) TO buhuchet_app;

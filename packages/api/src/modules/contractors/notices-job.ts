@@ -94,10 +94,7 @@ async function infoChangeNotices(tx: Tx, today: IsoDate, t: Translate): Promise<
   const calendar = await calendarOf(tx);
   const substitutes = await substitutesOn(tx, today);
   const to = (id: string | null) => (id ? (substitutes.get(id) ?? id) : '');
-  const users = await noticeUsers(
-    tx,
-    rows.map((r) => to(r.responsibleId)).filter(Boolean),
-  );
+  const users = await noticeUsers(tx, rows.map((r) => to(r.responsibleId)).filter(Boolean));
   const names = await infoNames(
     tx,
     rows.map((r) => r.fields),

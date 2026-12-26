@@ -17,6 +17,7 @@ import {
 } from '@buhuchet/domain';
 import { and, eq, inArray, lte, ne, or, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
+import { REREGISTERED } from '../contractors/contractor-rereg';
 import {
   contractors,
   employees,
@@ -238,7 +239,12 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
         and(
           eq(reports.superseded, false),
           ne(reports.status, 'not_required'),
-          eq(contractors.serviceStatus, 'active'),
+          // У архивных напоминаний нет, кроме старой карточки после перерегистрации: её последние отчёты
+          // по-прежнему за ответственным (доработки 26.12.2026, П6).
+          or(
+            eq(contractors.serviceStatus, 'active'),
+            and(eq(contractors.serviceStatus, 'archived'), REREGISTERED),
+          ),
           or(
             sql`(${reports.status} in ${OPEN} and ${reports.act} <> 'pay' and ${reports.dueDate} <= ${horizon}::date)`,
             sql`(${reports.act} <> 'sub' and ${reports.payDue} <= ${horizon}::date and ${reports.amount} > ${reports.paid})`,
@@ -314,7 +320,8 @@ export async function loadReminderData(tx: Tx, today: IsoDate): Promise<Reminder
     tasks: taskRows.map((t) => ({
       ...t,
       executorId: doer(t.executorId),
-      doneOn: t.doneOn?.slice(0, 10) ?? null })),
+      doneOn: t.doneOn?.slice(0, 10) ?? null,
+    })),
   };
 }
 
@@ -404,6 +411,7 @@ export async function reportMessageFacts(
       contractorId: reports.contractorId,
       contractorName: contractors.name,
       serviceStatus: contractors.serviceStatus,
+      reregistered: REREGISTERED,
       responsibleId: reports.responsibleEmployeeId,
     })
     .from(reports)
@@ -411,6 +419,7 @@ export async function reportMessageFacts(
     .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
     .where(eq(reports.id, reportId));
   if (!row) return null;
-  const { serviceStatus, ...facts } = row;
-  return { ...facts, contractorArchived: serviceStatus === 'archived' };
+  const { serviceStatus, reregistered, ...facts } = row;
+  // Кнопки под напоминанием о последних отчётах старой карточки работают (доработки 26.12.2026, П6).
+  return { ...facts, contractorArchived: serviceStatus === 'archived' && !reregistered };
 }

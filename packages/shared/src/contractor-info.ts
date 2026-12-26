@@ -84,7 +84,17 @@ export const PlannedChange = z.object({
 });
 export type PlannedChange = z.infer<typeof PlannedChange>;
 
+/** Вторая карточка после перерегистрации — только тому, кому она доступна. */
+export const ReregLink = z.object({ id: Uuid, name: z.string(), archived: z.boolean() });
+export type ReregLink = z.infer<typeof ReregLink>;
+
 export const ContractorInfoOut = z.object({
+  /** Перерегистрация (П6): «Раньше», «Теперь» и последний месяц, пока карточка ждёт архива. */
+  rereg: z.object({
+    previous: ReregLink.nullable(),
+    next: ReregLink.nullable(),
+    closingMonth: YearMonth.nullable(),
+  }),
   plans: z.array(PlannedChange),
   /** Сведения изменились с этого месяца, а отчёты не выбраны. */
   waitFrom: YearMonth.nullable(),

@@ -87,6 +87,10 @@ export const ALERTS_TEXTS = {
     ru: 'Статусы обслуживания контрагентов',
     section: S,
   },
+  'alert.job.contractors_rereg_close': {
+    ru: 'Контрагенты: архив старых карточек после перерегистрации',
+    section: S,
+  },
   'alert.job.contractors_planned_changes': {
     ru: 'Контрагенты: применение запланированных изменений',
     section: S,

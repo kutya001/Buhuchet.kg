@@ -187,6 +187,31 @@ export const ServiceImpactResult = z.object({
 });
 export type ServiceImpactResult = z.infer<typeof ServiceImpactResult>;
 
+/** Перерегистрация (доработки 26.12.2026, П6): `till` — последний месяц старой карточки; null — ещё не выбран. */
+export const ReregPreviewRequest = z.strictObject({ till: YearMonth.nullable() });
+
+export const ReregPreview = z.object({
+  /** Месяц начала обслуживания старой карточки. */
+  start: YearMonth,
+  /** Подключённые чаты Telegram: их перенесёт галочка. */
+  chats: z.array(z.string()),
+  /** «Что изменится у старой карточки»; null — месяц не выбран или не подходит. */
+  impact: z
+    .object({
+      archived: z.boolean(),
+      /** Несданные отчёты, которые останутся к сдаче. */
+      reports: z.number().int().nonnegative(),
+      /** Долг и аванс за обслуживание, деньги на налоги; 0 — нет или не видны. */
+      debt: Tyiyn,
+      advance: Tyiyn,
+      tax: Tyiyn,
+      /** Начисления и отчёты, которые изменит архив; null — архив не сейчас. */
+      service: ServiceImpactResult.shape.items.element.nullable(),
+    })
+    .nullable(),
+});
+export type ReregPreview = z.infer<typeof ReregPreview>;
+
 /** Что действие сделало с отчётами. */
 export const ServiceEffect = z.object({
   /** Стали «Не требуется». */
@@ -214,6 +239,8 @@ export type ContractorServiceSaved = z.infer<typeof ContractorServiceSaved>;
 export const ContractorUnarchived = ContractorSaved.extend({
   service: ContractorService,
   effect: ServiceEffect,
+  /** Действующая новая карточка после перерегистрации (версия 223, П6); null — нет или недоступна. */
+  nextCard: z.string().nullable().default(null),
 });
 export type ContractorUnarchived = z.infer<typeof ContractorUnarchived>;
 

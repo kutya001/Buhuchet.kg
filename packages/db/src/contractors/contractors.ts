@@ -27,7 +27,7 @@ import {
   type YearMonth,
   feeImpact,
 } from '@buhuchet/domain';
-import { and, asc, count, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, ne, sql, type SQL, isNotNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { flushInfoLog } from './contractor-info';
@@ -200,6 +200,8 @@ export interface ContractorRecord {
   overdue: number;
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: boolean;
+  /** Уже перерегистрирован: есть новая карточка (версия 223, П6). */
+  reregistered: boolean;
   audit: AuditRecord;
   version: number;
 }
@@ -280,6 +282,8 @@ export interface ContractorRow {
   telegramOn: boolean | null;
   /** Есть отчёты: контрагента можно только отправить в архив, не удалить. */
   hasReports: boolean;
+  /** Уже перерегистрирован: есть новая карточка (доработки 26.12.2026, П6). */
+  reregistered: boolean;
   /**
    * Когда и кто поставил нынешний статус обслуживания (дата под шкалой в столбце): последняя смена
    * статуса, без смен — создание контрагента (прототип statusHist('svc'), «Начало обслуживания»).
@@ -500,6 +504,7 @@ function rowFields(today: IsoDate) {
     openReports: OPEN_REPORTS,
     reportTypes: REPORT_TYPES,
     hasReports: sql<boolean>`exists (select 1 from ${reports} where ${reports.contractorId} = ${contractors.id})`,
+    reregistered: sql<boolean>`exists (select 1 from contractors rn where rn.previous_contractor_id = "contractors"."id")`,
     serviceAt: SERVICE_AT,
     serviceUser: SERVICE_USER,
     serviceUserName: SERVICE_USER_NAME,
@@ -670,6 +675,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     pageOn: r.pageOn == null ? null : Boolean(r.pageOn),
     telegramOn: r.telegramOn == null ? null : Boolean(r.telegramOn),
     hasReports: Boolean(r.hasReports),
+    reregistered: Boolean(r.reregistered),
     serviceSince: r.serviceAt
       ? {
           at: new Date(r.serviceAt as string | Date),
@@ -1369,6 +1375,7 @@ export async function getContractor(
     socfundTariff: r.socfundTariff as SocfundChoice | null,
     overdue: base.overdue,
     hasReports: base.hasReports,
+    reregistered: base.reregistered,
     audit: base.audit,
     version: base.version,
   };
@@ -1999,13 +2006,23 @@ export async function employeeContractors(
  * — задача 2.22; проекты (прототип: `PROJECTS.some(p=>p.cp===c.id)`) — задача 2.26.
  */
 export async function contractorUsage(tx: Tx, id: string): Promise<ContractorUsage> {
-  const [reportCount, money, services, projectRows] = await Promise.all([
+  const [reportCount, money, services, projectRows, linked] = await Promise.all([
     contractorReportCount(tx, id),
     contractorHasMoney(tx, id),
     tx.select({ n: count() }).from(oneOffServices).where(eq(oneOffServices.contractorId, id)),
     tx.select({ n: count() }).from(projects).where(eq(projects.contractorId, id)),
+    tx
+      .select({ n: count() })
+      .from(contractors)
+      .where(
+        or(
+          eq(contractors.previousContractorId, id),
+          and(eq(contractors.id, id), isNotNull(contractors.previousContractorId)),
+        ),
+      ),
   ]);
   return {
+    linked: (linked[0]?.n ?? 0) > 0,
     reports: reportCount,
     money: money ? 1 : 0,
     projects: (services[0]?.n ?? 0) + (projectRows[0]?.n ?? 0),

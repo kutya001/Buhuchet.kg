@@ -51,6 +51,7 @@ import {
   listContractorsHandler,
   listContractorsRoute,
 } from './list';
+import { reregKeepHandler, reregKeepRoute, reregPreviewHandler, reregPreviewRoute } from './rereg';
 import {
   cancelPlannedHandler,
   cancelPlannedRoute,
@@ -185,6 +186,9 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(plannedReportsRoute, plannedReportsHandler(deps))
       .openapi(cancelPlannedRoute, cancelPlannedHandler(deps))
       .openapi(keepReportsRoute, keepReportsHandler(deps))
+      // Перерегистрация (доработки 26.12.2026, П6).
+      .openapi(reregPreviewRoute, reregPreviewHandler(deps))
+      .openapi(reregKeepRoute, reregKeepHandler(deps))
       .openapi(addContactRoute, addContactHandler(deps))
       .openapi(saveContactRoute, saveContactHandler(deps))
       .openapi(deleteContactRoute, deleteContactHandler(deps))

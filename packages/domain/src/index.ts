@@ -103,6 +103,7 @@ export * from './contractors/service';
 export * from './contractors/start-date';
 export * from './contractors/seats';
 export * from './contractors/info-changes';
+export * from './contractors/rereg';
 export * from './contractors/contact-lists';
 export * from './contractors/bulk-params';
 export * from './contractors/places';

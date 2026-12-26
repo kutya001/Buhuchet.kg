@@ -1,6 +1,7 @@
 import { BELL_FROM, BELL_KEEP_DAYS, BELL_PAGE_SIZE, type BellKind } from '@buhuchet/domain';
 import { and, asc, eq, sql, type SQL } from 'drizzle-orm';
 import type { Db, Tx } from '../client';
+import { REREGISTERED } from '../contractors/contractor-rereg';
 import { adminLeadsView } from '../leads/leads';
 import { NEWS_BELL, type NewsModulesOfMe } from '../news/news';
 import {
@@ -135,7 +136,7 @@ function seen(s: BellSight): SQL {
   return sql`b.user_id = app.current_user_id()
     and (b.need is null or b.need = any(string_to_array(${csv(s.permissions)}, ',')))
     and (b.contractor_id is null or exists (select 1 from ${contractors}
-      where ${contractors.id} = b.contractor_id and ${contractors.serviceStatus} <> 'archived'
+      where ${contractors.id} = b.contractor_id and (${contractors.serviceStatus} <> 'archived' or ${REREGISTERED})
       and ${s.contractors ?? sql`true`}))
     and case b.target_kind
       when 'report' then exists (select 1 from ${reports}

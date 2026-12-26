@@ -18,6 +18,7 @@ import {
   SERVICE_STATUSES,
   SOCFUND_PAYS,
   SOCFUND_TARIFFS,
+  REREG_REASON_MAX,
   START_REASON_MAX,
   TARIFF_PERIODS,
 } from '@buhuchet/domain';
@@ -150,6 +151,21 @@ export type ContractorNewReport = z.input<typeof ContractorNewReport>;
  * разового их нет; `reportsForced` — обязательные, которые сняли с подтверждением «Снять обязательный
  * отчёт?» (в истории «Не назначен отчёт …, хотя он …»).
  */
+/**
+ * «Перерегистрация (новый ИНН)» (доработки 26.12.2026, П6): новая карточка создаётся вместо старой. Месяц новой —
+ * месяц `startDate`.
+ */
+export const ReregRequest = z.strictObject({
+  contractorId: Uuid,
+  /** Последний месяц обслуживания старой карточки. */
+  till: YearMonth,
+  /** Обязательна, когда этот месяц прошёл (у постоянного). */
+  reason: z.string().trim().max(REREG_REASON_MAX).default(''),
+  /** «Перенести чат Telegram на новую карточку». */
+  moveChat: z.boolean().default(true),
+});
+export type ReregRequest = z.output<typeof ReregRequest>;
+
 export const CreateContractorRequest = z.object({
   ...contractorFields,
   kind: z.enum(CONTRACTOR_KINDS),
@@ -192,6 +208,7 @@ export const CreateContractorRequest = z.object({
    */
   needReceiptFile: z.boolean().default(false),
   needPayFile: z.boolean().default(false),
+  rereg: ReregRequest.optional(),
 });
 export type CreateContractorRequest = z.input<typeof CreateContractorRequest>;
 
@@ -431,6 +448,8 @@ export const Contractor = z.object({
   overdue: z.number().int().nonnegative(),
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: z.boolean(),
+  /** Уже перерегистрирован: есть новая карточка (версия 223, П6). */
+  reregistered: z.boolean(),
   /** Дополнительные места учёта (основное — `taxOffice`); нет — пустой список. */
   places: z.array(ContractorPlace).optional(),
   /** Назначенные виды, которые сдаются по месту учёта (окно места). */
@@ -464,8 +483,19 @@ export const ContractorSaved = Contractor.extend({
 export type ContractorSaved = z.infer<typeof ContractorSaved>;
 
 /** Ответ на создание: ещё и сколько отчётов создано («Контрагент добавлен, отчётов создано: N»). */
+export const ReregDone = z.object({
+  id: Uuid,
+  name: z.string(),
+  /** Старая карточка уже в архиве; иначе уйдёт туда после `till`. */
+  archived: z.boolean(),
+  till: YearMonth,
+});
+export type ReregDone = z.infer<typeof ReregDone>;
+
 export const ContractorCreated = ContractorSaved.extend({
   reportsCreated: z.number().int().nonnegative(),
+  /** Что стало со старой карточкой — у перерегистрации. */
+  rereg: ReregDone.nullable().default(null),
 });
 export type ContractorCreated = z.infer<typeof ContractorCreated>;
 
@@ -573,6 +603,8 @@ export const ContractorRow = z.object({
   telegramOn: z.boolean().nullable(),
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: z.boolean(),
+  /** Уже перерегистрирован: есть новая карточка (версия 223, П6). */
+  reregistered: z.boolean(),
   /**
    * Обслуживание для пунктов меню строки (правила `serviceMenu`): периоды, идущий месяц по Бишкеку и
    * запланированное.

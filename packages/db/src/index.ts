@@ -68,6 +68,7 @@ export * from './contractors/contractor-service';
 export * from './contractors/contractor-places';
 export * from './contractors/contractor-info';
 export * from './contractors/contractor-lists';
+export * from './contractors/contractor-rereg';
 export * from './contractors/regime-warning';
 export * from './contractors/contractor-bulk-params';
 export * from './contractors/contractor-bulk-fill';

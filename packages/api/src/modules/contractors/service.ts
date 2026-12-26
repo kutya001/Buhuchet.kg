@@ -24,6 +24,7 @@ import {
   type ServiceTexts,
   type Tx,
   tariffEntriesOf,
+  reregLinks,
 } from '@buhuchet/db';
 import {
   CONTRACTOR_MESSAGES,
@@ -62,6 +63,7 @@ import {
   UnarchiveContractorRequest,
   Uuid,
 } from '@buhuchet/shared';
+import type { SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
@@ -161,7 +163,7 @@ const RESUME_FIELD: Partial<Record<ServiceRefusal, string>> = {
  * Прошлый месяц (версия 223, П2): кроме права на само действие — «Менять журнал тарифов» (начисления меняются задним
  * числом) и причина. `reason: null` — окно ещё только показывает «Что изменится».
  */
-function checkPast(
+export function checkPast(
   action: ServiceAction,
   subject: AccessSubject,
   today: string,
@@ -703,6 +705,49 @@ export function archiveContractorsHandler(
   };
 }
 
+/** «Что изменится» у одного контрагента; отказ правила — в `refusal`. */
+export async function serviceImpactItem(
+  tx: Tx,
+  cp: { id: string; name: string; responsibleId: string | null },
+  action: ServiceAction,
+  o: { orgId: string; subject: AccessSubject; today: string; t: Translate },
+): Promise<ServiceImpactResult['items'][number]> {
+  const { subject, today } = o;
+  const fee = await feeVisible(tx, o.orgId, subject);
+  // Названия сданных отчётов — тем, кто видит отчёты этого контрагента.
+  const seen =
+    hasPermission(subject, 'repView') &&
+    canSeeContractor(subject, 'reports', { responsibleEmployeeId: cp.responsibleId });
+  const head = { id: cp.id, name: cp.name };
+  try {
+    const r = await serviceImpact(tx, cp.id, action, {
+      today,
+      scope: scopeSqlOf(subject),
+      texts: serviceTextsOf(o.t),
+    });
+    return {
+      ...head,
+      refusal: null,
+      fee: fee ? r.fee : null,
+      notRequired: r.reports.notRequired,
+      restored: r.reports.restored + r.reports.created,
+      overdue: r.reports.overdue,
+      submitted: seen ? r.submitted : [],
+    };
+  } catch (err) {
+    if (!(err instanceof ServiceRefusedError)) throw err;
+    return {
+      ...head,
+      refusal: err.code,
+      fee: null,
+      notRequired: 0,
+      restored: 0,
+      overdue: 0,
+      submitted: [],
+    };
+  }
+}
+
 export const serviceImpactRoute = createRoute({
   method: 'post',
   path: '/contractors/service-impact',
@@ -749,36 +794,26 @@ export function serviceImpactHandler(
             ? { kind: 'archive', end: body.end }
             : { kind: 'unarchive', from: body.from };
     checkPast(action, subject, today, null);
-    const texts = serviceTextsOf(await translateOf(deps));
+    const t = await translateOf(deps);
     const scope = scopeSqlOf(subject);
     const ctx = orgContextOf(c);
     const out = await withOrgContext(deps.db, ctx, async (tx) => {
-      const fee = await feeVisible(tx, ctx.orgId, subject);
-      // Названия сданных отчётов — тем, кто видит отчёты этого контрагента.
-      const reportsSeen = (responsibleEmployeeId: string | null) =>
-        hasPermission(subject, 'repView') &&
-        canSeeContractor(subject, 'reports', { responsibleEmployeeId });
       const items: ServiceImpactResult['items'] = [];
       for (const id of [...new Set(body.ids)].sort()) {
         const row = await getContractor(tx, id, { scope, today });
         if (!row) notFound();
-        const none = { notRequired: 0, restored: 0, overdue: 0, submitted: [], fee: null };
         try {
-          const r = await serviceImpact(tx, id, action, { today, scope, texts });
-          items.push({
-            id,
-            name: row.name,
-            refusal: null,
-            fee: fee ? r.fee : null,
-            notRequired: r.reports.notRequired,
-            restored: r.reports.restored + r.reports.created,
-            overdue: r.reports.overdue,
-            submitted: reportsSeen(row.responsible?.id ?? null) ? r.submitted : [],
-          });
+          items.push(
+            await serviceImpactItem(
+              tx,
+              { id, name: row.name, responsibleId: row.responsible?.id ?? null },
+              action,
+              { orgId: ctx.orgId, subject, today, t },
+            ),
+          );
         } catch (err) {
           if (body.kind === 'archive' && err instanceof ContractorArchivedError) continue;
-          if (!(err instanceof ServiceRefusedError)) serviceFail(err);
-          items.push({ id, name: row.name, refusal: err.code, ...none });
+          serviceFail(err);
         }
       }
       return { items };
@@ -818,6 +853,12 @@ export const unarchiveContractorRoute = createRoute({
     },
   },
 });
+
+/** Название новой карточки перерегистрации: она не в архиве и доступна сотруднику. */
+async function activeNextName(tx: Tx, id: string, scope: SQL | undefined): Promise<string | null> {
+  const { next } = await reregLinks(tx, id, scope);
+  return next && !next.archived ? next.name : null;
+}
 
 /**
  * «Вернуть из архива» (ТЗ: «назначения и отчёты продолжают создаваться с текущего периода… после
@@ -861,6 +902,8 @@ export function unarchiveContractorHandler(
           since: null,
           service: await readService(tx, id, today),
           effect,
+          // «Новая карточка этого контрагента: …» — после перерегистрации (версия 223, П6).
+          nextCard: await activeNextName(tx, id, scopeSqlOf(subject)),
         };
       } catch (err) {
         serviceFail(err);

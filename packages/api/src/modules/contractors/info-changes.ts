@@ -38,6 +38,7 @@ import {
   type BulkParamContractor,
   type PlannedChangeRow,
   type Tx,
+  reregLinks,
 } from '@buhuchet/db';
 import {
   bishkekDate,
@@ -689,7 +690,7 @@ const planLine = (v: ContractorInfoValues, names: InfoNames, t: Translate) =>
     .join('; ');
 
 /** Плашки перемен и «Сведения по месяцам» карточки. */
-async function infoView(tx: Tx, id: string, t: Translate) {
+export async function infoView(tx: Tx, id: string, t: Translate, scope: SQL | undefined) {
   const all = await plannedChanges(tx, id);
   const waiting = all.filter((p) => p.status === 'waiting');
   const journal = infoJournal((await contractorInfoRows(tx, [id])).get(id) ?? []);
@@ -706,6 +707,7 @@ async function infoView(tx: Tx, id: string, t: Translate) {
     : new Map<string, string>();
   const applied = all.filter((p) => p.status === 'applied').map(plannedMonth);
   return {
+    rereg: await reregLinks(tx, id, scope),
     plans: waiting.map((p) => ({
       id: p.id,
       month: plannedMonth(p),
@@ -752,7 +754,7 @@ export function contractorInfoHandler(
         scope: scopeSqlOf(subjectOf(c)),
         today: todayOf(deps),
       });
-      return r ? infoView(tx, id, t) : notFound();
+      return r ? infoView(tx, id, t, scopeSqlOf(subjectOf(c))) : notFound();
     });
     return c.json(out, 200);
   };
@@ -921,7 +923,7 @@ export function plannedReportsHandler(
           text: plannedReportsText(change, names, t),
         }),
       );
-      return infoView(tx, ids.id, t);
+      return infoView(tx, ids.id, t, scopeSqlOf(subjectOf(c)));
     });
     return c.json(out, 200);
   };
@@ -955,7 +957,7 @@ export function cancelPlannedHandler(
           what: infoWhatText(plan.fields, names, t),
         }),
       );
-      return infoView(tx, ids.id, t);
+      return infoView(tx, ids.id, t, scopeSqlOf(subjectOf(c)));
     });
     return c.json(out, 200);
   };
@@ -982,7 +984,7 @@ export function keepReportsHandler(deps: ApiDeps): RouteHandler<typeof keepRepor
         await setPlannedReports(tx, { appliedOf: id }, { add: [], remove: [] });
         await writeInfoNote(tx, id, t('since.hist.kept'));
       }
-      return infoView(tx, id, t);
+      return infoView(tx, id, t, scopeSqlOf(subjectOf(c)));
     });
     return c.json(out, 200);
   };
