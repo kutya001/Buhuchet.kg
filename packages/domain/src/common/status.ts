@@ -144,7 +144,7 @@ export const STATUS_SCALE_DEFS: Readonly<Record<StatusScaleKey, StatusScaleDef>>
       planned: { tone: 'blue', icon: 'clock' },
       in_progress: { tone: 'yellow', icon: 'hourglass' },
       // Версия 223, П9: пауза — вне шагов, ставится и снимается «Приостановить» и «Продолжить».
-      paused: { tone: 'orange', icon: 'pause' },
+      paused: { tone: 'purple', icon: 'pause' },
       done: { tone: 'green', icon: 'check' },
       cancelled: { tone: 'faint', icon: 'ban' },
     },
