@@ -178,7 +178,7 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
       .from(schema.telegramOutbox)
       .where(eq(schema.telegramOutbox.chatId, 7209))
       .limit(1);
-    const waiting = Array.from({ length: 5 }, (_, n) => `Ждало в очереди ${n}`);
+    const waiting = Array.from({ length: 20 }, (_, n) => `Ждало в очереди ${n}`);
     await f.t.admin.db.insert(schema.telegramOutbox).values(
       waiting.map((text) => ({
         userId: last!.userId,
@@ -191,10 +191,11 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     );
     const started = performance.now();
     await create('acc-a', question('После очереди'));
-    // Ушли все шесть; с секундой между сообщениями одному чату было бы не меньше пяти секунд.
+    const took = performance.now() - started;
+    // Ушли все; с секундой между сообщениями одному чату было бы не меньше двадцати секунд.
     const texts = sent().map((m) => m.text);
     for (const text of waiting) expect(texts).toContain(text);
-    expect(performance.now() - started).toBeLessThan(3000);
+    expect(took).toBeLessThan(10_000);
   });
 
   it('предел 20 запросов за час на организацию считает сервер', async () => {
