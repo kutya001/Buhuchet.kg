@@ -41,11 +41,16 @@ interface Edit {
 }
 const editOf = (l: Pick<AiProposalLineRow, 'after'>) => l.after as unknown as Edit;
 
+/** Текст без тегов: ни одного «<» из разметки не остаётся, даже у тега в теге. */
+const noTags = (html: string) =>
+  html
+    .split('<')
+    .map((part, i) => (i ? part.slice(part.indexOf('>') + 1) : part))
+    .join('');
+
 /** Разметка куска — словами для таблицы; изменилась только она — показать её саму. */
 const plain = (html: string) =>
-  html
-    .replace(/<\/(p|li|h\d)>|<br\s*\/?>/g, '$&\n')
-    .replace(/<[^>]*>/g, '')
+  noTags(html.replace(/<\/(p|li|h\d)>|<br\s*\/?>/g, '$&\n'))
     .replaceAll('&nbsp;', ' ')
     .replaceAll('&lt;', '<')
     .replaceAll('&gt;', '>')

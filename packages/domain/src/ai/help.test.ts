@@ -77,6 +77,10 @@ describe('Доступы ИИ администратора (прототип aia
 
   it('телефоны и почта в тексте скрыты, суммы и ИНН — нет', () => {
     const hide = (s: string) => aiHideContacts(s, '***');
+    // Длинная строка без «@» разбирается сразу: имя в почте ограничено 64 знаками (CodeQL, PR 516).
+    const started = performance.now();
+    expect(hide('+'.repeat(200_000))).toHaveLength(200_000);
+    expect(performance.now() - started).toBeLessThan(2_000);
     for (const s of [
       '+996 505 890 076',
       '+996505890076',
