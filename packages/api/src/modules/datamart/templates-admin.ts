@@ -314,7 +314,7 @@ interface Usage {
 }
 
 /** Внутри транзакции — только `tx`: момент «сейчас» приходит значением, не `deps` (п. О-46). */
-async function usageOf(
+export async function usageOf(
   tx: Tx,
   now: Date,
   templates: readonly DmAdminTemplate[],
@@ -549,6 +549,8 @@ export type DmCheckOutcome =
       code: string;
       message: string;
       params: DmEditorParam[];
+      /** Код ошибки базы, если в её тексте бывают значения из строк: ИИ получает его вместо `message`. */
+      hidden?: string;
     };
 
 const QUERY_CANCELED = '57014';
@@ -659,6 +661,7 @@ export async function runDmCheck(
       code: 'dm_check_failed',
       message: tr('err.dm_check_failed', { error: `${pg.code}: ${pg.message}` }),
       params,
+      ...(!pg.ofQuery && { hidden: pg.code }),
     };
   }
   const cols = dmResultColumnsProblem(res.columns, r.published);
@@ -775,19 +778,32 @@ export async function writeDmTemplate(
   tx: Tx,
   at: { id: string; version: number } | null,
   v: DmTemplateValues,
-  { publish, mark }: { publish: boolean; mark: DmTemplateCheckMark | null | undefined },
+  {
+    publish,
+    mark,
+    from = null,
+  }: {
+    publish: boolean;
+    mark: DmTemplateCheckMark | null | undefined;
+    /** Новый шаблон — копия этого (правка готового через ИИ, версия 226). */
+    from?: { id: string; name: string } | null;
+  },
   tr: Tr,
 ): Promise<string> {
   const history = (
     entityId: string,
-    action: 'create' | 'update' | 'dm_state',
+    action: 'create' | 'dm_copy' | 'update' | 'dm_state',
     changes: HistoryChange[],
   ) => writePlatformHistory(tx, { entity: 'dm_template', entityId, action, changes });
   try {
     if (!at) {
       const state: DmTemplateState = publish ? 'published' : 'draft';
-      const id = await insertDmTemplate(tx, { ...v, state }, mark ?? null);
-      await history(id, 'create', [{ field: 'state', to: state }]);
+      const copiedFrom = from?.id ?? null;
+      const id = await insertDmTemplate(tx, { ...v, state, copiedFrom }, mark ?? null);
+      await history(id, from ? 'dm_copy' : 'create', [
+        ...(from ? [{ field: 'copiedFrom', to: from.name }] : []),
+        { field: 'state', to: state },
+      ]);
       return id;
     }
     const cur = await dmAdminTemplate(tx, at.id, { lock: true });

@@ -1,11 +1,18 @@
 import {
   DASH_GRID_COLUMNS,
+  DASH_MEASURE_AGGS,
+  DASH_NUMBER_KINDS,
+  DASH_ROWS_MAX,
+  DASH_Y_MAX,
+  dashChangeKind,
+  dashFirstValue,
+  dashNewItem,
+  dashValuesMax,
   dashFieldCols,
   dashIsMeasure,
   dashIsTime,
   type Dash,
   type DashAgg,
-  type DashCol,
   type DashIndex,
   type DashItem,
   type DashKind,
@@ -27,9 +34,9 @@ import {
 export const DD_ROW_PX = 40;
 export const DD_GAP_PX = 10;
 /** Предел высоты элемента в строках сетки (схема `DashItemBody.h`). */
-export const DD_ITEM_ROWS_MAX = 40;
+export const DD_ITEM_ROWS_MAX = DASH_ROWS_MAX;
 /** Предел строки сетки (схема `DashItemBody.y`). */
-export const DD_Y_MAX = 1000;
+export const DD_Y_MAX = DASH_Y_MAX;
 
 /** Виды элементов в панели «Элементы»: группа и значок (прототип `DD_KINDS`). */
 export type DdKindGroup = 'num' | 'cmp' | 'time' | 'share' | 'other' | 'tables' | 'slicers';
@@ -54,11 +61,6 @@ export const DD_KIND_LIST: readonly { k: DashKind; group: DdKindGroup; icon: str
   { k: 'sl', group: 'slicers', icon: 'sliders' },
 ];
 
-const NUMBERS: ReadonlySet<DashKind> = new Set(['card', 'multi', 'kpi', 'sl']);
-const SERIES: ReadonlySet<DashKind> = new Set(['col', 'bar', 'line', 'area', 'combo']);
-/** Суммы, среднее, минимум и максимум — только у чисел и денег (прототип `ddva`). */
-const MEASURE_AGGS: ReadonlySet<DashAgg> = new Set(['sum', 'avg', 'min', 'max', 'share']);
-
 let SEQ = 0;
 /** Номер нового элемента или страницы: уникален в дашборде (прототип `ddId`). */
 export function ddNewId(prefix = 'i'): string {
@@ -66,76 +68,12 @@ export function ddNewId(prefix = 'i'): string {
   return `${prefix}${Date.now().toString(36)}${SEQ.toString(36)}`;
 }
 
-/** Сколько значений принимает элемент (прототип `ddWells`, `vals(max)`). */
-export function ddValuesMax(it: DashItem): number {
-  if (it.k === 'card' || it.k === 'matrix') return 1;
-  if (it.k === 'kpi' || it.k === 'scatter') return 2;
-  if (it.k === 'multi' || it.k === 'table') return 6;
-  if (SERIES.has(it.k)) return it.lg ? 1 : 6;
-  return 1;
-}
-
 /** Есть ли у элемента выбор «Сортировка» (прототип: всё, кроме чисел, среза, таблицы и матрицы). */
-export const ddHasSortWell = (it: DashItem) => !NUMBERS.has(it.k);
-
-function firstValue(fields: readonly DashCol[]): DashValue {
-  const m = fields.find(dashIsMeasure);
-  return m ? { f: m.code, a: 'sum' } : { f: '', a: 'count' };
-}
+export const ddHasSortWell = (it: DashItem) => !DASH_NUMBER_KINDS.has(it.k);
 
 /** Новый элемент вида `k` в строке `y` с подставленными полями (прототип `ddNew`). */
-export function ddNewItem(idx: DashIndex, k: DashKind, y: number, id = ddNewId()): DashItem {
-  const fields = dashFieldCols(idx.cols);
-  const dims = fields.filter((c) => !dashIsMeasure(c));
-  const measures = fields.filter(dashIsMeasure);
-  const time = dims.find(dashIsTime);
-  const dim = dims.find((c) => !dashIsTime(c)) ?? dims[0];
-  const v0 = firstValue(fields);
-  const second: DashValue = measures[1] ? { f: measures[1].code, a: 'sum' } : { f: '', a: 'count' };
-  const it: DashItem = { id, k, x: 0, y: Math.min(y, DD_Y_MAX), w: 6, h: 7, v: [v0] };
-  switch (k) {
-    case 'card':
-      Object.assign(it, { w: 3, h: 3 });
-      break;
-    case 'multi':
-      Object.assign(it, { w: 6, h: 3 });
-      it.v = measures.slice(0, 3).map((c) => ({ f: c.code, a: 'sum' as const }));
-      if (!it.v.length) it.v = [v0];
-      break;
-    case 'kpi':
-      Object.assign(it, { w: 4, h: 4, goal: null });
-      if (measures[1]) it.v = [v0, second];
-      break;
-    case 'line':
-    case 'area':
-    case 'combo':
-      it.ax = (time ?? dim)?.code ?? null;
-      if (k === 'combo') it.v = [v0, second];
-      break;
-    case 'scatter':
-      it.ax = dim?.code ?? null;
-      it.v = [v0, second];
-      break;
-    case 'table':
-      Object.assign(it, { w: 12, h: 8 });
-      it.rows = dims.slice(0, 2).map((c) => c.code);
-      it.v = measures.slice(0, 3).map((c) => ({ f: c.code, a: 'sum' as const }));
-      break;
-    case 'matrix':
-      Object.assign(it, { w: 12, h: 8 });
-      it.ax = dim?.code ?? null;
-      it.lg = dims.find((c) => c !== dim)?.code ?? null;
-      break;
-    case 'sl':
-      Object.assign(it, { w: 3, h: 4, f: dim?.code ?? null, st: 'list' });
-      delete it.v;
-      break;
-    default:
-      it.ax = (dim ?? time)?.code ?? null;
-  }
-  if (dashIsTime(idx.col(it.ax))) it.lv = 'm';
-  return it;
-}
+export const ddNewItem = (idx: DashIndex, k: DashKind, y: number, id = ddNewId()): DashItem =>
+  dashNewItem(idx, k, y, id);
 
 function withPage(dash: Dash, page: number, fn: (pg: DashPage) => DashPage): Dash {
   return { ...dash, pages: dash.pages.map((p, i) => (i === page ? fn(p) : p)) };
@@ -164,30 +102,7 @@ export function ddAddKind(
   if (!pg) return { dash, cur: cur ?? '' };
   const old = pg.items.find((x) => x.id === cur);
   if (old) {
-    const n = ddNewItem(idx, k, old.y, old.id);
-    Object.assign(n, { x: old.x, y: old.y, w: old.w, h: old.h });
-    if (old.ttl) n.ttl = old.ttl;
-    else delete n.ttl;
-    if (old.ax && !dashIsMeasure(idx.col(old.ax)) && k !== 'sl' && k !== 'table') {
-      n.ax = old.ax;
-      if (dashIsTime(idx.col(n.ax))) n.lv = old.lv ?? 'm';
-      else delete n.lv;
-    }
-    if (old.v?.length && n.v && k !== 'sl') {
-      n.v = old.v.slice(
-        0,
-        k === 'card' ? 1 : k === 'scatter' || k === 'kpi' || k === 'combo' ? 2 : 6,
-      );
-    }
-    if (NUMBERS.has(k) && !NUMBERS.has(old.k)) {
-      n.w = Math.min(n.w, 4);
-      n.h = k === 'sl' ? 3 : Math.min(old.h, 4);
-    }
-    if (NUMBERS.has(old.k) && !NUMBERS.has(k)) {
-      n.w = Math.max(old.w, 6);
-      n.h = Math.max(old.h, 7);
-    }
-    n.x = Math.min(n.x, DASH_GRID_COLUMNS - n.w);
+    const n = dashChangeKind(idx, old, k);
     return { dash: ddSetItem(dash, page, n), cur: n.id };
   }
   const y = Math.max(0, ...pg.items.map((i) => i.y + i.h));
@@ -300,7 +215,7 @@ export function ddSetValueField(idx: DashIndex, it: DashItem, at: number, f: str
   const m = dashIsMeasure(idx.col(f));
   if (!f) a = 'count';
   else if (a === 'count') a = m ? 'sum' : 'dcount';
-  else if (!m && MEASURE_AGGS.has(a)) a = 'dcount';
+  else if (!m && DASH_MEASURE_AGGS.has(a)) a = 'dcount';
   v[at] = { ...old, f, a };
   return { ...it, v };
 }
@@ -318,15 +233,15 @@ export function ddSetValueAgg(
   const v = [...(it.v ?? [])];
   const old = v[at];
   if (!old) return { item: it, measureOnly: false };
-  const bad = !dashIsMeasure(idx.col(old.f)) && MEASURE_AGGS.has(a);
+  const bad = !dashIsMeasure(idx.col(old.f)) && DASH_MEASURE_AGGS.has(a);
   v[at] = { ...old, a: bad ? 'dcount' : a };
   return { item: { ...it, v }, measureOnly: bad };
 }
 
 /** «+ Значение» (прототип `data-ddva-add`): первое число шаблона суммой или «Количество строк». */
 export function ddAddValue(idx: DashIndex, it: DashItem): DashItem {
-  if ((it.v ?? []).length >= ddValuesMax(it)) return it;
-  return { ...it, v: [...(it.v ?? []), firstValue(dashFieldCols(idx.cols))] };
+  if ((it.v ?? []).length >= dashValuesMax(it)) return it;
+  return { ...it, v: [...(it.v ?? []), dashFirstValue(dashFieldCols(idx.cols))] };
 }
 
 export function ddRemoveValue(it: DashItem, at: number): DashItem {
@@ -386,7 +301,7 @@ export function ddDropField(
   if (well === 'v') {
     const v: DashValue = { f, a: dashIsMeasure(c) ? 'sum' : 'dcount' };
     if (it.lg) return { ...it, v: [v] };
-    if ((it.v ?? []).length >= ddValuesMax(it)) return it;
+    if ((it.v ?? []).length >= dashValuesMax(it)) return it;
     return { ...it, v: [...(it.v ?? []), v] };
   }
   if (well === 'rows') return { ...it, rows: [...(it.rows ?? []), f] };

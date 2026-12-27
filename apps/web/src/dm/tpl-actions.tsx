@@ -59,6 +59,8 @@ function consoleParams(params: TplDraft['params']): Record<string, string> {
  */
 export function useTemplateActions(): {
   open: (id: string) => Promise<void>;
+  /** «Дашборд» шаблона по номеру (меню строки, ссылка из ответа ИИ). */
+  openDash: (id: string) => Promise<void>;
   create: () => Promise<void>;
   copy: (id: string) => Promise<void>;
   fromConsole: ConsoleToTemplate;
@@ -343,7 +345,7 @@ export function useTemplateActions(): {
     </>
   );
 
-  return { open, create, copy, fromConsole, toConsole: openInConsole, actions, node };
+  return { open, openDash, create, copy, fromConsole, toConsole: openInConsole, actions, node };
 }
 
 /** «Отключить шаблон?» и «Включить шаблон?» с причиной (прототип `dmStateDlg`). */

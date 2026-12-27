@@ -361,6 +361,34 @@ test.describe('Витрина данных: конструктор, своё п�
     }
   });
 
+  test('(версия 226, П6) ссылка на дашборд из ответа ИИ открывает конструктор этого шаблона, адрес чистый; на телефоне — уведомление', async ({
+    page,
+    baseURL,
+    browser,
+    isMobile,
+  }) => {
+    // Второй браузер и запуск шаблона в общей очереди «Витрины» — дольше обычного.
+    test.slow();
+    const origin = new URL(baseURL!).origin;
+    await dashOrg(page.request, origin);
+    const org = await orgOf(page.request);
+    const tx = await dictionary(page.request);
+    const admin = await adminBrowser(browser, baseURL!, isMobile);
+    try {
+      const tpl = await ownTemplate(admin.context.request, origin, org.id);
+      await admin.page.goto(`/app/dm/tpl?tpl=${tpl.id}&dash=1`);
+      if (isMobile) {
+        await expect(admin.page.getByText(tx['dm.de.ds.mobile']!)).toBeVisible();
+        await expect(admin.page.locator('[data-dd-design]')).toHaveCount(0);
+      } else {
+        await expect(admin.page.locator(`[data-dd-design="${tpl.code}"]`)).toBeVisible();
+      }
+      await expect.poll(() => new URL(admin.page.url()).search).toBe('');
+    } finally {
+      await admin.context.close();
+    }
+  });
+
   test('(доработки 11.12.2026, дашборды) окно ссылки: журнал открытий с именем посетителя, «Сообщать мне», «Сменить код» — старый код и запомненный браузер не открывают, новый открывает; Админка видит ссылку без кода и отзывает её', async ({
     page,
     baseURL,

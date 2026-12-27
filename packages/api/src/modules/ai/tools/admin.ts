@@ -2,6 +2,7 @@ import type { AiTool } from '../tool';
 import { adminUsersTool, adminUserTool } from './admin-accounts';
 import { adminArticleTool, proposeArticleEditTool } from './admin-articles';
 import { proposeMailingTool } from './admin-cast';
+import { adminDashTool, proposeDashPublishTool, proposeDashTool } from './admin-dash';
 import { adminAiLogTool } from './admin-log';
 import { adminOrgsTool, adminOrgTool, adminReportMonthsTool, adminReportTool } from './admin-orgs';
 import {
@@ -32,7 +33,12 @@ import {
 
 import { adminOutputListTool, adminRunOutputTool } from './admin-output';
 import { adminTelegramBotTool, adminTelegramLogTool } from './admin-telegram';
-import { adminTemplatesTool, adminTemplateTool, proposeTemplateTool } from './admin-templates';
+import {
+  adminTemplatesTool,
+  adminTemplateTool,
+  proposeTemplatePublishTool,
+  proposeTemplateTool,
+} from './admin-templates';
 
 /** Функции ИИ администратора платформы (П12) — по разделам таблицы доступов. */
 export const ADMIN_TOOLS: readonly AiTool[] = [
@@ -63,6 +69,10 @@ export const ADMIN_TOOLS: readonly AiTool[] = [
   adminTemplatesTool,
   adminTemplateTool,
   proposeTemplateTool,
+  proposeTemplatePublishTool,
+  adminDashTool,
+  proposeDashTool,
+  proposeDashPublishTool,
   adminOutputListTool,
   adminRunOutputTool,
   adminTelegramLogTool,

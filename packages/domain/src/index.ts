@@ -179,6 +179,8 @@ export * from './datamart/how';
 export * from './datamart/output';
 export * from './datamart/dash';
 export * from './datamart/dash-data';
+export * from './datamart/dash-new';
+export * from './datamart/dash-ops';
 export * from './datamart/links';
 export * from './ai';
 export * from './datamart/scope';

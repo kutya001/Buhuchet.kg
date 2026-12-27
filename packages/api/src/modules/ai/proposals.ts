@@ -162,7 +162,7 @@ export interface AiProposalKind {
   restore?(ctx: AiKindContext, p: AiProposalRecord): Promise<void>;
   /** Одобряют только на сайте: нужна форма, второй шаг или готовый вид; ключ словаря — почему. */
   site?: string;
-  /** Не отменить и видят все: программе с именем Claude Code — только карточкой; ключ словаря — почему не окном. */
+  /** Видят все и сразу: программе с именем Claude Code — только карточкой; ключ словаря — почему не окном. */
   cardFromCode?: string;
   /** Своими словами в ответе Claude: у нового контрагента открывается форма, а не «Было / Станет» (П15). */
   made?(draft: ProposalDraft, t: Tr): { text: string; link: string };
@@ -715,7 +715,7 @@ export async function propose(
     const n = draft.lines.length;
     const own = kind.made?.(draft, t);
     // Включён режим «Делать сразу», а действие важное: сотрудник должен знать, почему оно всё равно ждёт.
-    const must = caller.fast && kind.act && !kind.steps ? t('ai.prop.made_must') : '';
+    const must = caller.fast && alwaysAsks(kind) && !kind.steps ? t('ai.prop.made_must') : '';
     const extra = [note, must].filter(Boolean).join('\n');
     return {
       answer: {

@@ -68,7 +68,7 @@ const json = <T>(schema: T) => ({ 'application/json': { schema } });
 const TemplateId = z.object({ id: Uuid });
 
 /** Столбцы шаблона, из которых строится дашборд (без «Контрагента», как в «Выводе»). */
-const dashCols = (tpl: Pick<DmOutputTemplate, 'columns'>): DashCol[] =>
+export const dashCols = (tpl: Pick<DmOutputTemplate, 'columns'>): DashCol[] =>
   tpl.columns
     .filter((c) => !c.contractor && c.type !== 'cp')
     .map((c) => ({ code: c.code, name: c.name, type: c.type }));
