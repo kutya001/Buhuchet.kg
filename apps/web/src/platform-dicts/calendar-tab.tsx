@@ -174,15 +174,21 @@ export function CalendarTab() {
   const refresh = useProdCalRefresh();
   const state = useQuery(prodCalStateQuery).data;
   const { day } = useProdCal();
-  const [editing, setEditing] = useState<DialogSlot<DayEdit> | null>(null);
+  // День без даты — «Особый день» из «+ Добавить»: дата — выбранный день или сегодня.
+  const [editing, setEditing] = useState<DialogSlot<Partial<DayEdit>> | null>(null);
   const [loading, setLoading] = useState<DialogSlot<null> | null>(null);
   const [copying, setCopying] = useState<DialogSlot<null> | null>(null);
   const [io, setIo] = useState<DialogSlot<'export' | 'import'> | null>(null);
   const openIo = (what: 'export' | 'import') => setIo(openSlot(what));
-  const edit = (data: DayEdit) => setEditing(openSlot(data));
+  const edit = (data: Partial<DayEdit>) => setEditing(openSlot(data));
   useCalendarAddRequest((actionId) => {
     if (actionId === 'calendar_file') setLoading(openSlot(null));
-    if (actionId === 'calendar_day' && state) edit({ date: day ?? state.today });
+    // Календарь мог ещё не загрузиться: окно откроется, как только он придёт. День прошлого года
+    // править нельзя — тогда, как в прототипе (pdAdd), сегодня.
+    if (actionId === 'calendar_day') {
+      const picked = state && day && day.slice(0, 4) >= state.today.slice(0, 4);
+      edit(picked ? { date: day } : {});
+    }
     if (actionId === 'calendar_copy') setCopying(openSlot(null));
     if (actionId === 'io_export') openIo('export');
     if (actionId === 'io_import') openIo('import');
@@ -234,7 +240,7 @@ export function CalendarTab() {
         <DayEditDialog
           key={`edit-${editing.n}`}
           state={state}
-          date={editing.data.date}
+          date={editing.data.date ?? state.today}
           kind={editing.data.kind}
           open={editing.open}
           onClose={() => setEditing(closeSlot)}
