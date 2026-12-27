@@ -44,6 +44,8 @@ import type { AiTool, Tr } from './tool';
 /** Больше строк или длиннее текст в окне не прочитать — такое принимают на сайте (прототип `AIW_ROWS`, `AIW_TEXT`). */
 const LINES_MAX = 20;
 const TEXT_MAX = 1500;
+/** Карточка прокручивается и открывается на весь экран: запрос шаблона или новость видны целиком. */
+const CARD_TEXT_MAX = 30_000;
 const LABEL_MAX = 300;
 /** Заголовок, число строк, подсказки и что не вошло — без текста самих строк. */
 const NOTES_MAX = 1000;
@@ -58,7 +60,8 @@ const CARD_TTL_SECONDS = 3600;
 const CHAT_HOSTS: ReadonlySet<string> = new Set(['claude.ai', 'claude.com', 'chatgpt.com']);
 /**
  * Так называют себя и Claude Code, и обычные чаты claude.ai: отказывать по имени нельзя — кнопка пропадёт у всех.
- * Имя закрывает только виды с `siteFromCode` (рассылка).
+ * Имя решает одно: виды с `cardFromCode` (рассылка) одобряют карточкой, а не окном — на окно может ответить и сама
+ * программа, а инструмент карточки она модели не показывает.
  */
 const CLAUDE_CODE = /claude[-_ ]?code/i;
 
@@ -197,6 +200,10 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         : (await aiPlatformSettings(tx)).chat,
     }));
 
+  /** Окно этой программы для вида не годится, нужна карточка. */
+  const cardOnly = (code: string, ctx: ServerContext): boolean =>
+    !!kindOf(code)?.cardFromCode && CLAUDE_CODE.test(programOf(ctx).name ?? '');
+
   /** Почему этот вид одобряют на сайте: и до показа окна, и когда на него ответили. */
   function siteOnly(
     code: string,
@@ -207,10 +214,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
   ): string | null {
     const kind = kindOf(code);
     if (kind?.site) return t(kind.site);
-    // Карточку получает и программа, которая имени не назвала: рассылка — по строгому правилу, на сайте.
-    if (kind?.siteFromCode && (card || CLAUDE_CODE.test(programOf(ctx).name ?? ''))) {
-      return t(kind.siteFromCode);
-    }
+    if (!card && cardOnly(code, ctx)) return t(kind!.cardFromCode!);
     if (on) return null;
     return t(caller.isPlatformAdmin ? 'ai.chat.site.off_admin' : 'ai.chat.site.off');
   }
@@ -239,7 +243,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     if (p.stop) return { why: p.stop };
     const program = programOf(ctx);
     const known = !!host && CHAT_HOSTS.has(host);
-    const card = !program.form;
+    let card = !program.form || (program.card && cardOnly(p.kind, ctx));
     const site = siteOnly(p.kind, on, t, ctx, card);
     if (site) return { why: site };
     if (card) {
@@ -262,13 +266,18 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const texts = own ? [cleanText(own.text)] : shown.map((l) => chatLineText(p, l.cells));
     // Одну длинную строку (ответ на запрос, новость) показывает сам текст окна: у галочки — только название.
     const long = !!own || texts.some((x) => x.length > LABEL_MAX);
+    const size = texts.join('').length;
+    // В окно не помещается, а карточку программа умеет: там текст виден целиком.
+    if (program.card && (size > TEXT_MAX || (long && shown.length > 1))) card = true;
+    // Одна запись целиком — без галочки; длинные строки списка карточка показывает с галочками.
+    const whole = long && shown.length === 1;
     const notes = [
       t(isTestStand(deps) ? 'ai.chat.head_test' : 'ai.chat.head', {
         сервер: serverTitle(deps),
         что: t(`ai.chat.do.${p.kind}`),
       }),
       again ? t('ai.chat.changed') : '',
-      own || (card && long)
+      own || (card && whole)
         ? t('ai.chat.ask_one', { что: clean(p.title) })
         : t('ai.chat.ask', { что: clean(p.title), n: shown.length }),
       // «Не вошло: …» человек видит до одобрения.
@@ -283,9 +292,9 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         : '',
     ].filter(Boolean);
     if (
-      texts.join('').length > TEXT_MAX ||
+      size > (card ? CARD_TEXT_MAX : TEXT_MAX) ||
       notes.join('').length > NOTES_MAX ||
-      (long && shown.length > 1)
+      (!card && long && !whole)
     ) {
       return { why: t('ai.chat.site.long') };
     }
@@ -304,7 +313,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
           url: linkOf(id),
           notes,
           rows: shown.map((l, i) => ({ id: l.id, text: texts[i]! })),
-          whole: long,
+          whole,
         },
       };
     }

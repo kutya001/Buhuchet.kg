@@ -24,7 +24,7 @@ import { aiText } from './propose-common';
 
 /*
  * Рассылка в Telegram через ИИ (версия 224, П6, решение заказчика 26.12.2026: отправка кнопкой в чате). ИИ только
- * готовит: сообщение уходит после кнопки в окне чата или «Принять» на сайте, и в режиме «Делать сразу» тоже. Кому,
+ * готовит: сообщение уходит после кнопки в чате или «Принять» на сайте, и в режиме «Делать сразу» тоже. Кому,
  * сколько получателей и весь текст видны до нажатия; число сменилось — окно показывают заново. Не больше
  * `AI_CAST_DAY` в сутки, отправленное не отозвать.
  */
@@ -78,7 +78,7 @@ export const mailingKind: AiProposalKind = {
   bell: 'other',
   head: ['ai.cast.col.to', 'ai.cast.col.count', 'ai.cast.col.title', 'ai.cast.col.text'],
   always: true,
-  siteFromCode: 'ai.chat.site.cast',
+  cardFromCode: 'ai.chat.site.cast',
   async check(ctx, lines) {
     const out: { why: string | null }[] = [];
     for (const l of lines) {

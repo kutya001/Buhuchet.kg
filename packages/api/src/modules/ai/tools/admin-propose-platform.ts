@@ -16,6 +16,7 @@ import {
   KB_ARTICLE_SECTION_MAX,
   KB_ARTICLE_TITLE_MAX,
   kbArticleProblems,
+  kbArticleText,
   NEWS_MD_MAX,
   NEWS_SHORT_MAX,
   NEWS_TITLE_MAX,
@@ -108,9 +109,18 @@ const articleInput = (a: { section: string; title: string; html: string }): KbAr
   html: a.html,
 });
 
+/** Черновик статьи словами: абзацы и пункты с новой строки, без разметки. */
+const articleText = (html: string): string =>
+  html
+    .replace(/<li\b[^<>]*>/gi, '\n• ')
+    .replace(/<\/(?:p|h4|h5|li|ul|ol)>/gi, '\n')
+    .split('\n')
+    .map(kbArticleText)
+    .filter(Boolean)
+    .join('\n');
+
 export const articleKind: AiProposalKind = {
   code: 'article',
-  site: 'ai.chat.site.article',
   who: 'admin',
   section: 'kb',
   bell: 'other',
@@ -121,6 +131,10 @@ export const articleKind: AiProposalKind = {
     const saved = await adminKbArticleSave(tx, null, input, 0);
     if (!saved.ok) throw new RecordChangedError('platform_dict', 'kbarts', 0);
     return { resultId: saved.value.id };
+  },
+  chatText: async (_ctx, line) => {
+    const a = line.after as { section: string; title: string; html: string };
+    return { text: [a.title, a.section, '', articleText(a.html)].join('\n') };
   },
   open: () => ({ k: 'nav', id: 'kbadm/arts' }),
 };

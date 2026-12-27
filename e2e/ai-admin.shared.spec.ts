@@ -206,6 +206,22 @@ test('(версия 224, П6) рассылка от ИИ: «Добавить к�
 
     await access(page.request, origin, 'cast', true);
     const claude = await connectClaude(page.request, outside, origin);
+
+    // Карточка в чате: текст и число получателей видны до нажатия. Отправку карточкой проверяет тест API:
+    // рассылок через ИИ — три в сутки на всю платформу.
+    const declined = uniqueWord('Отклонённое объявление');
+    const { frame } = await claude.card(page, 'admin_propose_mailing', {
+      to: org,
+      title: '',
+      text: declined,
+    });
+    const inCard = (key: string) => frame.getByRole('button', { name: tx[key]!, exact: true });
+    await expect(inCard('ai.chat.card_yes')).toBeEnabled();
+    await expect(frame.locator('body')).toContainText(declined);
+    await expect(frame.locator('body')).toContainText(tx['ai.cast.win_count']!.replace('{n}', '1'));
+    await inCard('ai.chat.card_no').click();
+    await expect(inCard('ai.chat.card_no')).toBeHidden();
+
     const text = uniqueWord('Сдайте отчёты до пятницы');
     const id = idOf(await claude.ask('admin_propose_mailing', { to: org, title: '', text }));
 
@@ -229,7 +245,9 @@ test('(версия 224, П6) рассылка от ИИ: «Добавить к�
         headers: { authorization: `Bearer ${CRON_SECRET}` },
       });
       expect(tick.status(), await tick.text()).toBe(200);
-      return (await botMessages(page.request, chat)).filter((m) => m === text);
+      const messages = await botMessages(page.request, chat);
+      expect(messages.filter((m) => m.includes(declined))).toEqual([]);
+      return messages.filter((m) => m === text);
     };
     await expect.poll(delivered, POLL).toHaveLength(1);
     expect(await delivered()).toHaveLength(1);
