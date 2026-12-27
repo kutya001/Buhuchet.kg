@@ -1,6 +1,9 @@
 import type { AiTool } from '../tool';
+import { adminUsersTool, adminUserTool } from './admin-accounts';
+import { adminArticleTool, proposeArticleEditTool } from './admin-articles';
+import { proposeMailingTool } from './admin-cast';
 import { adminAiLogTool } from './admin-log';
-import { adminOrgsTool, adminOrgTool } from './admin-orgs';
+import { adminOrgsTool, adminOrgTool, adminReportMonthsTool, adminReportTool } from './admin-orgs';
 import {
   adminDictionaryTool,
   adminDocsTool,
@@ -27,10 +30,17 @@ import {
   adminSubsTool,
 } from './admin-service';
 
+import { adminTelegramBotTool, adminTelegramLogTool } from './admin-telegram';
+import { adminTemplatesTool, adminTemplateTool, proposeTemplateTool } from './admin-templates';
+
 /** Функции ИИ администратора платформы (П12) — по разделам таблицы доступов. */
 export const ADMIN_TOOLS: readonly AiTool[] = [
   adminOrgsTool,
   adminOrgTool,
+  adminReportMonthsTool,
+  adminReportTool,
+  adminUsersTool,
+  adminUserTool,
   adminLeadsTool,
   adminLeadTool,
   proposeLeadNoteTool,
@@ -47,6 +57,14 @@ export const ADMIN_TOOLS: readonly AiTool[] = [
   adminMaterialsTool,
   proposeNewsTool,
   proposeArticleTool,
+  adminArticleTool,
+  proposeArticleEditTool,
+  adminTemplatesTool,
+  adminTemplateTool,
+  proposeTemplateTool,
+  adminTelegramLogTool,
+  adminTelegramBotTool,
+  proposeMailingTool,
   adminDocsTool,
   adminAiLogTool,
 ];

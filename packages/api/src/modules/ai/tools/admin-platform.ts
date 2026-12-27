@@ -1,6 +1,7 @@
 import {
   ADMIN_TAX_LISTS,
   ADMIN_VALUE_DICTS,
+  AI_PAGE_SIZE,
   formatDateRu,
   isAdminTaxList,
   TDOC_LISTS,
@@ -14,6 +15,7 @@ import {
   AdminTaxRowList,
   AdminTdocList,
   AdminTechDb,
+  AdminTelegramCastOptions,
   AdminTelegramLogList,
   AdminUiTextList,
 } from '@buhuchet/shared';
@@ -203,28 +205,50 @@ export const adminDictionaryTool = defineAiTool({
   },
 });
 
+const kbTab = (list: string) => (list === 'videos' ? 'video' : list);
+
 export const adminMaterialsTool = defineAiTool({
   name: 'admin_materials',
   who: 'admin',
   section: 'kb',
   title: 'ai.tool.admin_materials',
   description:
-    'Материалы для пользователей: news — новости (опубликованные и черновики), arts — статьи «Базы знаний», steps — шаги уроков. Вызывай, чтобы узнать, что уже написано, перед черновиком новости или статьи.',
-  input: z.strictObject({ list: z.enum(['news', 'arts', 'steps']), q: searchArg, page }),
-  describe: (a, t) => `${t(`tab.kbadm.${a.list}`)}. ${describeList(a, t)}`,
+    'Материалы для пользователей: news — новости (опубликованные и черновики), arts — статьи «Базы знаний», steps — шаги уроков, videos — видео для кнопки рассылки. Полный текст статьи — admin_article. Вызывай, чтобы узнать, что уже написано, перед черновиком новости или статьи.',
+  input: z.strictObject({ list: z.enum(['news', 'arts', 'steps', 'videos']), q: searchArg, page }),
+  describe: (a, t) => `${t(`tab.kbadm.${kbTab(a.list)}`)}. ${describeList(a, t)}`,
   async run(a, ctx) {
     const { t } = ctx;
     const query = listQuery({ page: a.page, q: a.q });
-    const title = t(`tab.kbadm.${a.list}`);
-    const links = [{ label: t('ai.link.adm_kb'), url: ctx.link(`/app/kbadm/${a.list}`) }];
+    const tab = kbTab(a.list);
+    const title = t(`tab.kbadm.${tab}`);
+    const links = [{ label: t('ai.link.adm_kb'), url: ctx.link(`/app/kbadm/${tab}`) }];
+    if (a.list === 'videos') {
+      const { videos } = await ctx.get(AdminTelegramCastOptions, '/admin/telegram/cast-options');
+      const q = a.q?.toLowerCase() ?? '';
+      const found = videos.filter((v) => v.title.toLowerCase().includes(q));
+      const from = (a.page - 1) * AI_PAGE_SIZE;
+      const items = found.slice(from, from + AI_PAGE_SIZE);
+      return table(
+        t,
+        { total: found.length, page: a.page, items },
+        {
+          found: t('ai.adm.dict_found', { справочник: title, n: found.length }),
+          none: t('ai.adm.dict_none', { справочник: title }),
+          head: ['id', 'name'].map((k) => t(`ai.col.${k}`)),
+          row: (v) => [v.id, v.title],
+          links,
+        },
+      );
+    }
     const none = t('ai.adm.dict_none', { справочник: title });
     if (a.list === 'news') {
       const list = await ctx.get(AdminNewsList, '/admin/news', query);
       return table(t, list, {
         found: t('ai.adm.dict_found', { справочник: title, n: list.total }),
         none,
-        head: ['date', 'name', 'status', 'about'].map((k) => t(`ai.col.${k}`)),
+        head: ['id', 'date', 'name', 'status', 'about'].map((k) => t(`ai.col.${k}`)),
         row: (x) => [
+          x.id,
           formatDateRu(x.date),
           x.title,
           t(x.status === 'draft' ? 'ai.adm.draft' : x.off ? 'ai.adm.off' : 'ai.adm.published'),

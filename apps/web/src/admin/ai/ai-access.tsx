@@ -3,6 +3,7 @@
 import {
   AI_ADMIN_SECTIONS,
   AI_ADMIN_WRITE,
+  AI_ADMIN_WRITE_ONLY,
   AI_IDLE_DAYS_ADMIN,
   formatDateRu,
   formatMomentRu,
@@ -213,6 +214,14 @@ function AccessTable({ s }: { s: AiAdminSummary }) {
                 </Hint>
               </span>
               {(['r', 'w'] as const).map((what) => {
+                // У правки статей и рассылки читать нечего: только сами предложения (версия 224, П6).
+                if (what === 'r' && AI_ADMIN_WRITE_ONLY.has(id)) {
+                  return (
+                    <span role="cell" key={what} className={`${CELL} text-faint max-md:hidden`}>
+                      —
+                    </span>
+                  );
+                }
                 const none = what === 'w' && !canWrite;
                 return (
                   <label role="cell" key={what} className={CELL}>

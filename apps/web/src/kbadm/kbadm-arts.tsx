@@ -39,7 +39,6 @@ import { useCallback, useId, useMemo, useRef, useState, type FormEvent } from 'r
 import { api, ApiFailure, apiFailure, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useVideoPick } from '../kb/video/video-pick';
-import { KbArticleBody, type ArticleScreenInfo } from '../kb/kb-article';
 import { settled } from '../l10n/fail-text';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -48,7 +47,8 @@ import { useGridLabels } from '../lists/grid-labels';
 import { useListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
-import { isModuleId, MODULES } from '../shell/modules';
+
+import { KbArticlePreview } from './article-preview';
 import { useKbAdmAdd } from './kbadm-add';
 import { useKbAdmIo } from './kbadm-io';
 import {
@@ -629,50 +629,6 @@ function KbArticleEditDialog({
           {t('kbadm.art.preview')}
         </button>
       </div>
-    </Modal>
-  );
-}
-
-/** Описание экрана в предпросмотре: все вкладки модуля, переходов нет. */
-export function usePreviewInfo(): ArticleScreenInfo {
-  const t = useT();
-  return useMemo(
-    () => ({
-      moduleId: null,
-      hrefOf: () => null,
-      tabsOf: (module: string) =>
-        isModuleId(module)
-          ? (MODULES[module].tabs ?? []).map((x) => ({ id: x.id, label: t(x.label) }))
-          : [],
-      kbHref: '',
-    }),
-    [t],
-  );
-}
-
-/** «Предпросмотр» статьи (прототип kbArtDlg): как в «Базе знаний», без отметки «прочитано». */
-function KbArticlePreview({
-  article,
-  open,
-  onClose,
-}: {
-  article: KbArticle;
-  open: boolean;
-  onClose: () => void;
-}) {
-  const t = useT();
-  const info = usePreviewInfo();
-  return (
-    <Modal
-      open={open}
-      onClose={onClose}
-      kind="card"
-      size="wide"
-      title={article.title}
-      sub={t('kb.art.sub', { section: article.section })}
-      label={article.title}
-    >
-      <KbArticleBody article={article} info={info} />
     </Modal>
   );
 }

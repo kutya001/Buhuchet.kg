@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_ADMIN_SECTIONS, aiAdminAccessOf } from './admin';
+import { AI_ADMIN_SECTIONS, aiAdminAccessOf, aiHideContacts, aiLooksSecret } from './admin';
 import { helpMap, helpPath, helpScore, helpStems, helpTabStop, type HelpAccess } from './help';
 
 const access = (over: Partial<HelpAccess> = {}): HelpAccess => ({
@@ -63,6 +63,33 @@ describe('Доступы ИИ администратора (прототип aia
     const write = AI_ADMIN_SECTIONS.filter((s) => aiAdminAccessOf({}, s).write);
     expect([...write].sort()).toEqual(['dicts', 'kb', 'leads', 'reqs']);
     expect(AI_ADMIN_SECTIONS.every((s) => aiAdminAccessOf({}, s).read)).toBe(true);
+  });
+
+  it('правка статей, шаблоны Витрины и рассылка сначала закрыты, открываются своим доступом', () => {
+    for (const s of ['arts', 'dm', 'cast'] as const) {
+      expect(aiAdminAccessOf({}, s).write, s).toBe(false);
+      expect(aiAdminAccessOf({ [s]: { r: true, w: true } }, s).write, s).toBe(true);
+    }
+    // У статей и рассылки «Читать» нет: предложение открывает одна галочка.
+    expect(aiAdminAccessOf({ cast: { r: false, w: true } }, 'cast').write).toBe(true);
+    expect(aiAdminAccessOf({ dm: { r: false, w: true } }, 'dm').write).toBe(false);
+  });
+
+  it('телефоны и почта в тексте скрыты, суммы и ИНН — нет', () => {
+    const hide = (s: string) => aiHideContacts(s, '***');
+    for (const s of ['+996 505 890 076', '+996505890076', '0505 89-00-76', 'a.b@mail.kg']) {
+      expect(hide(`Связь: ${s}, спасибо`), s).toBe('Связь: ***, спасибо');
+    }
+    for (const s of ['ИНН 01503199610111', 'сумма 1 250,50 сом', 'срок 20.09.2026']) {
+      expect(hide(s)).toBe(s);
+    }
+  });
+
+  it('код и пароль узнаются, обычный текст — нет', () => {
+    for (const s of ['Код: 4821', 'Ваш пароль — Ab12xy', 'PIN: 0000']) {
+      expect(aiLooksSecret(s), s).toBe(true);
+    }
+    expect(aiLooksSecret('Сдайте отчёт до 20.09.2026')).toBe(false);
   });
 
   it('без «Читать» нет и «Предлагать»; подпискам запись не открыть и настройкой', () => {

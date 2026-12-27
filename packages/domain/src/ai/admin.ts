@@ -1,12 +1,14 @@
 /*
  * ИИ администратора платформы (доработки 25.12.2026, П12; прототип v221 `admin/ai-admin.js`): свой набор
  * функций и свои доступы по разделам Админки. Подтвердить оплату, изменить цены, создать, заблокировать или
- * удалить организацию, сбросить пароль, закрыть сеансы, разослать и опубликовать ИИ не может: таких функций нет.
+ * удалить организацию, сбросить пароль, закрыть сеансы и опубликовать ИИ не может: таких функций нет. Рассылка,
+ * правка статей и черновики Витрины (версия 224, П6) — отдельными доступами, которые сначала выключены.
  */
 
 /** Разделы таблицы «Что доступно ИИ администратора» (прототип `AIA_SECS`), в порядке таблицы. */
 export const AI_ADMIN_SECTIONS = [
   'orgs',
+  'users',
   'leads',
   'subs',
   'reqs',
@@ -14,10 +16,16 @@ export const AI_ADMIN_SECTIONS = [
   'store',
   'dicts',
   'kb',
+  'arts',
+  'dm',
+  'tg',
+  'cast',
   'docs',
   'log',
 ] as const;
 export type AiAdminSection = (typeof AI_ADMIN_SECTIONS)[number];
+export const isAiAdminSection = (s: string): s is AiAdminSection =>
+  (AI_ADMIN_SECTIONS as readonly string[]).includes(s);
 
 /** Разделы, где ИИ может предлагать изменения. */
 export const AI_ADMIN_WRITE: ReadonlySet<AiAdminSection> = new Set([
@@ -25,13 +33,38 @@ export const AI_ADMIN_WRITE: ReadonlySet<AiAdminSection> = new Set([
   'reqs',
   'dicts',
   'kb',
+  'arts',
+  'dm',
+  'cast',
 ]);
+/** «Предлагать изменения» сначала выключено (прототип v224 `w0`). */
+const WRITE_OFF_FIRST: ReadonlySet<AiAdminSection> = new Set(['arts', 'dm', 'cast']);
+/** Раздел только из изменений: «Читать» у него нет (прототип v224 `wo`). */
+export const AI_ADMIN_WRITE_ONLY: ReadonlySet<AiAdminSection> = new Set(['arts', 'cast']);
 
 export type AiAdminAccess = Partial<Record<AiAdminSection, { r: boolean; w: boolean }>>;
 
-/** Что открыто: записи нет — открыто; без «Читать» нет и «Предлагать изменения» (прототип `aiaAcc`). */
+/** Записанные галочки раздела; записи нет — как сначала. */
+export const aiAdminAccessRow = (access: AiAdminAccess, section: AiAdminSection) =>
+  access[section] ?? { r: true, w: !WRITE_OFF_FIRST.has(section) };
+
+/** Что открыто: без «Читать» нет и «Предлагать изменения» (прототип `aiaAcc`). */
 export function aiAdminAccessOf(access: AiAdminAccess, section: AiAdminSection) {
-  const row = access[section];
-  const read = row?.r !== false;
-  return { read, write: read && row?.w !== false && AI_ADMIN_WRITE.has(section) };
+  const row = aiAdminAccessRow(access, section);
+  const read = AI_ADMIN_WRITE_ONLY.has(section) || row.r;
+  return { read, write: read && row.w && AI_ADMIN_WRITE.has(section) };
 }
+
+/** Рассылок в Telegram через ИИ — не больше стольких в сутки (версия 224, П6; прототип `AIA_CAST_DAY`). */
+export const AI_CAST_DAY = 3;
+
+const PHONE = /(?:\+?996|\b0)[\s()-]*\d{3}[\s()-]*\d{2,3}[\s()-]*\d{2,3}(?:[\s()-]*\d{2})?\b/g;
+const EMAIL = /[\w.+-]+@[\w-]+\.[\w.]+/g;
+const CODE = /(?:парол|код|pin|password)[^.\n]{0,20}[:—-]\s*\S*\d/i;
+
+/** Телефоны и почту ИИ администратора не получает: на их месте слово (прототип v224 `aiaHid`). */
+export const aiHideContacts = (text: string, hidden: string): string =>
+  text.replace(EMAIL, hidden).replace(PHONE, hidden);
+
+/** Строка похожа на код или пароль: ИИ не получает её целиком (прототип v224 `aiaTgTxt`). */
+export const aiLooksSecret = (text: string): boolean => CODE.test(text);

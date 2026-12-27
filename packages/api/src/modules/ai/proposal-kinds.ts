@@ -1,6 +1,8 @@
 import { CONTRACTOR_KINDS } from './cps/kinds';
 import { messageKind } from './proposal-message';
 import type { AiProposalKind } from './proposals';
+import { articleEditKind } from './tools/admin-articles';
+import { mailingKind } from './tools/admin-cast';
 import { articleKind, dictKind, newsKind } from './tools/admin-propose-platform';
 import {
   leadNoteKind,
@@ -8,6 +10,7 @@ import {
   replyKind,
   requestNoteKind,
 } from './tools/admin-propose-service';
+import { templateKind } from './tools/admin-templates';
 import { commentsKind } from './tools/propose-comments';
 import { kpiKind } from './tools/propose-kpi';
 import { reportDueKind, reportResponsibleKind } from './tools/propose-report-due';
@@ -32,6 +35,7 @@ export const KINDS: readonly AiProposalKind[] = [
   messageKind,
   ...CONTRACTOR_KINDS,
   ...[replyKind, requestNoteKind, leadNoteKind, leadStatusKind, newsKind, articleKind, dictKind],
+  ...[templateKind, articleEditKind, mailingKind],
 ];
 
 const BY_CODE = new Map(KINDS.map((k) => [k.code, k]));

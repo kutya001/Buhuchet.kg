@@ -211,6 +211,8 @@ export const AdminTelegramBroadcastRequest = z.strictObject({
   image: Uuid.nullable().default(null),
   more: AdminTelegramCastMore.nullable().default(null),
   video: CastRecordId.nullable().default(null),
+  /** Предложение ИИ, к которому добавили картинку: отправка его закрывает (версия 224, П6). */
+  proposal: Uuid.nullable().default(null),
 });
 export type AdminTelegramBroadcastRequest = z.input<typeof AdminTelegramBroadcastRequest>;
 

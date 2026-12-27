@@ -14,10 +14,12 @@ import {
 import {
   AI_RATE_PER_MINUTE,
   aiActionStop,
+  aiAdminAccessOf,
   aiSectionStop,
   aiStop,
   bishkekDate,
   formatText,
+  isAiAdminSection,
   isAiSection,
   type Feature,
   type PermissionId,
@@ -78,9 +80,11 @@ export async function refusalOf(
   if (caller.isPlatformAdmin !== (tool.who === 'admin')) return t('ai.stop.any');
   if (!caller.platformOn) return t(AI_STOP_KEYS.platform_off);
   if (caller.isPlatformAdmin) {
-    const row = caller.platformAccess[tool.section];
-    if (row?.r === false) return t('ai.stop.adm_closed', { раздел: t(`ai.adm.${tool.section}`) });
-    return tool.write && row?.w === false
+    // Общие инструменты («Показать предложение») раздела не имеют.
+    if (!isAiAdminSection(tool.section)) return null;
+    const open = aiAdminAccessOf(caller.platformAccess, tool.section);
+    if (!open.read) return t('ai.stop.adm_closed', { раздел: t(`ai.adm.${tool.section}`) });
+    return tool.write && !open.write
       ? t('ai.stop.adm_write', { раздел: t(`ai.adm.${tool.section}`) })
       : null;
   }
@@ -225,7 +229,7 @@ export async function runAiTool(
     const text = t('ai.err.failed');
     return finish('error', text, { t: text });
   }
-  const done = await finish(out.result ?? 'answer', answerText(out, t), out.answer, {
+  const done = await finish(out.result ?? 'answer', answerText(out, t), out.logged ?? out.answer, {
     rows: out.rows ?? null,
     open: out.open ?? null,
     proposalId: out.proposalId ?? null,

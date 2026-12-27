@@ -33,6 +33,7 @@ export const proposalCalls = {
   accept: (id: string, lines: string[]) =>
     callApi(() => calls.accept.$post({ param: { id }, json: { lines } })),
   reject: (id: string) => callApi(() => calls.reject.$post({ param: { id } })),
+  restore: (id: string) => callApi(() => calls.restore.$post({ param: { id } })),
   text: (id: string, json: AiMessageTexts) =>
     callApi(() => calls.text.$post({ param: { id }, json })),
   send: (id: string) => callApi(() => calls.send.$post({ param: { id } })),

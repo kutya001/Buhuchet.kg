@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { platformFileKey } from '@buhuchet/adapters';
 import {
   adminKbArticles,
+  adminTelegramBroadcast,
   adminTelegramBroadcastCount,
   allNewsForAdmin,
   getNews,
@@ -13,6 +14,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
+  bellText,
   botMessageProblem,
   botPlainText,
   botTemplate,
@@ -24,6 +26,7 @@ import {
   castBotMessage,
   castImageProblem,
   castImageType,
+  formatText,
   newsLive,
   newsOrder,
   videoLive,
@@ -173,6 +176,40 @@ export async function castMessage(
     return { text: [input.title, input.text].filter(Boolean).join('\n'), message: null };
   }
   return { text: botPlainText(message), message };
+}
+
+/** Длина текста рассылки в строке колокольчика без заголовка (прототип v122: `slice(0,200)`). */
+const BELL_BROADCAST_MAX = 200;
+
+/** Поставить рассылку в очередь — с экрана и по кнопке в чате ИИ; `null` — организации нет или она заблокирована. */
+export async function sendCast(
+  deps: ApiDeps,
+  tx: Tx,
+  input: CastInput & { org: string | null },
+  t: (key: string) => string,
+): Promise<number | null> {
+  const cast = await castMessage(deps, tx, input);
+  return adminTelegramBroadcast(tx, {
+    orgId: input.org,
+    text: cast.text,
+    now: deps.clock.now(),
+    message: cast.message,
+    // Колокольчик (доработки 16.11.2026, блок 3; прототип v122 `admin/tg-cast.js`): заголовок,
+    // без него — начало текста. Рассылка с «Подробнее» на новость второй строки к строке этой
+    // новости не даёт (приёмка «Колокольчик против Telegram»; прототип v128).
+    bellText:
+      input.more?.kind === 'news'
+        ? null
+        : formatText(t('bell.line.broadcast'), {
+            text: input.title.trim() || bellText(input.text).slice(0, BELL_BROADCAST_MAX),
+          }),
+    cast: {
+      title: input.title,
+      image: input.image,
+      more: input.more ? `${input.more.kind}:${input.more.id}` : null,
+      video: input.video,
+    },
+  });
 }
 
 export const telegramCastOptionsRoute = createRoute({

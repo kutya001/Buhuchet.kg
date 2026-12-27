@@ -1,13 +1,26 @@
 import {
+  accountStatus,
   AI_IDLE_DAYS,
   AI_IDLE_DAYS_ADMIN,
   PLATFORM_ADMIN_NAME,
   RecordChangedError,
+  type AccountStatus,
   type AiAdminAccess,
   type HistoryChange,
   type ListQuery,
 } from '@buhuchet/domain';
-import { and, count, countDistinct, eq, gte, isNull, sql, type SQL } from 'drizzle-orm';
+import {
+  and,
+  count,
+  countDistinct,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  isNull,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 import { adminOrganizations as orgs } from '../admin/admin-orgs';
 import type { Tx } from '../client';
 import {
@@ -313,4 +326,130 @@ export async function listAiOrgs(
     total: all!.n,
     items: rows.map(({ status, ...r }) => ({ ...r, active: status === 'active' })),
   };
+}
+
+export interface AiUserRow {
+  id: string;
+  fullName: string;
+  login: string;
+  orgName: string;
+  role: string;
+  lastLoginAt: Date | null;
+  telegram: boolean;
+  status: AccountStatus;
+}
+/** Отбор учётных записей: все, без Telegram, заблокированные. */
+export const AI_USER_FILTERS = ['all', 'no_telegram', 'blocked'] as const;
+export type AiUserFilter = (typeof AI_USER_FILTERS)[number];
+
+/** Учётные записи сотрудников для ИИ администратора (версия 224, П6; прототип `AIA_TOOLS.users`). */
+export async function listAiUsers(
+  tx: Tx,
+  p: {
+    q?: string | undefined;
+    orgId?: string | undefined;
+    filter: AiUserFilter;
+    limit: number;
+    offset: number;
+  },
+): Promise<{ total: number; items: AiUserRow[] }> {
+  const u = adminUsers;
+  const linked = sql<boolean>`exists (select 1 from app.admin_users_telegram() l where l.user_id = ${u.id})`;
+  const closed = sql`(${u.blocked} or not ${u.employeeActive})`;
+  const where = and(
+    isNotNull(u.orgId),
+    p.orgId ? eq(u.orgId, p.orgId) : undefined,
+    p.filter === 'no_telegram' ? sql`not ${linked}` : undefined,
+    p.filter === 'blocked' ? closed : undefined,
+    p.q
+      ? sql`strpos(lower(concat_ws(' ', ${u.fullName}, ${u.login}, ${u.orgName})), lower(${p.q})) > 0`
+      : undefined,
+  );
+  const [all] = await tx.select({ n: count() }).from(u).where(where);
+  const rows = await tx
+    .select({
+      id: u.id,
+      fullName: u.fullName,
+      login: u.login,
+      orgName: u.orgName,
+      role: u.roleName,
+      lastLoginAt: u.lastLoginAt,
+      telegram: linked,
+      blocked: u.blocked,
+      employeeActive: u.employeeActive,
+    })
+    .from(u)
+    .where(where)
+    .orderBy(u.orgName, u.fullName, u.id)
+    .limit(p.limit)
+    .offset(p.offset);
+  return {
+    total: all!.n,
+    items: rows.map(({ blocked, employeeActive, ...r }) => ({
+      ...r,
+      fullName: r.fullName ?? '',
+      orgName: r.orgName ?? '',
+      role: r.role ?? '',
+      status: accountStatus({ blocked, employeeActive }),
+    })),
+  };
+}
+
+/** Название организации; `null` — такой нет. */
+export async function aiOrgName(tx: Tx, id: string): Promise<string | null> {
+  const [row] = await tx.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, id));
+  return row?.name ?? null;
+}
+
+export interface AiReportMonth {
+  month: string;
+  total: number;
+  done: number;
+  overdue: number;
+  noSum: number;
+}
+
+/** Отчёты по месяцам срока, новые сверху (прототип `AIA_TOOLS.repm`); `orgId` пусто — все организации. */
+export async function aiReportMonths(
+  tx: Tx,
+  p: { orgId: string | null; from: string; to: string; today: string },
+): Promise<AiReportMonth[]> {
+  const rows = await tx.execute<{
+    month: string;
+    total: number;
+    done: number;
+    overdue: number;
+    no_sum: number;
+  }>(
+    sql`select to_char(m.month, 'YYYY-MM') as month, m.total, m.done, m.overdue, m.no_sum
+      from app.admin_report_months(${p.orgId}::uuid, ${p.from}::date, ${p.to}::date, ${p.today}::date) m`,
+  );
+  return [...rows].map(({ no_sum, ...r }) => ({ ...r, noSum: no_sum }));
+}
+
+/**
+ * Сколько рассылок отправлено через ИИ с начала суток всеми администраторами (версия 224, П6): предложения видит
+ * только их автор, поэтому считаются решения в журнале. Блокировка до конца транзакции — две одновременные
+ * отправки не проскочат мимо предела.
+ */
+export async function aiCastsSince(
+  tx: Tx,
+  from: Date,
+  { lock = false }: { lock?: boolean } = {},
+): Promise<number> {
+  if (lock) {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('ai_cast_day', 0))`);
+  }
+  const [row] = await tx
+    .select({ n: count() })
+    .from(aiLog)
+    .where(
+      and(
+        isNull(aiLog.orgId),
+        eq(aiLog.section, 'cast'),
+        inArray(aiLog.result, ['accepted', 'accepted_chat']),
+        gte(aiLog.at, from),
+      ),
+    );
+  return row!.n;
 }

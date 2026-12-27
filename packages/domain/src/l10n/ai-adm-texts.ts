@@ -21,7 +21,12 @@ export const AI_ADM_TEXTS = {
   // Разделы таблицы доступов: название, что ИИ читает, что предлагает.
   'ai.adm.orgs': { ru: 'Организации и активность', section: S },
   'ai.adm.orgs.x': {
-    ru: 'Организации, их контрагенты и суммы — всё, что видно в Админке',
+    ru: 'Все вкладки карточки организации, отчёты и свод по месяцам. Файлы — только список',
+    section: S,
+  },
+  'ai.adm.users': { ru: 'Учётные записи', section: S },
+  'ai.adm.users.x': {
+    ru: 'Организация, роль, входы, Telegram, блокировка, история. Паролей и кодов нет, изменить ничего нельзя',
     section: S,
   },
   'ai.adm.leads': { ru: 'Заявки с сайта', section: S },
@@ -40,8 +45,31 @@ export const AI_ADM_TEXTS = {
   'ai.adm.dicts.x': { ru: 'Ставки, сроки, словарь', section: S },
   'ai.adm.dicts.w': { ru: 'правка записи: всегда ждёт «Принять»', section: S },
   'ai.adm.kb': { ru: 'Материалы и новости', section: S },
-  'ai.adm.kb.x': { ru: 'Уроки, статьи, новости', section: S },
+  'ai.adm.kb.x': { ru: 'Уроки, полный текст статей, новости', section: S },
   'ai.adm.kb.w': { ru: 'черновики новостей и статей', section: S },
+  'ai.adm.arts': { ru: 'Правка статей', section: S },
+  'ai.adm.arts.x': {
+    ru: '«Было / Станет» и готовый вид. Одобряете только на сайте',
+    section: S,
+  },
+  'ai.adm.arts.w': { ru: 'новый текст в статье', section: S },
+  'ai.adm.dm': { ru: 'Витрина данных', section: S },
+  'ai.adm.dm.x': {
+    ru: 'Список шаблонов и тексты запросов, без строк с данными',
+    section: S,
+  },
+  'ai.adm.dm.w': { ru: 'черновики шаблонов: публикуете их вы', section: S },
+  'ai.adm.tg': { ru: 'Telegram', section: S },
+  'ai.adm.tg.x': {
+    ru: 'Журнал с текстом сообщений и состояние бота. Коды входа и ключ бота скрыты',
+    section: S,
+  },
+  'ai.adm.cast': { ru: 'Рассылка', section: S },
+  'ai.adm.cast.x': {
+    ru: 'Сообщение в Telegram всем или одной организации, до 3 в сутки',
+    section: S,
+  },
+  'ai.adm.cast.w': { ru: 'сообщение, которое уходит только после вашей кнопки', section: S },
   'ai.adm.docs': { ru: 'Документация', section: S },
   'ai.adm.docs.x': {
     ru: 'Модули, таблицы базы. Текст SELECT вы запускаете сами в «Консоли»',
@@ -124,7 +152,7 @@ export const AI_ADM_TEXTS = {
   'ai.adm.acc_aria_r': { ru: '{раздел}: читать', section: S },
   'ai.adm.acc_aria_w': { ru: '{раздел}: предлагать изменения', section: S },
   'ai.adm.never': {
-    ru: 'Никогда: подтверждение оплаты подписки, цены, создание, блокировка и удаление организаций, пароли, сеансы, рассылка всем, публикация.',
+    ru: 'Никогда: подтверждение оплаты подписки, цены, создание, блокировка и удаление организаций, пароли, сеансы, смена владельца, публикация новостей и шаблонов.',
     section: S,
   },
   'ai.adm.mode': { ru: 'Режим изменений', section: S },
@@ -135,7 +163,7 @@ export const AI_ADM_TEXTS = {
   },
   'ai.adm.mode_fast': { ru: 'Делать сразу', section: S },
   'ai.adm.mode_fast_x': {
-    ru: 'Заметки и черновики записываются без «Принять». Ответ на запрос и правка справочника ждут «Принять» всегда',
+    ru: 'Заметки и черновики записываются без «Принять». Ответ на запрос, правка справочников и статей и рассылка ждут вас всегда',
     section: S,
   },
   'ai.adm.log_decision': { ru: 'Решение по предложению', section: S },
@@ -339,6 +367,9 @@ export const AI_ADM_TEXTS = {
   'ai.prop.kind.news': { ru: 'черновик новости', section: S },
   'ai.prop.kind.article': { ru: 'черновик статьи', section: S },
   'ai.prop.kind.dict': { ru: 'правка справочника', section: S },
+  'ai.prop.kind.art': { ru: 'правка статьи', section: S },
+  'ai.prop.kind.dm': { ru: 'шаблон Витрины', section: S },
+  'ai.prop.kind.cast': { ru: 'рассылка в Telegram', section: S },
   'ai.prop.adm.col.request': { ru: 'Запрос', section: S },
   'ai.prop.adm.col.reply': { ru: 'Ответ автору', section: S },
   'ai.prop.adm.col.note': { ru: 'Заметка', section: S },

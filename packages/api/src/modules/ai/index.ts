@@ -41,6 +41,7 @@ export function aiModule(deps: ApiDeps, fetchApp: AppFetch) {
     .openapi(proposal.acceptRoute, proposal.acceptHandler(deps))
     .openapi(newLineRoute, newLineHandler(deps))
     .openapi(proposal.rejectRoute, proposal.rejectHandler(deps))
+    .openapi(proposal.restoreRoute, proposal.restoreHandler(deps))
     .openapi(proposal.textRoute, proposal.textHandler(deps))
     .openapi(proposal.sendRoute, proposal.sendHandler(deps))
     .openapi(proposal.copiedRoute, proposal.copiedHandler(deps));

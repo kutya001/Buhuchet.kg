@@ -13,7 +13,9 @@ import {
 import {
   AI_ADMIN_SECTIONS,
   AI_ADMIN_WRITE,
+  AI_ADMIN_WRITE_ONLY,
   aiAdminAccessOf,
+  aiAdminAccessRow,
   bishkekDate,
   type AiAdminAccess,
   type AiAdminSection,
@@ -113,7 +115,7 @@ export const settingsRoute = createRoute({
   },
   responses: {
     200: { description: 'Сохранено', content: { 'application/json': { schema: AiAdminSummary } } },
-    400: { description: 'В этом разделе ИИ ничего не меняет', content: error },
+    400: { description: 'Такого доступа в этом разделе нет', content: error },
     409: { description: 'Запись изменена другим пользователем', content: error },
     ...denied,
   },
@@ -126,7 +128,7 @@ function withAccess(
   what: 'r' | 'w',
   v: boolean,
 ): AiAdminAccess {
-  return { ...access, [section]: { ...(access[section] ?? { r: true, w: true }), [what]: v } };
+  return { ...access, [section]: { ...aiAdminAccessRow(access, section), [what]: v } };
 }
 
 const settingsHandler =
@@ -134,13 +136,15 @@ const settingsHandler =
   async (c) => {
     const { version, set } = c.req.valid('json');
     const { userId } = c.get('session')!;
-    if (set.k === 'access' && set.what === 'w' && !AI_ADMIN_WRITE.has(set.section)) {
-      apiFail(400, 'validation_failed', 'В этом разделе ИИ ничего не меняет');
+    if (set.k === 'access') {
+      const has =
+        set.what === 'w' ? AI_ADMIN_WRITE.has(set.section) : !AI_ADMIN_WRITE_ONLY.has(set.section);
+      if (!has) apiFail(400, 'validation_failed', 'Такого доступа в этом разделе нет');
     }
     await withUserContext(deps.db, userId, (tx) =>
       updateAiPlatform(tx, version, (now) => {
         if (set.k === 'access') {
-          const from = (now.access[set.section] ?? { r: true, w: true })[set.what];
+          const from = aiAdminAccessRow(now.access, set.section)[set.what];
           return {
             patch: { access: withAccess(now.access, set.section, set.what, set.v) },
             changes:
