@@ -1,6 +1,6 @@
-import { AI_PAGE_SIZE, formatMomentRu } from '@buhuchet/domain';
+import { AI_PAGE_SIZE, aiAdminAccessOf, aiHidePersonal, formatMomentRu } from '@buhuchet/domain';
 import { z } from 'zod';
-import type { AiToolAnswer, Tr } from '../tool';
+import type { AiToolAnswer, AiToolContext, Tr } from '../tool';
 import { pageArg, pageNote } from './common';
 
 /*
@@ -22,6 +22,17 @@ export const idArg = (what: string) => z.uuid().describe(what);
 export const moment = (iso: string | null) => (iso ? formatMomentRu(new Date(iso)) : '—');
 export const dash = (v: string | number | null | undefined) =>
   v === null || v === undefined || v === '' ? '—' : String(v);
+
+type Viewer = Pick<AiToolContext, 'caller' | 't'>;
+/** Открыт ли раздел «Телефоны и почта» (версия 226; прототип `aiaPii`). */
+export const seesContacts = ({ caller }: Pick<AiToolContext, 'caller'>) =>
+  aiAdminAccessOf(caller.platformAccess, 'pii').read;
+/** Чужой текст: раздел закрыт — телефоны, почта и имена в Telegram скрыты (прототип `aiaSee`). */
+export const visible = (ctx: Viewer) => (text: string) =>
+  seesContacts(ctx) ? text : aiHidePersonal(text, ctx.t('ai.hidden'));
+/** Сам телефон, почта, адрес или имя в Telegram: раздел закрыт — «скрыто», пусто — прочерк. */
+export const contact = (ctx: Viewer, value: string | null | undefined) =>
+  value ? (seesContacts(ctx) ? value : ctx.t('ai.hidden')) : '—';
 
 const MB = 1024 * 1024;
 /** «1,2 ГБ», «340 МБ». */

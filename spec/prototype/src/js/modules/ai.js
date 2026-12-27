@@ -96,13 +96,15 @@ function aiLogDlg(x){const un=()=>aiUndoOf(x),op=x.open&&(x.org===ORG.id||x.uid=
     foot:`${op?`<button class="btn" id="al-go">${ic('link','sm')}Открыть запись</button>`:''}${(u=>u?`<button class="btn" id="al-un" ${u.why?`disabled title="${esc(u.why)}"`:''}>${ic('history','sm')}Отменить изменение</button>`:'')(un())}<div class="grow"></div><button class="btn cta" data-close>Готово</button>`,
     mount(el,m){const b=$('#al-go',el);if(b)b.onclick=()=>{m.close();aiOpen(x.open)};const n=$('#al-un',el);if(n)n.onclick=()=>aiUndoDlg(x,()=>{if(!m.closed)m.draw()})}})})}
 
-/* Куда ведут ссылки в ответах: {k:'report'|'task'|'cp'|'prop'|'nav'|'art'|'ask', …} */
+/* Куда ведут ссылки в ответах: {k:'dmt'|'dmo'|'report'|'task'|'cp'|'prop'|'nav'|'art'|'ask', …} */
 function aiCanOpen(o){const id=o.id;return o.k==='report'?!isAdmin()&&visReports().some(r=>r.id===id):o.k==='task'?!isAdmin()&&taskScope().some(t=>t.id===id):o.k==='cp'?!isAdmin()&&visCps(true).some(c=>c.id===id):o.k==='prop'?AI_PROPS.some(p=>p.id===id&&p.uid===S.me):true}
 function aiOpen(o){if(!aiCanOpen(o))return toast('Запись удалена или больше вам не доступна','alert',true);
   if(o.k==='report')return openReport(REPORTS.find(r=>r.id===o.id));if(o.k==='task')return openTask(TASKS.find(t=>t.id===o.id));if(o.k==='cp')return openCp(CPM[o.id],o.tab);
   if(o.k==='prop')return aiPropOpen(AI_PROPS.find(p=>p.id===o.id));
   if(o.k==='art'){const a=KB_ARTS.find(x=>x.id===o.id);return a&&kbArtDlg(a)}
   if(o.k==='ask')return reqForm('q',{v:{topic:reqClip(o.q,120),text:o.q}});
+  if(o.k==='dmt'){const t=DM_TPL.find(x=>x.id===o.id);if(!t)return toast('Шаблон удалён','alert',true);MODALS.slice().forEach(m=>m.close());go('dm','tpl');return setTimeout(()=>o.dash?ddDesign(t):dmEdit(t),60)}
+  if(o.k==='dmo'){MODALS.slice().forEach(m=>m.close());DMV.tpl=o.code;DMV.p={code:o.code,v:o.p};if(o.org)DMV.org=o.org;return go('dm','out')}
   if(o.k==='org')return orgCard(o.id,o.tab);if(o.k==='acc')return accCard(o.id);if(o.k==='req')return reqCard(reqById(o.id));if(o.k==='lead')return openLead(LEADS.find(l=>l.id===o.id));
   MODALS.slice().forEach(m=>m.close());if(o.f==='ai')return setTimeout(()=>aiMyDlg(),60);if(o.f==='ailog')return setTimeout(()=>aiMyDlg('log'),60);if(o.f==='profile')return setTimeout(profileDlg,60);if(o.f==='reqs')return setTimeout(()=>reqMyDlg(),60);go(o.mod,o.tab||null)}
 

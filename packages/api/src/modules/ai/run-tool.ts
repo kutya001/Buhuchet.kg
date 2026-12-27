@@ -15,6 +15,7 @@ import {
   AI_RATE_PER_MINUTE,
   aiActionStop,
   aiAdminAccessOf,
+  aiHidePersonal,
   aiSectionStop,
   aiStop,
   bishkekDate,
@@ -154,6 +155,22 @@ export function answerText(a: AiToolAnswer, t: Tr): string {
   return parts.join('\n\n');
 }
 
+/** Ответ для журнала: телефоны, почта и имена в Telegram скрыты при любых доступах (версия 226). */
+function hiddenAnswer(a: AiLogAnswer, secrets: readonly string[], t: Tr): AiLogAnswer {
+  const word = t('ai.hidden');
+  const hide = (text: string) =>
+    aiHidePersonal(
+      secrets.reduce((s, x) => (x ? s.replaceAll(x, word) : s), text),
+      word,
+    );
+  return {
+    ...a,
+    ...(a.t && { t: hide(a.t) }),
+    ...(a.rows && { rows: a.rows.map((r) => r.map(hide)) }),
+    ...(a.x && { x: hide(a.x) }),
+  };
+}
+
 export async function runAiTool(
   deps: ApiDeps,
   fetchApp: AppFetch,
@@ -184,11 +201,14 @@ export async function runAiTool(
     text: string,
     answer: AiLogAnswer,
     more: Pick<AiLogEntry, 'rows' | 'open' | 'proposalId' | 'lineIds'> = {},
+    secrets: readonly string[] = [],
   ) => {
+    const adm = caller.isPlatformAdmin;
     await logAi(deps, caller, {
       ...base,
+      args: adm ? aiHidePersonal(base.args, t('ai.hidden')) : base.args,
       result,
-      answer,
+      answer: adm ? hiddenAnswer(answer, secrets, t) : answer,
       ms: Math.round(performance.now() - started),
       ...more,
     });
@@ -229,12 +249,18 @@ export async function runAiTool(
     const text = t('ai.err.failed');
     return finish('error', text, { t: text });
   }
-  const done = await finish(out.result ?? 'answer', answerText(out, t), out.logged ?? out.answer, {
-    rows: out.rows ?? null,
-    open: out.open ?? null,
-    proposalId: out.proposalId ?? null,
-    lineIds: out.lineIds,
-  });
+  const done = await finish(
+    out.result ?? 'answer',
+    answerText(out, t),
+    out.logged ?? out.answer,
+    {
+      rows: out.rows ?? null,
+      open: out.open ?? null,
+      proposalId: out.proposalId ?? null,
+      lineIds: out.lineIds,
+    },
+    out.secrets,
+  );
   // Предложение ждёт решения: его можно показать окном в чате (`chat-approve.ts`).
   return out.waits ? { ...done, waits: out.waits } : done;
 }

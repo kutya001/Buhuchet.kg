@@ -1,10 +1,9 @@
-import { aiHideContacts } from '@buhuchet/domain';
-import type { Tr } from '../tool';
-import { moment } from './admin-common';
+import type { AiToolContext, Tr } from '../tool';
+import { moment, visible } from './admin-common';
 
 /*
  * «История» карточек Админки для ИИ (версия 224, П6): те же записи, что на вкладке, короче экрана — кто, что
- * изменил и какие поля. Телефоны и почта скрыты. ОТКЛОНЕНИЕ: docs/deviations.md#О-249
+ * изменил и какие поля. Телефонов и почты «было → стало» нет: их не показывает и экран. ОТКЛОНЕНИЕ: docs/deviations.md#О-249
  */
 
 interface HistoryEntry {
@@ -74,8 +73,11 @@ export function historyText(h: HistoryEntry, t: Tr): string {
 }
 
 /** Строка таблицы «Когда, Кто, Что». */
-export const historyRow = (h: HistoryEntry, t: Tr): [string, string, string] => [
+export const historyRow = (
+  h: HistoryEntry,
+  ctx: Pick<AiToolContext, 'caller' | 't'>,
+): [string, string, string] => [
   moment(h.at),
-  h.actor ?? t(h.actorAdmin ? 'accounts.card.hist.admin' : 'status.system'),
-  aiHideContacts(historyText(h, t), t('ai.hidden')),
+  h.actor ?? ctx.t(h.actorAdmin ? 'accounts.card.hist.admin' : 'status.system'),
+  visible(ctx)(historyText(h, ctx.t)),
 ];

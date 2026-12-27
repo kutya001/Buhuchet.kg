@@ -79,4 +79,5 @@ button.li .grow{display:flex;flex-direction:column}
 .aiv{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:13px}.aiv label{gap:6px;cursor:pointer}.cl .aiv .hint{color:var(--cl-mu)}
 .ai-vid .linkbtn{display:inline-flex;gap:6px;align-items:center}.ai-vid{flex-wrap:wrap;gap:8px 14px}.box>.ai-vid{padding:8px 0}.ai-xb{flex-wrap:wrap;gap:8px;margin-top:10px}
 .ai-prop td{white-space:pre-line;overflow-wrap:break-word}
+.ai-prop.m-cards>tbody>tr>td{white-space:pre-line!important}
 @media(max-width:767px){.aiw-f .btn{flex:1;min-height:44px;justify-content:center}}

@@ -1,6 +1,11 @@
-import { aiOrgName, aiReportMonths, listAiOrgs, withUserContext } from '@buhuchet/db';
 import {
-  aiHideContacts,
+  aiOrgName,
+  aiReportMonths,
+  aiUserContacts,
+  listAiOrgs,
+  withUserContext,
+} from '@buhuchet/db';
+import {
   addMonths,
   AI_PAGE_SIZE,
   aiAdminAccessOf,
@@ -20,8 +25,16 @@ import {
   ReportList,
 } from '@buhuchet/shared';
 import { z } from 'zod';
-import { AiRefusal, AiToolError, defineAiTool, type AiToolAnswer, type Tr } from '../tool';
 import {
+  AiRefusal,
+  AiToolError,
+  defineAiTool,
+  type AiToolAnswer,
+  type AiToolContext,
+  type Tr,
+} from '../tool';
+import {
+  contact,
   dash,
   describeList,
   idArg,
@@ -29,8 +42,10 @@ import {
   moment,
   page,
   searchArg,
+  seesContacts,
   size,
   table,
+  visible,
 } from './admin-common';
 import { HISTORY_ROWS, historyRow } from './admin-history';
 
@@ -109,7 +124,8 @@ const money = (v: { charged: number; paid: number }, t: Tr) =>
   });
 
 /** «Сводка» и «Основное». */
-function summaryRows(card: AdminOrgCard, t: Tr): Row[] {
+function summaryRows(card: AdminOrgCard, ctx: AiToolContext): Row[] {
+  const { t } = ctx;
   const { org, profile, summary: s } = card;
   const f = (k: string, v: string): Row => [t(`ai.adm.f_${k}`), v];
   return [
@@ -118,6 +134,11 @@ function summaryRows(card: AdminOrgCard, t: Tr): Row[] {
     f('form', profile.legalForm ? t(`org.form.${profile.legalForm}`) : '—'),
     f('owner', card.owner ? `${card.owner.fullName}, ${card.owner.login}` : '—'),
     f('head', dash(profile.head)),
+    f('okpo', dash(profile.okpo)),
+    f('phone', contact(ctx, profile.phone)),
+    f('email', contact(ctx, profile.email)),
+    f('address', dash(profile.address)),
+    f('accounts', visible(ctx)(dash(profile.accounts.join('; ')))),
     f('staff', t('ai.adm.f_staff_v', { n: s.staff, blocked: s.staffBlocked })),
     f('contractors', String(s.contractors.regular + s.contractors.oneoff)),
     f(
@@ -135,6 +156,9 @@ function summaryRows(card: AdminOrgCard, t: Tr): Row[] {
     f('logins', String(s.logins30)),
     f('fee_month', money(card.money.feeMonth, t)),
     ...(card.lead ? [f('lead', `${card.lead.title}, ${moment(card.lead.at)}`)] : []),
+    ...(card.leadFiles.length
+      ? [f('lead_files', card.leadFiles.map((x) => x.name).join(', '))]
+      : []),
   ];
 }
 
@@ -226,7 +250,7 @@ export const adminOrgTool = defineAiTool({
   section: 'orgs',
   title: 'ai.tool.admin_organization',
   description:
-    'Одна организация глазами Админки. `part` — вкладка карточки: card — сводка и основное; contractors — её контрагенты с ИНН, режимом и тарифом; reports — отчёты со сроками и суммами (код отчёта — для admin_report); staff — сотрудники и последний вход; money — плата за обслуживание и налоги клиентов; settings — включённые модули, правила, роли; files — занятая память и последние файлы списком, без содержимого; subscription — срок, пакет, чеки; history — кто и что менял. Телефонов и почты в ответах нет.',
+    'Одна организация глазами Админки. `part` — вкладка карточки: card — сводка и основное: ИНН, ОКПО, владелец, телефон, почта, адрес, счета; contractors — её контрагенты с ИНН, режимом и тарифом; reports — отчёты со сроками и суммами (код отчёта — для admin_report); staff — сотрудники, телефон, Telegram и последний вход; money — плата за обслуживание и налоги клиентов; settings — включённые модули, правила, роли; files — занятая память и последние файлы списком, без содержимого; subscription — срок, пакет, чеки; history — кто и что менял. Паролей и ключей в ответах нет.',
   input: z.strictObject({
     id: idArg('Код организации из admin_organizations'),
     part: z.enum(PARTS).default('card'),
@@ -281,20 +305,28 @@ export const adminOrgTool = defineAiTool({
     }
     if (a.part === 'staff') {
       const list = await ctx.get(AdminOrgStaffList, `${base}/staff`, query);
-      return table(t, list, {
+      const users = list.items.map((x) => ({ id: x.userId, orgId: a.id }));
+      const contacts = seesContacts(ctx)
+        ? await withUserContext(ctx.deps.db, ctx.caller.userId, (tx) => aiUserContacts(tx, users))
+        : null;
+      const answer = table(t, list, {
         found: t('ai.adm.staff_found', { n: list.total }),
         none: t('ai.adm.staff_none'),
         note: t('ai.adm.data_note'),
-        head: ['fio', 'login', 'role', 'last_login', 'telegram'].map((k) => t(`ai.col.${k}`)),
+        head: ['fio', 'login', 'role', 'phone', 'last_login', 'telegram'].map((k) =>
+          t(`ai.col.${k}`),
+        ),
         row: (x) => [
           x.fullName,
           x.login,
           x.role,
+          contacts ? dash(contacts.get(x.userId)?.phone) : t('ai.hidden'),
           moment(x.lastLoginAt),
-          t(x.telegram ? 'ai.adm.tg_yes' : 'ai.adm.tg_no'),
+          x.telegram ? contacts?.get(x.userId)?.telegram || t('ai.adm.tg_yes') : t('ai.adm.tg_no'),
         ],
         links,
       });
+      return { ...answer, secrets: [...(contacts?.values() ?? [])].map((x) => x.telegram ?? '') };
     }
     const card = await ctx.get(AdminOrgCard, `${base}/card`);
     const title = `${card.org.name}. ${t(`ai.args.org_${a.part}`)}.`;
@@ -304,7 +336,7 @@ export const adminOrgTool = defineAiTool({
       const rows = card.history
         .filter((h) => subs || h.entity !== 'subscription')
         .slice(0, HISTORY_ROWS)
-        .map((h) => historyRow(h, t));
+        .map((h) => historyRow(h, ctx));
       return {
         answer: {
           t: title,
@@ -332,7 +364,7 @@ export const adminOrgTool = defineAiTool({
                   await ctx.get(AdminSubscriptionCard, `/admin/subscriptions/${id}`),
                   t,
                 )
-              : summaryRows(card, t);
+              : summaryRows(card, ctx);
     return {
       answer: {
         t: title,
@@ -455,7 +487,7 @@ export const adminReportTool = defineAiTool({
           [
             `${h.from ? `${t(`status.report.${h.from}`)} → ` : ''}${t(`status.report.${h.to}`)}`,
             h.actor,
-            h.reason && aiHideContacts(h.reason, t('ai.hidden')),
+            h.reason && visible(ctx)(h.reason),
           ]
             .filter(Boolean)
             .join(', '),

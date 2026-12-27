@@ -31,7 +31,12 @@ export async function guardCardRead(
     apiFail(403, 'origin_mismatch', 'Запрос с другого сайта отклонён');
   }
   if (refresh) return;
-  const slot = await takeRateLimit(deps.db, ADMIN_CARD_VIEW_RATE_LIMIT, c.get('session')!.userId);
+  await takeCardView(deps, c.get('session')!.userId);
+}
+
+/** Одно открытие карточки в пределе частоты: зовёт и ИИ администратора, у него нет запроса браузера. */
+export async function takeCardView(deps: ApiDeps, adminId: string): Promise<void> {
+  const slot = await takeRateLimit(deps.db, ADMIN_CARD_VIEW_RATE_LIMIT, adminId);
   if (!slot.ok) {
     apiFail(429, 'card_view_limit', 'Слишком много открытий карточек. Попробуйте через час');
   }
