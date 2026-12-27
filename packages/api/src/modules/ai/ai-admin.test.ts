@@ -17,6 +17,7 @@ import { desc, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD, unzipTexts } from '../../testing';
 import { parseTechDocs } from '../admin/techdocs-source';
+import { CARD_TOOL } from './approve-card';
 import { AI_TOOLS } from './tools';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
@@ -279,7 +280,10 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     const names = async (token: string) =>
       (await rpc<{ tools: { name: string }[] }>(token, 'tools/list')).tools.map((x) => x.name);
     const [adm, staff] = [await names(a), await names(s)];
-    expect(adm).toEqual(AI_TOOLS.filter((x) => x.who === 'admin').map((x) => x.name));
+    expect(adm).toEqual([
+      ...AI_TOOLS.filter((x) => x.who === 'admin').map((x) => x.name),
+      CARD_TOOL,
+    ]);
     expect(staff).toContain('platform_help');
     expect(staff.filter((n) => n.startsWith('admin_'))).toEqual([]);
     // Чужая функция сотруднику не выполняется, даже если назвать её самому.

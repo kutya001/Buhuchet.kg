@@ -2,10 +2,11 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { UI_TEXTS } from '@buhuchet/domain';
+import { AI_RATE_PER_MINUTE, UI_TEXTS } from '@buhuchet/domain';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import { CARD_META, CARD_MIME, CARD_TOOL, CARD_URI, type CardData } from './approve-card';
 import { KINDS } from './proposal-kinds';
 
 /* Окно одобрения в чате (версия 224, П1): протокол 2026-07-28, ответ человека — повтором запроса. */
@@ -35,6 +36,7 @@ interface Asked {
   >;
   content?: { text: string }[];
   isError?: boolean;
+  _meta?: { [CARD_META]?: CardData };
 }
 
 describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () => {
@@ -141,6 +143,31 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   const titles = async () =>
     (await admin().select({ title: schema.tasks.title }).from(schema.tasks)).map((x) => x.title);
   const proposals = () => admin().select().from(schema.aiProposals);
+  /** Прежний протокол (2025-11-25): о себе программа не говорит ничего — так пришла проба заказчика. */
+  async function old<T = Asked>(method: string, params: object = {}, as = token): Promise<T> {
+    const res = await f.app.request('/api/mcp', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${as}`,
+        'mcp-protocol-version': '2025-11-25',
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    const raw = await res.text();
+    const line = raw.split('\n').find((l) => l.startsWith('data:'));
+    return (JSON.parse(line ? line.slice(5) : raw) as { result: T }).result;
+  }
+  const cardOf = (r: Asked) => r._meta?.[CARD_META];
+  async function carded(tool = 'propose_tasks', input: object = args(2), as = token) {
+    const result = await old('tools/call', { name: tool, arguments: input }, as);
+    const card = cardOf(result);
+    if (card?.kind !== 'ask') throw new Error(JSON.stringify(result));
+    return { result, card, ids: card.rows.map((r) => r.id) };
+  }
+  const press = (key: string, action: string, lines: string[] = [], as = token) =>
+    old('tools/call', { name: CARD_TOOL, arguments: { key, action, lines } }, as);
   /** Окна нет: ответ со ссылкой на сайт и причиной. */
   async function onSite(why: string, options: Parameters<typeof call>[1] = {}) {
     const { result } = await call({}, options);
@@ -431,29 +458,158 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
         {
           tool: 'propose_tasks',
           host: 'claude.ai',
-          program: { modern: true, name: 'claude-code', version: '1', form: false },
+          program: { modern: true, name: 'claude-code', version: '1', form: false, card: false },
         },
       ]);
-      const res = await f.app.request('/api/mcp', {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          accept: 'application/json, text/event-stream',
-          authorization: `Bearer ${token}`,
-          'mcp-protocol-version': '2025-11-25',
-        },
-        body: JSON.stringify({
-          jsonrpc: '2.0',
-          id: 1,
-          method: 'tools/call',
-          params: { name: 'propose_tasks', arguments: args(1) },
-        }),
+      expect((await carded()).card.rows).toHaveLength(2);
+      expect(info.mock.calls.find((c) => String(c[1]).endsWith('карточка'))![0]).toMatchObject({
+        program: { modern: false, name: null, form: false, card: true },
       });
-      expect(await res.text()).toContain('не умеет показывать окно');
-      expect(seen()[1]).toMatchObject({ program: { modern: false, name: null, form: false } });
+      expect(seen()).toHaveLength(1);
     } finally {
       info.mockRestore();
     }
+  });
+
+  it('карточка: ключ модели не виден, записаны только отмеченные, второе нажатие ничего не пишет', async () => {
+    const { result, card, ids } = await carded();
+    expect(card.notes[0]).toBe('Buhuchet.kg: создать задачи');
+    expect(card.rows.map((r) => r.text)).toEqual([
+      expect.stringMatching(/^Дело 1 · /),
+      expect.stringMatching(/^Дело 2 · /),
+    ]);
+    const said = JSON.stringify({ ...result, _meta: null });
+    expect(said).not.toContain(card.key);
+    expect(said).toContain('/app?ai=');
+    expect(said).toContain('Ничего не записано, пока он не нажал');
+    expect(await titles()).toEqual([]);
+
+    expect(cardOf(await press(card.key, 'look'))).toBeUndefined();
+    expect(text({ result: await press(card.key, 'accept', [ids[1]!]) })).toContain(
+      'записано строк: 1 из 2',
+    );
+    expect(await titles()).toEqual(['Дело 2']);
+    expect((await lastLog()).result).toBe('accepted_chat');
+
+    expect((await press(card.key, 'accept', ids)).isError).toBe(true);
+    expect(await titles()).toEqual(['Дело 2']);
+    // Чат открыли заново: вместо кнопок — «уже закрыто».
+    expect(cardOf(await press(card.key, 'look'))).toMatchObject({
+      kind: 'info',
+      text: 'Предложение уже закрыто',
+    });
+  });
+
+  it('карточка: отказ отклоняет, чужой, испорченный, просроченный ключ и ключ окна ничего не пишут', async () => {
+    const { card, ids } = await carded();
+    for (const as of [other, second]) {
+      const res = await press(card.key, 'accept', ids, as);
+      expect(text({ result: res })).toContain('Карточка устарела');
+    }
+    const window = await shown();
+    const wrong = [`${card.key.slice(0, -4)}AAAA`, 'ключ', '', window.state];
+    for (const key of wrong) {
+      const res = await press(key, 'accept', ids);
+      expect(res.isError).toBe(true);
+      expect(text({ result: res })).toContain('Карточка устарела');
+    }
+    // Ключ карточки состоянием окна не станет.
+    expect((await answer(card.key, yes(ids))).error?.code).toBe(-32602);
+    const late = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60_000);
+    try {
+      const res = await press(card.key, 'accept', ids);
+      expect(text({ result: res })).toContain('Карточка устарела');
+    } finally {
+      late.mockRestore();
+    }
+    // Чужая строка вместо своей — не одобрение.
+    expect(text({ result: await press(card.key, 'accept', [randomUUID()]) })).toContain('/app?ai=');
+    expect(await titles()).toEqual([]);
+    expect(text({ result: await press(card.key, 'reject') })).toContain('отклонено');
+    expect((await lastLog()).result).toBe('rejected');
+    expect(await titles()).toEqual([]);
+  });
+
+  it('карточка: доступ роли, выключатель владельца и предел дня проверяются при нажатии', async () => {
+    const { card, ids } = await carded();
+    await orgSet({ aiChat: false });
+    try {
+      expect(text({ result: await press(card.key, 'accept', ids) })).toContain(
+        'Владелец организации выключил одобрение в чате',
+      );
+      const site = await old('tools/call', { name: 'propose_tasks', arguments: args(1) });
+      expect(cardOf(site)).toMatchObject({
+        kind: 'info',
+        text: expect.stringContaining('Владелец организации выключил') as string,
+      });
+    } finally {
+      await orgSet({ aiChat: true });
+    }
+    await orgSet({ aiActs: { cp_edit: [roleId] } });
+    try {
+      expect((await press(card.key, 'accept', ids)).isError).toBe(true);
+    } finally {
+      await orgSet({ aiActs: { tasks: [roleId], cp_edit: [roleId] } });
+    }
+    expect(await titles()).toEqual([]);
+    await orgSet({ aiDayLimit: 1 });
+    try {
+      expect(text({ result: await press(card.key, 'accept', ids) })).toContain('1 из 2');
+    } finally {
+      await orgSet({ aiDayLimit: 200 });
+    }
+    expect(await titles()).toHaveLength(1);
+  });
+
+  it('карточка: новый протокол получает её, если назвал карточки; временный отказ оставляет кнопки', async () => {
+    const ui = { extensions: { 'io.modelcontextprotocol/ui': {} } };
+    const { result } = await call({}, { caps: ui });
+    const card = cardOf(result!);
+    if (card?.kind !== 'ask') throw new Error(JSON.stringify(result));
+    expect(cardOf((await call({}, { caps: {} })).result!)).toMatchObject({ kind: 'info' });
+    const ids = card.rows.map((r) => r.id);
+    await admin().delete(schema.rateLimits);
+    for (let i = 0; i < AI_RATE_PER_MINUTE; i += 1) await press(card.key, 'look');
+    expect(cardOf(await press(card.key, 'accept', ids))).toMatchObject({ kind: 'retry' });
+    expect(await titles()).toEqual([]);
+    await admin().delete(schema.rateLimits);
+    expect((await press(card.key, 'accept', ids)).isError).toBe(false);
+    expect(await titles()).toHaveLength(2);
+  });
+
+  it('карточка: свой компьютер её не получает; длинный ответ на запрос — текстом без галочки', async () => {
+    const hosts = (host: string) => admin().update(schema.aiConnections).set({ host });
+    await hosts('localhost');
+    try {
+      const res = await old('tools/call', { name: 'propose_tasks', arguments: args(1) });
+      expect(cardOf(res)).toMatchObject({ kind: 'info' });
+      expect(text({ result: res })).toContain('не умеет показывать окно');
+    } finally {
+      await hosts('claude.ai');
+    }
+    const long = 'Подробный ответ. '.repeat(25).trim();
+    const { card } = await carded('admin_propose_reply', { id: requestId, text: long }, boss);
+    expect(card.notes.join()).not.toContain('Снимите лишнее');
+    expect(card).toMatchObject({ whole: true, rows: [{ text: expect.stringContaining(long) }] });
+  });
+
+  it('программе названы страница карточки и инструмент, которого модель не видит', async () => {
+    const { tools } = await old<{
+      tools: { name: string; _meta?: { ui?: { resourceUri?: string; visibility?: string[] } } }[];
+    }>('tools/list');
+    const ui = (name: string) => tools.find((x) => x.name === name)!._meta?.ui;
+    expect(ui('propose_tasks')).toEqual({ resourceUri: CARD_URI });
+    expect(ui('show_proposal')).toEqual({ resourceUri: CARD_URI });
+    expect(ui('my_deadlines')).toBeUndefined();
+    expect(ui(CARD_TOOL)).toEqual({ visibility: ['app'] });
+    const { contents } = await old<{ contents: { mimeType: string; text: string }[] }>(
+      'resources/read',
+      { uri: CARD_URI },
+    );
+    expect(contents[0]!.mimeType).toBe(CARD_MIME);
+    expect(contents[0]!.text).toContain('>Одобрить</button>');
+    // Рамка чата закрыта от сети: страница ничего снаружи не грузит.
+    expect(contents[0]!.text).not.toMatch(/https?:|src=|fetch\(/);
   });
 
   it('окна нет — ссылка на сайт с причиной: программа без формы, свой компьютер, много строк', async () => {

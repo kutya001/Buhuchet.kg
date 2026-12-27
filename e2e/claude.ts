@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { setPolicy } from './dash';
 
 // Claude играет сам тест: доступ получает методом страницы «Разрешить» (саму страницу проверяет
@@ -122,8 +122,76 @@ export async function connectClaude(
     expect(res.status(), raw).toBe(200);
     return { raw, result: (JSON.parse(raw) as { result: ChatAnswer }).result };
   };
+  /** Прежний протокол: так говорит программа, у которой вместо окна карточка с кнопками. */
+  const old = async <T>(method: string, params: object): Promise<T> => {
+    const res = await send(method, params);
+    const raw = await res.text();
+    expect(res.status(), raw).toBe(200);
+    return (JSON.parse(/^data: (.+)$/m.exec(raw)?.[1] ?? raw) as { result: T }).result;
+  };
   return {
     send,
+    /**
+     * Карточка одобрения: страница сервера в закрытой рамке, как в чате. Вместо Claude — небольшой посредник:
+     * отдаёт карточке ответ инструмента и передаёт её вызовы серверу (спецификация MCP Apps). `reopen` — чат
+     * открыли заново: та же карточка с тем же ответом.
+     */
+    async card(page: Page, name: string, args: object) {
+      const { contents } = await old<{ contents: { text: string }[] }>('resources/read', {
+        uri: 'ui://buhuchet/approve-1',
+      });
+      const result = await old<object>('tools/call', { name, arguments: args });
+      const chat = 'https://chat.invalid/';
+      await page.route(`${chat}**`, async (route) => {
+        const asked = route.request();
+        if (asked.method() === 'POST') {
+          await route.fulfill({ json: await old('tools/call', asked.postDataJSON() as object) });
+          return;
+        }
+        await route.fulfill({
+          contentType: 'text/html',
+          body: '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe sandbox="allow-scripts" style="width:100%;height:600px"></iframe>',
+        });
+      });
+      const reopen = async () => {
+        await page.goto(chat);
+        await page.evaluate(
+          ({ html, result }) => {
+            const frame = document.querySelector('iframe')!;
+            const post = (m: object) =>
+              frame.contentWindow!.postMessage({ jsonrpc: '2.0', ...m }, '*');
+            const cardCall = async (body: unknown) =>
+              (await (
+                await fetch('/call', { method: 'POST', body: JSON.stringify(body) })
+              ).json()) as object;
+            window.addEventListener('message', (e: MessageEvent) => {
+              if (e.source !== frame.contentWindow) return;
+              const { id, method, params } = e.data as {
+                id?: number;
+                method: string;
+                params: unknown;
+              };
+              if (method === 'ui/initialize') {
+                post({ id, result: { hostCapabilities: { openLinks: {} } } });
+              }
+              if (method === 'ui/notifications/initialized') {
+                post({ method: 'ui/notifications/tool-result', params: result });
+              }
+              if (method === 'tools/call') {
+                cardCall(params).then(
+                  (r) => post({ id, result: r }),
+                  (err) => post({ id, error: { code: -32000, message: String(err) } }),
+                );
+              }
+            });
+            frame.srcdoc = html;
+          },
+          { html: contents[0]!.text, result },
+        );
+      };
+      await reopen();
+      return { frame: page.frameLocator('iframe'), reopen };
+    },
     /** Окно одобрения в чате: что в нём написано и ответ человека с отмеченными строками. */
     async window(name: string, args: object) {
       const { raw, result } = await modern(name, args);

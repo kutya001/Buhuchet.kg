@@ -85,6 +85,8 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     input: object = {},
     o: {
       form?: boolean;
+      /** Окна нет, но программа рисует карточки (MCP Apps). */
+      card?: boolean;
       name?: string;
       reply?: { state: string; response: object };
       as?: string;
@@ -113,7 +115,9 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
             'io.modelcontextprotocol/clientInfo': { name: o.name ?? 'Claude', version: '1' },
             'io.modelcontextprotocol/clientCapabilities': o.form
               ? { elicitation: { form: {} } }
-              : {},
+              : o.card
+                ? { extensions: { 'io.modelcontextprotocol/ui': {} } }
+                : {},
           },
           ...(o.reply && {
             requestState: o.reply.state,
@@ -650,6 +654,10 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       expect(textOf(res)).toContain(why);
       expect(textOf(res)).toContain('/app?ai=');
     }
+    // Карточки с кнопкой у рассылки нет под любым именем: только причина и ссылка.
+    const card = await call('admin_show_proposal', {}, { card: true });
+    expect(textOf(card)).toContain(why);
+    expect(card).toHaveProperty(['_meta', 'buhuchet/card', 'kind'], 'info');
     // Окно показано под другим именем — нажатие под этим всё равно ничего не отправляет.
     const win = await shown('admin_propose_mailing', input);
     const pressed = await call('admin_propose_mailing', input, {
