@@ -34,7 +34,7 @@ import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { asSessionUser } from '../../middleware/access';
 import { error } from '../org/profile';
-import { backUrl, findAiClient, mcpResource } from './oauth';
+import { backUrl, findAiClient, isTestStand, mcpResource } from './oauth';
 import { logAi, textsOf } from './run-tool';
 import { AI_STOP_KEYS } from './tool';
 
@@ -161,6 +161,7 @@ export const consentHandler =
         local: isLoopbackRedirect(req.r),
         stop: stop && t(stop),
         acts,
+        test: isTestStand(deps),
       },
       200,
     );

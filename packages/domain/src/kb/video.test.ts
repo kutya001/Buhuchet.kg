@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import refDB from '../../../../spec/data/refDB.json';
 import {
   compareLandingVideos,
   compareVideos,
@@ -458,4 +459,16 @@ describe('Видео платформы: сервер проверяет заг�
     const html = Uint8Array.from(text('<html><script>alert(1)</script></html>'));
     expect(await probeVideo(reader(html), html.length, 'video/mp4')).toBeNull();
   });
+});
+
+it('у каждой кнопки видео в новостях и статьях есть ролик (версия 224, П4 и П5)', () => {
+  const known = new Set(refDB.videos.map((v) => v.id));
+  const used = [
+    ...refDB.news.flatMap((n) => [...(n.md ?? '').matchAll(/#video:([\w-]+)/g)]),
+    ...refDB.kbArticles.flatMap((a) => [
+      ...(a.html ?? '').matchAll(/<kb-video data-id="([^"]+)"/g),
+    ]),
+  ].map((m) => m[1]!);
+  expect(used.length).toBeGreaterThan(20);
+  expect(used.filter((id) => !known.has(id))).toEqual([]);
 });

@@ -9,6 +9,7 @@ import {
   type RateLimit,
 } from '@buhuchet/db';
 import {
+  aiServerTitle,
   AI_ACCESS_MINUTES,
   aiVendorOf,
   clientIdMatchesRedirect,
@@ -38,6 +39,10 @@ import { notifyAdminAi } from './admin-notify';
  */
 
 export const siteOrigin = (deps: ApiDeps) => new URL(deps.config.APP_BASE_URL).origin;
+/** Тестовый стенд: ИИ и человек видят это по названию и метке (версия 224, П2). */
+export const isTestStand = (deps: ApiDeps): boolean => deps.config.APP_ENV === 'staging';
+/** Название сервера в Claude и ChatGPT. */
+export const serverTitle = (deps: ApiDeps): string => aiServerTitle(isTestStand(deps));
 /** Адрес, который человек вставляет в Claude или ChatGPT. */
 export const mcpResource = (deps: ApiDeps) => `${siteOrigin(deps)}/api/mcp`;
 export const resourceMetadataUrl = (deps: ApiDeps) =>
@@ -84,7 +89,7 @@ export const resourceMetadata = (deps: ApiDeps) => (c: Context<AppEnv>) => {
     resource: mcpResource(deps),
     authorization_servers: [siteOrigin(deps)],
     bearer_methods_supported: ['header'],
-    resource_name: 'Buhuchet.kg',
+    resource_name: serverTitle(deps),
   });
 };
 

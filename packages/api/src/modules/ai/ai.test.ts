@@ -273,6 +273,52 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     expect(api.status).toBe(401);
   });
 
+  it('тестовый стенд назван в описании входа, в самой программе и на экранах; рабочий сайт — нет', async () => {
+    const config = f.deps.config as { APP_ENV: string };
+    const env = config.APP_ENV;
+    const seen = async () => {
+      // Имя cookie сеанса зависит от среды: вход — в своей.
+      const cookie = await signIn(f.app, 'acc-a', TEST_PASSWORD);
+      const { access_token } = await connect(cookie);
+      const hello = (await rpc(
+        await mcp(access_token, 'initialize', {
+          protocolVersion: '2025-11-25',
+          capabilities: {},
+          clientInfo: { name: 'Claude', version: '1' },
+        }),
+      )) as { result: { serverInfo: { title: string }; instructions: string } };
+      const get = async (path: string) => (await apiRequest(f.app, 'GET', path, cookie)).json();
+      const req = await requestParam(pkce().challenge);
+      return {
+        names: [
+          ((await (await f.app.request('/api/oauth/resource')).json()) as { resource_name: string })
+            .resource_name,
+          hello.result.serverInfo.title,
+        ],
+        tests: [
+          AiConsent.parse(await get(`/api/ai/consent?req=${req}`)).test,
+          AiMine.parse(await get('/api/ai/mine')).test,
+          AiConnections.parse(await get('/api/ai/connections')).test,
+        ],
+        about: hello.result.instructions,
+      };
+    };
+    try {
+      config.APP_ENV = 'staging';
+      const stand = await seen();
+      expect(stand.names).toEqual(['Buhuchet.kg ТЕСТ', 'Buhuchet.kg ТЕСТ']);
+      expect(stand.tests).toEqual([true, true, true]);
+      expect(stand.about).toMatch(/^[^.]*тестовый стенд/i);
+      config.APP_ENV = env;
+      const site = await seen();
+      expect(site.names).toEqual(['Buhuchet.kg', 'Buhuchet.kg']);
+      expect(site.tests).toEqual([false, false, false]);
+      expect(site.about).not.toMatch(/тестовый/i);
+    } finally {
+      config.APP_ENV = env;
+    }
+  });
+
   it('потока ожидания нет: подписку на изменения не обещаем и сразу отклоняем', async () => {
     const { access_token } = await connect(acc);
     const hello = (await rpc(
@@ -370,6 +416,7 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       local: false,
       stop: null,
       acts: [],
+      test: false,
     });
     const code = await window({
       client_id: 'https://claude.ai/oauth/claude-code-client-metadata',
@@ -775,9 +822,24 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
     ]);
   });
 
+  it('одобрение в чате включено сразу; владелец выключает его, это видно в истории', async () => {
+    expect(OrgPolicy.parse(await (await policy({ aiFast: false })).json()).aiChat).toBe(true);
+    const off = await policy({ aiChat: false });
+    expect(OrgPolicy.parse(await off.json()).aiChat).toBe(false);
+    const [written] = await f.t.admin.db
+      .select({ changes: schema.auditLog.changes })
+      .from(schema.auditLog)
+      .where(eq(schema.auditLog.entity, 'org_settings'))
+      .orderBy(desc(schema.auditLog.at))
+      .limit(1);
+    expect(written!.changes).toEqual([{ field: 'aiChat', from: true, to: false }]);
+    expect((await policy({ aiChat: true })).status).toBe(200);
+  });
+
   it('настройку меняет только владелец; роли чужой организации не хранятся', async () => {
     const chief = await signIn(f.app, 'chief-a', TEST_PASSWORD);
     expect((await policy({ aiEnabled: false }, chief)).status).toBe(403);
+    expect((await policy({ aiChat: false }, chief)).status).toBe(403);
     const foreign = f.templateRole(f.b, 'acc');
     const res = await policy({ aiAccess: { [foreign]: {}, all: { fin: { r: false } } } });
     expect(OrgPolicy.parse(await res.json()).aiAccess).toEqual({

@@ -28,6 +28,7 @@ export const AI_RESULT_PILL = {
   error: { tone: 'bad', icon: 'alert' },
   proposal: { tone: 'warn', icon: 'hourglass' },
   accepted: { tone: 'ok', icon: 'check' },
+  accepted_chat: { tone: 'ok', icon: 'spark' },
   rejected: { tone: 'plain', icon: 'x' },
   direct: { tone: 'ok', icon: 'spark' },
   undone: { tone: 'caution', icon: 'history' },

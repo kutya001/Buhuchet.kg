@@ -130,6 +130,9 @@ function changeLines(change: HistoryChange, t: Translate): string[] {
       return [t('ai.act.hist_limit', { было: Number(change.from), стало: Number(change.to) })];
     case 'aiFast':
       return [t(change.to ? 'ai.acc.hist_fast_on' : 'ai.acc.hist_fast_off')];
+    // «Одобрять изменения прямо в чате» (версия 224, П1; прототип `aiChatMount`).
+    case 'aiChat':
+      return [t(change.to ? 'ai.chat.hist_on' : 'ai.chat.hist_off')];
     // Было → стало (ТЗ «История изменений учётной политики»; прототип пишет только новое значение).
     case 'confirmWaitDays':
       return [

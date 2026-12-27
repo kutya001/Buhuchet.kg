@@ -54,6 +54,8 @@ export interface AiProposalLineRow {
 
 export interface AiProposalRecord {
   id: string;
+  /** «Предложение № 12». */
+  no: number;
   kind: string;
   title: string;
   /** Что не вошло в предложение: спорные строки с причиной. */
@@ -140,6 +142,7 @@ export async function getAiProposal(
     : [];
   return {
     id: p.id,
+    no: p.no,
     kind: p.kind,
     title: p.title,
     note: p.note,
@@ -169,22 +172,39 @@ export async function getAiProposal(
   };
 }
 
-/** Мои предложения без ответа — для «Ждут моих действий», новые первыми. */
+/** Мои предложения без ответа — для «Ждут моих действий», новые первыми; `no` — только с этим номером. */
 export async function waitingAiProposals(
   tx: Tx,
   now: Date,
-): Promise<{ id: string; kind: string; title: string; state: AiProposalState; expiresAt: Date }[]> {
+  no?: number,
+): Promise<
+  {
+    id: string;
+    no: number;
+    kind: string;
+    title: string;
+    state: AiProposalState;
+    expiresAt: Date;
+  }[]
+> {
   return tx
     .select({
       id: aiProposals.id,
+      no: aiProposals.no,
       kind: aiProposals.kind,
       title: aiProposals.title,
       state: aiProposals.state,
       expiresAt: aiProposals.expiresAt,
     })
     .from(aiProposals)
-    .where(and(inArray(aiProposals.state, ['wait', 'text']), gt(aiProposals.expiresAt, now)))
-    .orderBy(desc(aiProposals.createdAt), desc(aiProposals.id))
+    .where(
+      and(
+        inArray(aiProposals.state, ['wait', 'text']),
+        gt(aiProposals.expiresAt, now),
+        no === undefined ? undefined : eq(aiProposals.no, no),
+      ),
+    )
+    .orderBy(desc(aiProposals.createdAt), desc(aiProposals.no))
     .limit(100);
 }
 

@@ -21,6 +21,7 @@ import { AI_ADM_TEXTS } from './ai-adm-texts';
 import { AI_LOG_TEXTS } from './ai-log-texts';
 import { AI_CPS_TEXTS } from './ai-cps-texts';
 import { AI_HELP_TEXTS } from './ai-help-texts';
+import { AI_CHAT_TEXTS } from './ai-chat-texts';
 import { AI_PROP_TEXTS } from './ai-prop-texts';
 import { AI_MINE_TEXTS } from './ai-mine-texts';
 import { AI_READ_TEXTS } from './ai-read-texts';
@@ -187,6 +188,7 @@ export const UI_TEXTS = {
   ...AI_ADM_TEXTS,
   ...AI_LOG_TEXTS,
   ...AI_PROP_TEXTS,
+  ...AI_CHAT_TEXTS,
   ...AI_MINE_TEXTS,
   ...AI_READ_TEXTS,
   ...AI_REPORTS_TEXTS,

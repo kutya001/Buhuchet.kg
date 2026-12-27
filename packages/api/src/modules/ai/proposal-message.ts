@@ -96,6 +96,7 @@ const waits = (l: Pick<AiProposalLineRow, 'state'>) => l.state === 'wait' || l.s
 
 export const messageKind: AiProposalKind = {
   code: 'message',
+  site: 'ai.chat.site.message',
   who: 'staff',
   act: 'message',
   section: 'msg',

@@ -1,5 +1,6 @@
 import { AI_ADMIN_SECTIONS } from '@buhuchet/domain';
 import { z } from 'zod';
+import { AiTestStand } from './ai';
 import { Uuid } from './common';
 import { listPageSchema } from './list';
 
@@ -30,8 +31,11 @@ const SectionAccess = z.strictObject({ r: z.boolean(), w: z.boolean() });
 export const AiAdminSummary = z.object({
   /** Адрес, который вставляют в Claude: свой у стенда и у рабочего сайта. */
   url: z.string(),
+  test: AiTestStand,
   enabled: z.boolean(),
   fast: z.boolean(),
+  /** «Одобрять изменения прямо в чате» (версия 224, П1). */
+  chat: z.boolean(),
   /** По каждому разделу: что ИИ читает и предлагает сейчас. */
   access: z.record(z.enum(AI_ADMIN_SECTIONS), SectionAccess),
   version: z.number().int(),
@@ -58,6 +62,7 @@ export const AiAdminSettingsRequest = z.strictObject({
   set: z.discriminatedUnion('k', [
     z.strictObject({ k: z.literal('enabled'), v: z.boolean() }),
     z.strictObject({ k: z.literal('fast'), v: z.boolean() }),
+    z.strictObject({ k: z.literal('chat'), v: z.boolean() }),
     z.strictObject({
       k: z.literal('access'),
       section: z.enum(AI_ADMIN_SECTIONS),

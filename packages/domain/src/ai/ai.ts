@@ -138,6 +138,8 @@ export const AI_LOG_RESULTS = [
   'error',
   'proposal',
   'accepted',
+  // Одобрено кнопкой в окне чата (версия 224, П1); `accepted` — принято на сайте.
+  'accepted_chat',
   'rejected',
   'direct',
   'undone',
@@ -177,3 +179,6 @@ export const AI_LINE_STATES = [
   'copied',
 ] as const;
 export type AiLineState = (typeof AI_LINE_STATES)[number];
+
+/** Как сервер называет себя в Claude и ChatGPT: тестовый стенд не спутать с рабочим сайтом (версия 224, П2). */
+export const aiServerTitle = (test: boolean): string => (test ? 'Buhuchet.kg ТЕСТ' : 'Buhuchet.kg');

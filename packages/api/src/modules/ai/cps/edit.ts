@@ -168,6 +168,12 @@ export const cpEditKind: AiProposalKind = {
     },
   },
   windowCells: (l) => [l.cells[0]!, l.cells[1]!, ...wordsOf(l)],
+  chatCells: (l, t) => [
+    l.cells[0]!,
+    l.cells[1]!,
+    SECRET.has(fieldOf(l)) ? t('ai.chat.hidden') : wordsOf(l)[0]!,
+    wordsOf(l)[1]!,
+  ],
   open: openCp,
 };
 

@@ -70,3 +70,13 @@ button.li .grow{display:flex;flex-direction:column}
   .ai-prop .ai-ck::before,.ai-prop .ai-stt::before{display:none!important}.ai-prop>tbody>tr>td.ai-ck{position:absolute;top:10px;right:10px;left:auto;width:auto;justify-self:end}.ai-prop>tbody>tr{position:relative}.ai-prop>tbody>tr>td.m-t{padding-right:36px!important;grid-column:1/-1!important}.ai-prop>tbody>tr>td.ai-stt{grid-column:1/-1}.ai-prop>tbody>tr>td.ai-stt:empty{display:none}
 }
 .ai-seg{align-self:flex-start;width:fit-content}
+/* Одобрение в чате (27.12.2026): окно Claude — пример */
+.aiw .cl-card{max-width:none;margin:0;color:var(--cl-tx)}.aiw .cl-card .aiw-t{font-size:16px;line-height:1.35}
+.aiw-l{display:flex;flex-direction:column;border:1px solid var(--cl-bd);border-radius:var(--r-m);max-height:46vh;overflow:auto}
+.aiw .cl-card .aiw-r{flex-direction:row;align-items:flex-start;gap:10px;padding:9px 11px;color:inherit;font-size:13.5px;line-height:1.4;cursor:pointer;border-top:1px solid var(--cl-bd)}.aiw .cl-card .aiw-r:first-child{border-top:0}.aiw-r span{min-width:0;overflow-wrap:anywhere}
+.aiw-x{white-space:pre-wrap;overflow-wrap:anywhere;border:1px solid var(--cl-bd);border-radius:var(--r-m);padding:10px 12px;max-height:46vh;overflow:auto;font-size:13.5px;line-height:1.45}
+.aiw-f{justify-content:flex-end;gap:8px}.aiw+.note{margin-top:12px}
+.aiv{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:13px}.aiv label{gap:6px;cursor:pointer}.cl .aiv .hint{color:var(--cl-mu)}
+.ai-vid .linkbtn{display:inline-flex;gap:6px;align-items:center}.ai-vid{flex-wrap:wrap;gap:8px 14px}.box>.ai-vid{padding:8px 0}.ai-xb{flex-wrap:wrap;gap:8px;margin-top:10px}
+.ai-prop td{white-space:pre-line;overflow-wrap:break-word}
+@media(max-width:767px){.aiw-f .btn{flex:1;min-height:44px;justify-content:center}}

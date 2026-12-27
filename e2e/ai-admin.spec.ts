@@ -69,6 +69,8 @@ test('(доработки 25.12.2026, П12) ИИ администратора: �
     await page.goto('/app/ai/acc');
     const waiting = page.locator(`[data-ai-wait="${id}"]`);
     await expect(waiting).toContainText(title);
+    // Одобрение в чате сначала включено; нажатие проверяют тесты API: настройка общая на платформу.
+    await expect(page.locator('[data-ai-adm-chat]').getByRole('switch')).toBeVisible();
     await noSideScroll(page);
     await waiting.click();
     const dialog = page.getByRole('dialog', { name: tx['ai.prop.window']! });

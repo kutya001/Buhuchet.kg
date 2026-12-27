@@ -50,6 +50,7 @@ export const PAGE_TEXTS = {
     'form.',
     'health.',
     'locale.',
+    'ai.test.',
   ],
   setpass: [
     'setpass.',

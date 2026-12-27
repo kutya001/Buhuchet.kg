@@ -155,18 +155,7 @@ function Spans({ spans, onLink }: { spans: NewsSpan[]; onLink: (link: NewsInnerL
     }
     i = j - 1;
     if (link.kind === 'video') {
-      out.push(
-        <NewsVideoButton
-          key={i}
-          id={link.id}
-          label={spans
-            .slice(i - parts.length + 1, i + 1)
-            .map((x) => ('text' in x ? x.text : ''))
-            .join('')
-            .replace(/^▶\s*/, '')}
-          onOpen={() => onLink(link)}
-        />,
-      );
+      out.push(<NewsVideoButton key={i} id={link.id} onOpen={() => onLink(link)} />);
       continue;
     }
     out.push(
@@ -240,8 +229,11 @@ function ListView({ node, onLink }: { node: ListNode; onLink: (link: NewsInnerLi
   );
 }
 
-/** Ссылка на видео в тексте новости — кнопка «▶ <название> · 3:25» (прототип v79 `vidMdBtn`). */
-function NewsVideoButton({ id, label, onOpen }: { id: string; label: string; onOpen: () => void }) {
+/**
+ * Ссылка на видео в тексте новости — кнопка «▶ <название> · 3:25» (прототип `vidMdBtn`). Видео нет или человеку
+ * закрыто — кнопки нет (версия 224, П4): кнопка без видео только сбивает.
+ */
+function NewsVideoButton({ id, onOpen }: { id: string; onOpen: () => void }) {
   const video = useLinkedVideo(id);
-  return <VideoMdButton video={video} label={label} onOpen={onOpen} />;
+  return video ? <VideoMdButton video={video} onOpen={onOpen} /> : null;
 }

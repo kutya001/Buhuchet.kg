@@ -77,6 +77,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
     db = await createTestDatabaseAt('0216_owner_change');
     await seedAccessReference(db.admin.db);
     await seedPlatformDictionaries(db.admin.db);
+    // Нынешний код пишет и столбец из 0219: на время создания организаций он есть, 0219 добавит его сама
+    // (docs/typical-mistakes.md № 127).
+    await raw()`alter table org_settings add column ai_chat boolean not null default true`;
     const org = (n: string, inn: string) =>
       createOrganization(db.app.db, {
         name: `Организация ${n}`,
@@ -86,6 +89,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
       });
     a = await org('a', '02612202610461');
     b = await org('b', '02612202610462');
+    await raw()`alter table org_settings drop column ai_chat`;
     const emp = (o: CreatedOrganization, login: string) =>
       as(o, (tx) =>
         createEmployee(tx, {

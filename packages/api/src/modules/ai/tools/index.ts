@@ -23,6 +23,7 @@ import { proposeReportDoneTool } from './propose-report-submit';
 import { proposeSumsTool } from './propose-sums';
 import { proposeTasksTool } from './propose-tasks';
 import { reportsTool } from './reports';
+import { adminShowProposalTool, showProposalTool } from './show-proposal';
 import { tasksTool } from './tasks';
 
 /** Инструменты ИИ: один файл — один или несколько близких инструментов, здесь — по строке на каждый. */
@@ -41,6 +42,8 @@ export const AI_TOOLS: readonly AiTool[] = [
   platformHelpTool,
   platformArticleTool,
   ...ADMIN_TOOLS,
+  showProposalTool,
+  adminShowProposalTool,
   proposeSumsTool,
   proposeReportStatusTool,
   proposeReportDoneTool,

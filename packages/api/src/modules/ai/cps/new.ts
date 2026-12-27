@@ -165,6 +165,7 @@ export async function closeNewLine(
 
 export const cpNewKind: AiProposalKind = {
   code: 'cp_new',
+  site: 'ai.chat.site.cp_new',
   who: 'staff',
   act: 'cp_new',
   section: 'cps',

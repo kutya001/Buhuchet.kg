@@ -91,12 +91,14 @@ export const orgSettings = pgTable(
      * Claude, «Читать» по разделам (`AiAccess`: `all` или номер роли; нет записи — открыто) и разрешён ли режим
      * «Делать сразу». «Что ИИ может менять» (П13; миграция 0214) — `AiActs`: действие → роли, пусто — «Никому»;
      * предел записанных строк на сотрудника в сутки (П16). Сначала всё выключено, меняет только владелец.
+     * `aiChat` (версия 224, П1; миграция 0219) — «Одобрять изменения прямо в чате», сначала включено.
      */
     aiEnabled: boolean('ai_enabled').notNull().default(false),
     aiAccess: jsonb('ai_access').$type<AiAccess>().notNull().default({}),
     aiFast: boolean('ai_fast').notNull().default(false),
     aiActs: jsonb('ai_acts').$type<AiActs>().notNull().default({}),
     aiDayLimit: integer('ai_day_limit').notNull().default(200),
+    aiChat: boolean('ai_chat').notNull().default(true),
     createdBy: uuid('created_by').references(() => users.id),
     updatedBy: uuid('updated_by').references(() => users.id),
     ...timestamps(),

@@ -195,8 +195,8 @@ function aiRowRun(p,r){const D=aiRowDef(p);if(D.snap)r.u0=D.snap(r);D.run(r,p);i
 // Строка, записанная в обычной форме («Открыть отчёт», «Дополнить»)
 function aiRowForm(p,i,back){const D=aiRowDef(p),r=p.rows[i],w=aiPropWhy(p)||D.why(r,p);if(w)return toast(w,'lock',true);if(aiLeft()<1)return toast(aiLimTxt(),'clock',true);
   D.form(p,r,k=>{if(k!=='keep'){if(D.snap)r.u1=D.snap(r);r.ok=1;r.at=nowStamp();aiPropLog(p,[i],'Сохранено в форме');aiPropDone(p)}dbSoon();if(back)setTimeout(back,30)})}
-function aiPropLog(p,ids,args,fast){const D=aiRowDef(p),L=ids.map(i=>p.rows[i]),f=L[0];
-  aiWrite({sec:AI_KIND[p.kind].sec,q:`${fast?'Изменение':'Предложение'}: ${p.title}`,args,rows:L.length,res:fast?'Сделано сразу':'Принято',ans:{t:`Записано строк: ${L.length} из ${p.rows.length}`,head:D.head,rows:L.map(D.logCells||D.cells)},prop:p.id,ids,open:L.length===1&&D.open(f)||{k:'prop',id:p.id}})}
+function aiPropLog(p,ids,args,fast,chat){const D=aiRowDef(p),L=ids.map(i=>p.rows[i]),f=L[0];
+  aiWrite({sec:AI_KIND[p.kind].sec,q:`${fast?'Изменение':'Предложение'}: ${p.title}`,args,rows:L.length,res:fast?'Сделано сразу':chat?'Одобрено в чате':'Принято на сайте',ans:{t:`Записано строк: ${L.length} из ${p.rows.length}`,head:D.head,rows:L.map(D.logCells||D.cells)},prop:p.id,ids,open:L.length===1&&D.open(f)||{k:'prop',id:p.id}})}
 // Закрыто, когда записывать больше нечего
 function aiPropDone(p){if(p.rows.every(r=>r.ok||r.skip)){p.st='done';p.doneAt=nowStamp();return true}return false}
 

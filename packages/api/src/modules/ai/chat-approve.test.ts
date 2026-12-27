@@ -2,11 +2,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
+import { UI_TEXTS } from '@buhuchet/domain';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
+import { KINDS } from './proposal-kinds';
 
-/* Окно одобрения в чате (версия 224, П1, этап 0): протокол 2026-07-28, ответ человека — повтором запроса. */
+/* Окно одобрения в чате (версия 224, П1): протокол 2026-07-28, ответ человека — повтором запроса. */
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 
@@ -42,6 +44,9 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   let other: string;
   let second: string;
   let roleId: string;
+  let boss: string;
+  let requestId: string;
+  let cp: { id: string; inn: string };
   const admin = () => f.t.admin.db;
 
   async function connect(login: string): Promise<string> {
@@ -82,7 +87,14 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
 
   async function call(
     params: Record<string, unknown>,
-    { as = token, caps = FORM as object, tasks = 2, name = 'Claude' } = {},
+    {
+      as = token,
+      caps = FORM as object,
+      tasks = 2,
+      name = 'Claude',
+      tool = 'propose_tasks',
+      input = args(tasks) as object,
+    } = {},
   ) {
     const res = await f.app.request('/api/mcp', {
       method: 'POST',
@@ -92,15 +104,15 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
         authorization: `Bearer ${as}`,
         'mcp-protocol-version': '2026-07-28',
         'mcp-method': 'tools/call',
-        'mcp-name': 'propose_tasks',
+        'mcp-name': tool,
       },
       body: JSON.stringify({
         jsonrpc: '2.0',
         id: 1,
         method: 'tools/call',
         params: {
-          name: 'propose_tasks',
-          arguments: args(tasks),
+          name: tool,
+          arguments: input,
           _meta: {
             'io.modelcontextprotocol/protocolVersion': '2026-07-28',
             'io.modelcontextprotocol/clientInfo': { name, version: '1' },
@@ -113,22 +125,31 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     return (await res.json()) as { result?: Asked; error?: { code: number } };
   }
 
-  async function shown(tasks = 2) {
-    const { result, error } = await call({}, { tasks });
+  async function shown(tasks = 2, options: Parameters<typeof call>[1] = {}) {
+    const { result, error } = await call({}, { tasks, ...options });
     expect(error).toBeUndefined();
-    expect(result!.resultType).toBe('input_required');
+    expect(result!.resultType, JSON.stringify(result)).toBe('input_required');
     const { params } = result!.inputRequests!.approve!;
     const { lines } = params.requestedSchema.properties;
     return { state: result!.requestState!, message: params.message, lines };
   }
 
-  const answer = (state: string, response: object, options: { as?: string; caps?: object } = {}) =>
+  const answer = (state: string, response: object, options: Parameters<typeof call>[1] = {}) =>
     call({ requestState: state, inputResponses: { approve: response } }, options);
   const yes = (lines: unknown) => ({ action: 'accept', content: { lines } });
   const text = (r: { result?: Asked }) => r.result!.content![0]!.text;
   const titles = async () =>
     (await admin().select({ title: schema.tasks.title }).from(schema.tasks)).map((x) => x.title);
   const proposals = () => admin().select().from(schema.aiProposals);
+  /** Окна нет: ответ со ссылкой на сайт и причиной. */
+  async function onSite(why: string, options: Parameters<typeof call>[1] = {}) {
+    const { result } = await call({}, options);
+    expect(result!.resultType).not.toBe('input_required');
+    expect(text({ result: result! })).toContain('/app?ai=');
+    expect(text({ result: result! })).toContain(why);
+  }
+  const orgSet = (patch: Partial<typeof schema.orgSettings.$inferInsert>) =>
+    admin().update(schema.orgSettings).set(patch).where(eq(schema.orgSettings.orgId, f.a.orgId));
   const lastLog = async () =>
     (await admin().select().from(schema.aiLog).orderBy(desc(schema.aiLog.id)).limit(1))[0]!;
 
@@ -139,7 +160,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     await admin()
       .insert(schema.rolePermissions)
       .values(
-        ['aiOwn', 'tasksCreate'].map((permissionId) => ({
+        ['aiOwn', 'tasksCreate', 'createCp'].map((permissionId) => ({
           orgId: f.a.orgId,
           roleId,
           permissionId,
@@ -149,7 +170,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     await admin().update(schema.aiPlatform).set({ enabled: true });
     await admin()
       .update(schema.orgSettings)
-      .set({ aiEnabled: true, aiActs: { tasks: [roleId] } })
+      .set({ aiEnabled: true, aiActs: { tasks: [roleId], cp_edit: [roleId] } })
       .where(eq(schema.orgSettings.orgId, f.a.orgId));
     const reg = await f.app.request('/api/oauth/register', {
       method: 'POST',
@@ -160,6 +181,37 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     token = await connect('acc-a');
     second = await connect('acc-a');
     other = await connect('owner-a');
+    boss = await connect('platform-admin');
+    const sent = await apiRequest(
+      f.app,
+      'POST',
+      '/api/requests',
+      await signIn(f.app, 'acc-a', TEST_PASSWORD),
+      {
+        kind: 'q',
+        formId: null,
+        form: { topic: 'Как включить страницу', text: 'Не нахожу кнопку' },
+        where: null,
+      },
+    );
+    expect(sent.status, await sent.clone().text()).toBeLessThan(300);
+    requestId = (await admin().select().from(schema.dictChangeRequests))[0]!.id;
+    const inn = '01503199610111';
+    const [row] = await admin()
+      .insert(schema.contractors)
+      .values({
+        orgId: f.a.orgId,
+        name: 'ОсОО «Чат»',
+        inn,
+        phone: '+996505890076',
+        formCode: 'ФС-01',
+        regimeCode: 'РЕЖ-01',
+        gked: '69.20.0',
+        startDate: '2026-01-15',
+        responsibleEmployeeId: f.people['acc-a']!.employeeId,
+      })
+      .returning({ id: schema.contractors.id });
+    cp = { id: row!.id, inn };
   }, 120_000);
 
   beforeEach(async () => {
@@ -174,7 +226,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
 
   it('окно показывает строки; записаны только отмеченные, в журнале «Одобрено в чате»', async () => {
     const { state, message, lines } = await shown();
-    expect(message).toContain('Новые задачи: 2');
+    expect(message).toMatch(/^Buhuchet\.kg: создать задачи\nНовые задачи: 2\. Строк: 2\./);
     const options = lines.items.anyOf;
     expect(options.map((o) => o.title)).toEqual([
       expect.stringMatching(/^Дело 1 · .+: .+: 23\.10\.2026$/),
@@ -186,7 +238,11 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     const done = await answer(state, yes([options[1]!.const]));
     expect(text(done)).toContain('записано строк: 1 из 2');
     expect(await titles()).toEqual(['Дело 2']);
-    expect(await lastLog()).toMatchObject({ args: 'Одобрено в чате', result: 'accepted', rows: 1 });
+    expect(await lastLog()).toMatchObject({
+      args: 'Кнопка в окне чата',
+      result: 'accepted_chat',
+      rows: 1,
+    });
 
     // Тот же ответ ещё раз второй задачи не создаёт.
     const again = await answer(state, yes(lines.default));
@@ -199,13 +255,15 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     const no = await shown();
     expect(text(await answer(no.state, { action: 'decline' }))).toContain('ничего не записано');
     expect((await proposals())[0]!.state).toBe('rejected');
-    expect(await lastLog()).toMatchObject({ args: 'Отклонено в чате', result: 'rejected' });
+    expect(await lastLog()).toMatchObject({ args: 'Отказ в окне чата', result: 'rejected' });
 
     const late = await shown();
     expect(text(await answer(late.state, { action: 'cancel' }))).toContain('/app?ai=');
-    expect(text(await answer(late.state, yes([])))).toContain('/app?ai=');
     expect(text(await answer(late.state, yes('всё')))).toContain('/app?ai=');
     expect((await proposals()).filter((p) => p.state === 'wait')).toHaveLength(1);
+    // «Одобрить» со всеми снятыми галочками — отказ, как в прототипе.
+    expect(text(await answer(late.state, yes([])))).toContain('отклонено');
+    expect((await proposals()).every((p) => p.state === 'rejected')).toBe(true);
     expect(await titles()).toEqual([]);
   });
 
@@ -324,21 +382,17 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(await titles()).toEqual(['Общее']);
   });
 
-  it('сверх предела дня окна нет; предел уменьшили при открытом окне — причина названа', async () => {
-    const limit = (aiDayLimit: number) =>
-      admin()
-        .update(schema.orgSettings)
-        .set({ aiDayLimit })
-        .where(eq(schema.orgSettings.orgId, f.a.orgId));
+  it('предел дня: остаток сказан в окне, лишнее ждёт завтра; исчерпан — окна нет', async () => {
     const { state, lines } = await shown();
-    await limit(1);
+    await orgSet({ aiDayLimit: 1 });
     try {
-      expect((await call({})).result!.resultType).not.toBe('input_required');
+      expect((await shown()).message).toContain('Сегодня можно записать ещё строк: 1 из 1');
       const done = text(await answer(state, yes(lines.default)));
       expect(done).toContain('записано строк: 1 из 2');
       expect(done).toMatch(/[Пп]редел/);
+      await onSite('Предел изменений на сегодня исчерпан');
     } finally {
-      await limit(200);
+      await orgSet({ aiDayLimit: 200 });
     }
     expect(await titles()).toHaveLength(1);
   });
@@ -358,31 +412,189 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(await titles()).toEqual([]);
   });
 
-  it('окна нет — ссылка на сайт: программа без формы, свой компьютер, 21 строка, рабочий сайт', async () => {
-    const site = async (options: { caps?: object; tasks?: number; name?: string } = {}) => {
-      const { result } = await call({}, options);
-      expect(result!.resultType).not.toBe('input_required');
-      expect(text({ result: result! })).toContain('/app?ai=');
-    };
-    await site({ caps: {} });
-    await site({ caps: { elicitation: { url: {} } } });
-    await site({ tasks: 21 });
-    await site({ name: 'claude-code' });
+  it('окна нет — ссылка на сайт с причиной: программа без формы, свой компьютер, много строк', async () => {
+    const program = 'не умеет показывать окно';
+    await onSite(program, { caps: {} });
+    await onSite(program, { caps: { elicitation: { url: {} } } });
+    await onSite(program, { name: 'claude-code' });
+    await onSite('Больше 20 строк', { tasks: 21 });
     const hosts = (host: string) => admin().update(schema.aiConnections).set({ host });
     await hosts('localhost');
     try {
-      await site();
+      await onSite(program);
     } finally {
       await hosts('claude.ai');
     }
+    const long = 'Очень подробное описание. '.repeat(20);
+    const many = (n: number) => ({
+      tasks: Array.from({ length: n }, () => ({
+        title: 'Дело',
+        due: '2026-10-23',
+        description: long,
+      })),
+    });
+    await onSite('не помещается', { input: many(2) });
+    // Одну длинную строку показывает сам текст окна целиком.
+    expect((await shown(1, { input: many(1) })).message).toContain(long.trim());
+    // Двадцать коротких строк проходят, если вместе не длиннее 1 500 знаков.
+    await onSite('не помещается', { tasks: 20 });
+    await shown(15);
+  });
+
+  it('на рабочем сайте окно без слова «ТЕСТ», на стенде — с ним и с названием сервера', async () => {
     const config = f.deps.config as { APP_ENV: string };
     const env = config.APP_ENV;
-    config.APP_ENV = 'production';
     try {
-      await site();
+      config.APP_ENV = 'production';
+      expect((await shown()).message).toMatch(/^Buhuchet\.kg: создать/);
+      config.APP_ENV = 'staging';
+      expect((await shown()).message).toMatch(/^ТЕСТ\. Buhuchet\.kg ТЕСТ: создать/);
     } finally {
       config.APP_ENV = env;
     }
-    await shown(20);
   });
+
+  it('владелец выключил одобрение в чате: окна нет, а открытое раньше ничего не пишет', async () => {
+    const { state, lines } = await shown();
+    await orgSet({ aiChat: false });
+    try {
+      await onSite('Владелец организации выключил одобрение в чате');
+      const res = await answer(state, yes(lines.default));
+      expect(res.result!.isError).toBe(true);
+      expect(text(res)).toContain('Владелец организации выключил одобрение в чате');
+    } finally {
+      await orgSet({ aiChat: true });
+    }
+    expect(await titles()).toEqual([]);
+  });
+
+  it('данные контрагента: прежний телефон в чат не уходит, новый показан и записан', async () => {
+    const edit = {
+      tool: 'propose_contractor_edit',
+      input: { rows: [{ inn: cp.inn, phone: '0555120304', contact: 'Айжан → Бег' }] },
+    };
+    const { state, message, lines } = await shown(0, edit);
+    const said = [message, ...lines.items.anyOf.map((o) => o.title)].join('\n');
+    expect(said.replace(/[ -]/g, '')).not.toContain('505890076');
+    expect(said).toMatch(/ОсОО «Чат», Телефон: прежнее значение скрыто → \+996 ?555/);
+    // Стрелку в данных за нашу не принять.
+    expect(said).toMatch(/Контактное лицо: .+ → Айжан - Бег/);
+    // Пока окно открыто, поле поправили: эта строка не записана с причиной, другая записана.
+    const where = eq(schema.contractors.id, cp.id);
+    await admin().update(schema.contractors).set({ contact: 'Другой' }).where(where);
+    const done = text(await answer(state, yes(lines.default), edit));
+    expect(done).toContain('записано строк: 1 из 2');
+    expect(done).toContain('изменилось');
+    const [row] = await admin().select().from(schema.contractors).where(where);
+    expect(row).toMatchObject({ phone: '+996555120304', contact: 'Другой' });
+  });
+
+  it('«окей» показывает окно снова: последнее, по номеру, чужое и решённое — нет', async () => {
+    const show = (no?: number, as = token) =>
+      ({ tool: 'show_proposal', input: no ? { no } : {}, as }) as const;
+    expect(text(await call({}, show()))).toContain('Ждущих предложений нет');
+    await call({});
+    const first = (await proposals())[0]!;
+    (f.deps.clock as FixedClock).set('2026-10-18T04:05:00Z');
+    await call({}, { input: { tasks: [{ title: 'Второе', due: '2026-10-23' }] } });
+    expect((await shown(0, show())).lines.items.anyOf[0]!.title).toContain('Второе');
+
+    const again = await shown(0, show(first.no));
+    expect(again.lines.items.anyOf).toHaveLength(2);
+    // Состояние окна действует только у своего инструмента.
+    expect(text(await answer(again.state, yes(again.lines.default)))).toContain('/app?ai=');
+    expect(await titles()).toEqual([]);
+    const done = await answer(again.state, yes(again.lines.default), show(first.no));
+    expect(text(done)).toContain('записано строк: 2 из 2');
+    expect(await lastLog()).toMatchObject({ result: 'accepted_chat', section: 'tasks' });
+
+    const over = `Предложения № ${first.no} среди ждущих нет`;
+    expect(text(await call({}, show(first.no)))).toContain(over);
+    const second = (await proposals()).find((p) => p.id !== first.id)!;
+    expect(text(await call({}, show(second.no, other)))).toContain('среди ждущих нет');
+    // Доступ к разделу закрыли после предложения — его строк ИИ больше не получает.
+    await orgSet({ aiAccess: { all: { tasks: { r: false } } } });
+    try {
+      const closed = text(await call({}, show(second.no)));
+      expect(closed).toContain('/app?ai=');
+      expect(closed).not.toContain('Второе');
+    } finally {
+      await orgSet({ aiAccess: {} });
+    }
+    // Без окна — строки и ссылка на сайт.
+    const site = text(await call({}, { ...show(second.no), caps: {} }));
+    expect(site).toContain('Второе');
+    expect(site).toContain('/app?ai=');
+    expect(await lastLog()).toMatchObject({ tool: 'show_proposal', section: '', rows: 1 });
+  });
+
+  it.each([
+    ['одобрили', 'accepted', ['Общее']],
+    ['отказались', 'rejected', []],
+  ] as const)('не показанная в окне строка ждёт: %s', async (_, state, written) => {
+    const other = { inn: cp.inn, title: 'По контрагенту', due: '2026-10-23' };
+    const tasks = { input: { tasks: [other, { title: 'Общее', due: '2026-10-23' }] } };
+    await call({}, tasks);
+    const owner = (login: string) =>
+      admin()
+        .update(schema.contractors)
+        .set({ responsibleEmployeeId: f.people[login]!.employeeId })
+        .where(eq(schema.contractors.id, cp.id));
+    await owner('chief-a');
+    const show = { tool: 'show_proposal', input: {} };
+    let seen: Awaited<ReturnType<typeof shown>>;
+    try {
+      seen = await shown(0, show);
+    } finally {
+      await owner('acc-a');
+    }
+    expect(seen.lines.items.anyOf).toHaveLength(1);
+    expect(seen.message).toContain('По контрагенту');
+    const given = state === 'accepted' ? yes(seen.lines.default) : { action: 'decline' };
+    const done = text(await answer(seen.state, given, show));
+    if (state === 'rejected') expect(done).toContain('решают на сайте: 1');
+    expect(await titles()).toEqual(written);
+    expect((await proposals())[0]!.state).toBe('wait');
+    const lines = await admin().select().from(schema.aiProposalLines);
+    expect(lines.map((l) => l.state).sort()).toEqual([state, 'wait']);
+  });
+
+  it('администратор платформы: ответ на запрос — окном, справочник и статья — на сайте, есть свой выключатель', async () => {
+    const reply = {
+      as: boss,
+      tool: 'admin_propose_reply',
+      input: { id: requestId, text: 'Кнопка в карточке контрагента' },
+    };
+    const { state, message, lines } = await shown(0, reply);
+    expect(message).toContain('ответить на запрос');
+    expect(lines.items.anyOf[0]!.title).toContain('Кнопка в карточке контрагента');
+    await admin().update(schema.aiPlatform).set({ chat: false });
+    try {
+      await onSite('Одобрение в чате выключено в «ИИ» → «Доступы»', reply);
+      expect((await answer(state, yes(lines.default), reply)).result!.isError).toBe(true);
+    } finally {
+      await admin().update(schema.aiPlatform).set({ chat: true });
+    }
+    const done = await answer(state, yes(lines.default), reply);
+    expect(text(done)).toContain('записано строк: 1 из 1');
+    expect(await lastLog()).toMatchObject({ result: 'accepted_chat', section: 'reqs' });
+    await onSite('там виден её готовый вид', {
+      as: boss,
+      tool: 'admin_propose_article',
+      input: { section: 'Отчёты', title: 'Новая статья', html: '<p>Текст</p>' },
+    });
+    // Последнее ждущее — статья: «окей» возвращает строки и ссылку, а не окно.
+    await onSite('там виден её готовый вид', {
+      as: boss,
+      tool: 'admin_show_proposal',
+      input: {},
+    });
+  });
+});
+
+it('у каждого вида предложения есть заголовок окна или причина решать на сайте', () => {
+  const keys = new Set(Object.keys(UI_TEXTS));
+  for (const kind of KINDS) {
+    expect(keys, kind.code).toContain(kind.site ?? `ai.chat.do.${kind.code}`);
+  }
 });

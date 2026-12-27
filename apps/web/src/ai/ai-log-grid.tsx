@@ -20,6 +20,7 @@ import {
   type AiLogScope,
 } from './ai-log-data';
 import { AI_RESULT_PILL, AiLogDialog } from './ai-log-dialog';
+import { AiVideoLinks } from './ai-video';
 
 const DEFAULT_SORT: ListSort = { key: 'at', dir: 'desc' };
 
@@ -170,6 +171,7 @@ export function OrgAiLogTab() {
   return (
     <div data-ai-org-log="" className="flex flex-col gap-3.5">
       <Note icon="info">{t('ai.log.org_note')}</Note>
+      <AiVideoLinks />
       <AiLogGrid scope="org" />
     </div>
   );

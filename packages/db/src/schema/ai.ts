@@ -272,6 +272,8 @@ export const aiProposals = pgTable(
     /** Вид: `sums`, `kpi`, `tasks`, `comments`, `message` и виды администратора — проверяет код. */
     kind: text('kind').notNull(),
     title: text('title').notNull(),
+    /** «Предложение № 12»: по номеру его просят показать снова в чате (миграция 0219). */
+    no: integer('no').notNull().generatedAlwaysAsIdentity({ name: 'ai_proposals_no_seq' }),
     /** «Не вошли в предложение: …» — что сервер отсеял при создании (прототип `p.note`). */
     note: text('note').notNull().default(''),
     state: text('state', { enum: AI_PROPOSAL_STATES }).notNull().default('wait'),
@@ -283,6 +285,7 @@ export const aiProposals = pgTable(
   },
   (t) => [
     unique('ai_proposals_id_user_unique').on(t.id, t.userId),
+    uniqueIndex('ai_proposals_no_key').on(t.no),
     check(
       'ai_proposals_check',
       sql`${t.kind} ~ '^[a-z_]{2,20}$' and ${t.state} in (${oneOf(AI_PROPOSAL_STATES)}) and char_length(${t.title}) between 1 and 200 and char_length(${t.note}) <= 1000`,
@@ -399,6 +402,8 @@ export const aiPlatform = pgTable(
       .notNull()
       .default({}),
     fast: boolean('fast').notNull().default(false),
+    /** «Одобрять изменения прямо в чате» у администратора платформы (версия 224, П1). */
+    chat: boolean('chat').notNull().default(true),
     updatedAt: at('updated_at').notNull().defaultNow(),
     updatedBy: uuid('updated_by').references(() => users.id, { onDelete: 'restrict' }),
     version: recordVersion(),

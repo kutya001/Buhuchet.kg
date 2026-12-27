@@ -95,6 +95,7 @@ test('(доработки 25.12.2026, П6) предложение ИИ из тр
     const dialog = page.getByRole('dialog', { name: tx['ai.prop.window']! });
     await expect(dialog).toBeVisible();
     await expect(page).not.toHaveURL(/[?&]ai=/);
+    await expect(dialog).toContainText(/№ \d+ · /);
     await expect(dialog.getByText(cps[1]!.name)).toBeVisible();
     await noSideScroll(page);
     const boxes = dialog.locator('[data-ai-line]');

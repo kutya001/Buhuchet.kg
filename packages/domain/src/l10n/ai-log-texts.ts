@@ -30,7 +30,8 @@ export const AI_LOG_TEXTS = {
   'ai.log.res.refused': { ru: 'Отказ', section: S },
   'ai.log.res.error': { ru: 'Ошибка', section: S },
   'ai.log.res.proposal': { ru: 'Предложение', section: S },
-  'ai.log.res.accepted': { ru: 'Принято', section: S },
+  'ai.log.res.accepted': { ru: 'Принято на сайте', section: S },
+  'ai.log.res.accepted_chat': { ru: 'Одобрено в чате', section: S },
   'ai.log.res.rejected': { ru: 'Отклонено', section: S },
   'ai.log.res.direct': { ru: 'Сделано сразу', section: S },
   // «Отменить изменение» (П16).

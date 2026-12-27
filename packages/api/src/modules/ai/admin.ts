@@ -36,7 +36,7 @@ import { requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
 import { error } from '../org/profile';
 import { aiAdminLogHandlers, aiAdminLogRoutes } from './log-routes';
-import { mcpResource } from './oauth';
+import { isTestStand, mcpResource } from './oauth';
 
 /*
  * Админка → «ИИ» (доработки 25.12.2026, П12; прототип v221 `admin/ai-admin.js`): подключения всей
@@ -76,8 +76,10 @@ async function summaryOf(deps: ApiDeps, userId: string): Promise<AiAdminSummary>
   ) as AiAdminSummary['access'];
   return {
     url: mcpResource(deps),
+    test: isTestStand(deps),
     enabled: platform.enabled,
     fast: platform.fast,
+    chat: platform.chat,
     access,
     version: platform.version,
     ...sum,
@@ -104,7 +106,7 @@ export const settingsRoute = createRoute({
   method: 'patch',
   path: '/admin/ai/settings',
   tags,
-  summary: 'Выключатель входа для ИИ, режим или доступ одного раздела',
+  summary: 'Выключатель входа для ИИ, режим, одобрение в чате или доступ одного раздела',
   middleware: [requirePlatformAdmin] as const,
   request: {
     body: { required: true, content: { 'application/json': { schema: AiAdminSettingsRequest } } },
