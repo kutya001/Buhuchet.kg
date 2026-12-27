@@ -503,7 +503,8 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   it('карточка: отказ отклоняет, чужой, испорченный, просроченный ключ и ключ окна ничего не пишут', async () => {
     const { card, ids } = await carded();
     for (const as of [other, second]) {
-      expect((await press(card.key, 'accept', ids, as)).isError).toBe(true);
+      const res = await press(card.key, 'accept', ids, as);
+      expect(text({ result: res })).toContain('Карточка устарела');
     }
     const window = await shown();
     const wrong = [`${card.key.slice(0, -4)}AAAA`, 'ключ', '', window.state];
@@ -516,7 +517,8 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect((await answer(card.key, yes(ids))).error?.code).toBe(-32602);
     const late = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 61 * 60_000);
     try {
-      expect((await press(card.key, 'accept', ids)).isError).toBe(true);
+      const res = await press(card.key, 'accept', ids);
+      expect(text({ result: res })).toContain('Карточка устарела');
     } finally {
       late.mockRestore();
     }
@@ -524,10 +526,11 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(text({ result: await press(card.key, 'accept', [randomUUID()]) })).toContain('/app?ai=');
     expect(await titles()).toEqual([]);
     expect(text({ result: await press(card.key, 'reject') })).toContain('отклонено');
+    expect((await lastLog()).result).toBe('rejected');
     expect(await titles()).toEqual([]);
   });
 
-  it('карточка: право, выключатель владельца и предел дня проверяются при нажатии', async () => {
+  it('карточка: доступ роли, выключатель владельца и предел дня проверяются при нажатии', async () => {
     const { card, ids } = await carded();
     await orgSet({ aiChat: false });
     try {
@@ -558,6 +561,22 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(await titles()).toHaveLength(1);
   });
 
+  it('карточка: новый протокол получает её, если назвал карточки; временный отказ оставляет кнопки', async () => {
+    const ui = { extensions: { 'io.modelcontextprotocol/ui': {} } };
+    const { result } = await call({}, { caps: ui });
+    const card = cardOf(result!);
+    if (card?.kind !== 'ask') throw new Error(JSON.stringify(result));
+    expect(cardOf((await call({}, { caps: {} })).result!)).toMatchObject({ kind: 'info' });
+    const ids = card.rows.map((r) => r.id);
+    await admin().delete(schema.rateLimits);
+    for (let i = 0; i < 30; i += 1) await press(card.key, 'look');
+    expect(cardOf(await press(card.key, 'accept', ids))).toMatchObject({ kind: 'retry' });
+    expect(await titles()).toEqual([]);
+    await admin().delete(schema.rateLimits);
+    expect((await press(card.key, 'accept', ids)).isError).toBe(false);
+    expect(await titles()).toHaveLength(2);
+  });
+
   it('карточка: свой компьютер её не получает; длинный ответ на запрос — текстом без галочки', async () => {
     const hosts = (host: string) => admin().update(schema.aiConnections).set({ host });
     await hosts('localhost');
@@ -570,6 +589,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     }
     const long = 'Подробный ответ. '.repeat(25).trim();
     const { card } = await carded('admin_propose_reply', { id: requestId, text: long }, boss);
+    expect(card.notes.join()).not.toContain('Снимите лишнее');
     expect(card).toMatchObject({ whole: true, rows: [{ text: expect.stringContaining(long) }] });
   });
 

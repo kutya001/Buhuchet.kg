@@ -197,19 +197,55 @@ test('(версия 224, П1) карточка в чате без окна: сн
     const tx: Texts = await dictionary(page.request);
     const claude = await connectClaude(page.request, outside, origin);
     const [first, second] = [uniqueWord('Акт'), uniqueWord('Договор')];
-    const card = await claude.card(page, 'propose_tasks', {
-      tasks: [first, second].map((title) => ({ title, due: '2099-12-30' })),
-    });
-    const box = card.getByRole('checkbox', { name: second });
+    const input = { tasks: [first, second].map((title) => ({ title, due: '2099-12-30' })) };
+    const { frame } = await claude.card(page, 'propose_tasks', input);
+    const box = frame.getByRole('checkbox', { name: second });
     await expect(box).toBeEnabled();
+    const wide = await frame
+      .locator('body')
+      .evaluate((b) => b.ownerDocument.documentElement.scrollWidth - b.clientWidth);
+    expect(wide).toBeLessThanOrEqual(0);
     await box.uncheck();
-    await card.getByRole('button', { name: tx['ai.chat.card_yes']!, exact: true }).click();
-    await expect(card.getByRole('status')).toContainText(tx['ai.chat.written']!.split('{')[0]!);
-    await expect(card.getByRole('button')).toHaveCount(0);
+    await frame.getByRole('button', { name: tx['ai.chat.card_yes']!, exact: true }).click();
+    await expect(frame.getByRole('status')).toContainText(tx['ai.chat.written']!.split('{')[0]!);
+    await expect(frame.getByRole('checkbox')).toHaveCount(0);
     const res = await page.request.get('/api/tasks?size=all', { maxRetries: 2 });
     expect(res.status(), await res.text()).toBe(200);
     const tasks = (await res.json()) as { items: { title: string }[] };
     expect(tasks.items.map((x) => x.title)).toEqual([first]);
+  } finally {
+    await outside.dispose();
+  }
+});
+
+test('(версия 224, П1) карточка в чате: «Отклонить» ничего не записывает, открытая заново — без кнопок', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow(); // своя организация и вход Claude
+  const origin = new URL(baseURL!).origin;
+  const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  try {
+    await orgWithTypes(page.request, origin, false);
+    await setPolicy(page.request, origin, { aiEnabled: true });
+    await openAiActs(page.request, origin, ['tasks']);
+    const tx: Texts = await dictionary(page.request);
+    const claude = await connectClaude(page.request, outside, origin);
+    const { frame, reopen } = await claude.card(page, 'propose_tasks', {
+      tasks: [{ title: uniqueWord('Акт'), due: '2099-12-30' }],
+    });
+    const button = (key: string) => frame.getByRole('button', { name: tx[key]!, exact: true });
+    await expect(button('ai.chat.card_no')).toBeEnabled();
+    await button('ai.chat.card_no').click();
+    await expect(button('ai.chat.card_no')).toBeHidden();
+    await reopen();
+    await expect(frame.getByRole('status')).toHaveText(tx['ai.prop.over']!);
+    await expect(button('ai.chat.card_site')).toBeVisible();
+    await expect(button('ai.chat.card_yes')).toBeHidden();
+    const res = await page.request.get('/api/tasks?size=all', { maxRetries: 2 });
+    expect(res.status(), await res.text()).toBe(200);
+    expect(((await res.json()) as { items: unknown[] }).items).toEqual([]);
   } finally {
     await outside.dispose();
   }

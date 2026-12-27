@@ -124,14 +124,17 @@ export async function connectClaude(
   };
   /** Прежний протокол: так говорит программа, у которой вместо окна карточка с кнопками. */
   const old = async <T>(method: string, params: object): Promise<T> => {
-    const raw = await (await send(method, params)).text();
+    const res = await send(method, params);
+    const raw = await res.text();
+    expect(res.status(), raw).toBe(200);
     return (JSON.parse(/^data: (.+)$/m.exec(raw)?.[1] ?? raw) as { result: T }).result;
   };
   return {
     send,
     /**
      * Карточка одобрения: страница сервера в закрытой рамке, как в чате. Вместо Claude — небольшой посредник:
-     * отдаёт карточке ответ инструмента и передаёт её вызовы серверу (спецификация MCP Apps).
+     * отдаёт карточке ответ инструмента и передаёт её вызовы серверу (спецификация MCP Apps). `reopen` — чат
+     * открыли заново: та же карточка с тем же ответом.
      */
     async card(page: Page, name: string, args: object) {
       const { contents } = await old<{ contents: { text: string }[] }>('resources/read', {
@@ -139,28 +142,43 @@ export async function connectClaude(
       });
       const result = await old<object>('tools/call', { name, arguments: args });
       await page.exposeFunction('cardCall', (params: object) => old('tools/call', params));
-      await page.setContent('<iframe sandbox="allow-scripts" style="width:100%;height:600px">');
-      await page.evaluate(
-        ({ html, result }) => {
-          const frame = document.querySelector('iframe')!;
-          const post = (m: object) =>
-            frame.contentWindow!.postMessage({ jsonrpc: '2.0', ...m }, '*');
-          const call = (window as unknown as { cardCall(p: unknown): Promise<object> }).cardCall;
-          addEventListener('message', (e: MessageEvent) => {
-            if (e.source !== frame.contentWindow) return;
-            const m = e.data as { id?: number; method: string; params: unknown };
-            if (m.method === 'ui/initialize') post({ id: m.id, result: { hostCapabilities: {} } });
-            if (m.method === 'ui/notifications/initialized') {
-              post({ method: 'ui/notifications/tool-result', params: result });
-            }
-            if (m.method === 'tools/call')
-              void call(m.params).then((r) => post({ id: m.id, result: r }));
-          });
-          frame.srcdoc = html;
-        },
-        { html: contents[0]!.text, result },
-      );
-      return page.frameLocator('iframe');
+      const reopen = async () => {
+        await page.setContent(
+          '<meta name="viewport" content="width=device-width"><iframe sandbox="allow-scripts" style="width:100%;height:600px">',
+        );
+        await page.evaluate(
+          ({ html, result }) => {
+            const frame = document.querySelector('iframe')!;
+            const post = (m: object) =>
+              frame.contentWindow!.postMessage({ jsonrpc: '2.0', ...m }, '*');
+            const { cardCall } = window as unknown as { cardCall(p: unknown): Promise<object> };
+            window.addEventListener('message', (e: MessageEvent) => {
+              if (e.source !== frame.contentWindow) return;
+              const { id, method, params } = e.data as {
+                id?: number;
+                method: string;
+                params: unknown;
+              };
+              if (method === 'ui/initialize') {
+                post({ id, result: { hostCapabilities: { openLinks: {} } } });
+              }
+              if (method === 'ui/notifications/initialized') {
+                post({ method: 'ui/notifications/tool-result', params: result });
+              }
+              if (method === 'tools/call') {
+                cardCall(params).then(
+                  (r) => post({ id, result: r }),
+                  (err) => post({ id, error: { code: -32000, message: String(err) } }),
+                );
+              }
+            });
+            frame.srcdoc = html;
+          },
+          { html: contents[0]!.text, result },
+        );
+      };
+      await reopen();
+      return { frame: page.frameLocator('iframe'), reopen };
     },
     /** Окно одобрения в чате: что в нём написано и ответ человека с отмеченными строками. */
     async window(name: string, args: object) {

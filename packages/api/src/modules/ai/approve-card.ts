@@ -28,7 +28,9 @@ export type CardData =
       /** Одна запись целиком, без галочки: ответ на запрос, новость. */
       whole: boolean;
     }
-  | { kind: 'info'; text: string; url: string };
+  | { kind: 'info'; text: string; url: string }
+  /** Временный отказ: предложение ещё ждёт, строки и кнопки остаются. */
+  | { kind: 'retry'; text: string };
 
 /** Отметки инструмента для программы: чем рисовать ответ. Второй ключ — прежнее имя того же поля. */
 export const cardToolMeta = {
@@ -107,6 +109,7 @@ function say(text,url){
   size();
 }
 function paint(d){
+  if(d.kind==='retry'){$('notes').textContent=d.text;return size()}
   if(d.kind!=='ask')return say(d.text,d.url);
   data=d;
   $('head').textContent=d.notes[0];

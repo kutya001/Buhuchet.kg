@@ -103,6 +103,8 @@ interface Decision {
   /** Пока окно было открыто, показанное изменилось: спросить ещё раз. */
   window?: InputRequiredResult;
   card?: CardData;
+  /** Отказ временный: то же нажатие можно повторить. */
+  retry?: boolean;
 }
 
 /**
@@ -266,7 +268,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         что: t(`ai.chat.do.${p.kind}`),
       }),
       again ? t('ai.chat.changed') : '',
-      own
+      own || (card && long)
         ? t('ai.chat.ask_one', { что: clean(p.title) })
         : t('ai.chat.ask', { что: clean(p.title), n: shown.length }),
       // «Не вошло: …» человек видит до одобрения.
@@ -344,7 +346,12 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const t = await textsOf(deps);
     if (!(await takeRateLimit(deps.db, AI_CALLS, caller.userId)).ok) {
       const { ok } = await takeRateLimit(deps.db, AI_REFUSAL_LOG, caller.userId);
-      return { text: t('ai.stop.rate', { n: AI_RATE_PER_MINUTE }), failed: true, log: ok };
+      return {
+        text: t('ai.stop.rate', { n: AI_RATE_PER_MINUTE }),
+        failed: true,
+        log: ok,
+        retry: true,
+      };
     }
     const link = linkOf(state.id);
     const nothing = (why: string | null): Decision => ({
@@ -437,7 +444,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       }
     } catch (err) {
       await report(err, tool);
-      out = { text: t('ai.err.failed'), failed: true };
+      out = { text: t('ai.err.failed'), failed: true, retry: true };
     }
     return out;
   }
@@ -485,7 +492,10 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     /** Карточка «только слова»: почему решают на сайте. */
     info: (id: string, text: string): CardData => ({ kind: 'info', text, url: linkOf(id) }),
 
-    /** Нажатие в карточке. Ключ модель не получает, поэтому сама одобрить не может, даже зная инструмент. */
+    /**
+     * Нажатие в карточке. Ключ и сам инструмент программа обязана от модели скрыть; проверить это сервер не может.
+     * ОТКЛОНЕНИЕ: docs/deviations.md#И4-1
+     */
     async press(
       args: unknown,
       ctx: ServerContext,
@@ -497,9 +507,17 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         ? await cards.verify(given.data.key, ctx).catch(() => null)
         : null;
       const tool = state && toolOf(state.tool);
-      if (!given.success || !state || !tool) return reply(t('ai.chat.card_old'), true);
+      if (!given.success || !state || !tool) {
+        deps.logger.warn(
+          { connectionId: caller.connectionId },
+          'карточка одобрения ИИ: негодный ключ',
+        );
+        return reply(t('ai.chat.card_old'), true);
+      }
       const { action, lines } = given.data;
       if (action === 'look') {
+        // Предложение читается целиком — в том же пределе, что запросы данных.
+        if (!(await takeRateLimit(deps.db, AI_CALLS, caller.userId)).ok) return reply('', true);
         try {
           const p = await proposalView(deps, caller, kindOf, state.id, undefined, { chat: true });
           const open = p.lines.some((l) => l.state === 'wait' && state.lines.includes(l.id));
@@ -518,7 +536,11 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         action === 'accept' ? { action, lines } : { action: 'decline' },
         true,
       );
-      return reply(out.text, out.failed, out.card);
+      return reply(
+        out.text,
+        out.failed,
+        out.card ?? (out.retry ? { kind: 'retry', text: out.text } : undefined),
+      );
     },
   };
 }
