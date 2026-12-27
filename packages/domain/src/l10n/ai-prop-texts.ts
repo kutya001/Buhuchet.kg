@@ -159,8 +159,8 @@ export const AI_PROP_TEXTS = {
   'ai.prop.log.title': { ru: 'Предложение: {что}', section: S },
   'ai.prop.log.form': { ru: 'Сохранено в форме', section: S },
   'ai.prop.log.accept': { ru: 'Нажато «Принять»', section: S },
-  'ai.prop.log.accept_chat': { ru: 'Кнопка в окне чата', section: S },
-  'ai.prop.log.reject_chat': { ru: 'Отказ в окне чата', section: S },
+  'ai.prop.log.accept_chat': { ru: 'Кнопка в чате', section: S },
+  'ai.prop.log.reject_chat': { ru: 'Отказ в чате', section: S },
   'ai.prop.log.reject': { ru: 'Нажато «Отклонить»', section: S },
   'ai.prop.log.reject_rest': { ru: 'Отклонены оставшиеся строки', section: S },
   'ai.prop.log.before': {
