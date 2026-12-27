@@ -5,7 +5,7 @@ import { DEMO_PASSWORD, defaultResponsible, signIn } from './helpers';
 // назначение и отчёты контрагента через API сайта.
 
 /** Правильный ИНН, которого нет в демо-организации: 14 цифр, первая — 0; свой у ПК и телефона. */
-const freshInn = () =>
+export const freshInn = () =>
   `08${Date.now().toString().slice(-8)}${String(Math.floor(Math.random() * 10_000)).padStart(4, '0')}`;
 
 export type Row = {

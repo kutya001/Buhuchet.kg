@@ -18,7 +18,7 @@ export const CONTRACTOR_LISTS_TEXTS = {
   'cpl.add': { ru: 'Добавить', section: C },
   'cpl.edit': { ru: 'Изменить', section: C },
   'cpl.del': { ru: 'Удалить', section: C },
-  'cpl.actions': { ru: 'Действия', section: C },
+  'cpl.actions': { ru: 'Ещё', section: C },
   'cpl.ct.title': { ru: 'Контакты · {n}', section: C },
   'cpl.ct.full': { ru: 'Не больше {n} контактов', section: C },
   'cpl.ct.none': { ru: 'Контактов нет', section: C },

@@ -1,5 +1,12 @@
+import { KB_STEP_RULES } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
 import { flashWaits, KB_GO, onScreen } from './kb-go';
+
+describe('«Перейти» есть у каждого работающего урока', () => {
+  it('правило шага и место «Перейти» — парой', () => {
+    expect(Object.keys(KB_STEP_RULES).filter((id) => !Object.hasOwn(KB_GO, id))).toEqual([]);
+  });
+});
 
 describe('«Перейти»: сколько ждать место шага на экране', () => {
   it('первые 2,5 секунды — всегда: экран после перехода ещё открывается', () => {

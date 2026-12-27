@@ -549,8 +549,16 @@ describe('Н-105 аудита 06.12: шаги денег в «Моём уров�
       features: ['taxpay', 'fee', 'accounts', 'finops', 'projects'],
       modules: ['home', 'cps', 'reports', 'fin', 'org', 'kb'],
     });
-    expect(ids(owner, 'money')).toEqual(['in', 'split', 'pay', 'bonus', 'journal', 'svc']);
-    expect(ids(owner, 'fee')).toEqual(['debtors', 'feepay', 'feepause', 'feemon']);
+    expect(ids(owner, 'money')).toEqual([
+      'in',
+      'split',
+      'pay',
+      'bonus',
+      'journal',
+      'opmove',
+      'svc',
+    ]);
+    expect(ids(owner, 'fee')).toEqual(['debtors', 'feepay', 'feeback', 'feepause', 'feemon']);
     expect(ids(owner, 'cps')).toEqual(expect.arrayContaining(['tariff', 'flags', 'balance']));
   });
 

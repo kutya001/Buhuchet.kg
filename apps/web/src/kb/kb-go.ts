@@ -70,6 +70,8 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   roles: { module: 'staff', tab: 'roles', flash: 'main' },
   emps: { module: 'staff', tab: 'list', flash: LIST, open: { add: 'employee' } },
   empcard: { module: 'staff', tab: 'list', flash: LIST },
+  handover: { module: 'staff', tab: 'list', flash: LIST },
+  deputy: { module: 'staff', tab: 'list', flash: LIST },
   // Контрагенты (задачи 2.09–2.11): форма открывается сама; шаги карточки — строки списка, как в прототипе.
   cp1: { module: 'cps', tab: 'all', flash: LIST, open: { add: 'contractor' } },
   import: { module: 'cps', tab: 'all', flash: LIST, open: { add: 'import' } },
@@ -81,7 +83,12 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
     open: { add: 'contractor', variant: 'oneoff' },
   },
   pause: { module: 'cps', tab: 'all', flash: 'main' },
+  tokind: { module: 'cps', tab: 'all', flash: LIST },
+  pausepast: { module: 'cps', tab: 'all', flash: LIST },
   archive: { module: 'cps', tab: 'all', flash: 'main' },
+  arcdebt: { module: 'cps', tab: 'all', flash: '[data-plate="arcd"], [data-plate="arc"]' },
+  regplan: { module: 'cps', tab: 'all', flash: LIST },
+  rereg: { module: 'cps', tab: 'all', flash: LIST },
   cppage: { module: 'cps', tab: 'all', flash: LIST },
   // Деньги в карточке контрагента (Н-105 аудита 06.12): тариф, отметки «Основного» — строки списка «Все»,
   // баланс — «Мои контрагенты» (прототип `G('cps', 'mine', …)`).
@@ -123,11 +130,13 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   pay: { module: 'reports', tab: 'all', flash: LIST },
   bonus: { module: 'fin', tab: 'wo', flash: 'main' },
   journal: { module: 'fin', tab: 'journal', flash: 'main' },
+  opmove: { module: 'fin', tab: 'journal', flash: LIST },
   svc: { module: 'fin', tab: 'proj', flash: LIST, open: { add: 'service' } },
   // «Плата за обслуживание»: должники, оплата из строки должника, пауза — вкладка карточки.
   debtors: { module: 'cps', tab: 'debtors', flash: 'main' },
   feepay: { module: 'cps', tab: 'debtors', flash: LIST },
   feepause: { module: 'cps', tab: 'all', flash: LIST },
+  feeback: { module: 'cps', tab: 'all', flash: LIST },
   feemon: { module: 'cps', tab: 'all', flash: LIST },
   // Задачи (задача 2.23).
   mtask: { module: 'tasks', tab: 'byme', flash: LIST, open: { add: 'task' } },
