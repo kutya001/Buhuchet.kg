@@ -122,6 +122,8 @@ test('(версия 224, П4 и П5) видео в новости и стать�
   const inNews = news.locator('.md-vid');
   await expect(inNews).toContainText(VIDEO.title);
   await noSideScroll(page);
+  // Параметр ссылки уходит из адреса чуть позже, чем открывается новость: `watch` сверяет адрес.
+  await expect(page).toHaveURL(/\/app\/kb\/news$/);
   await watch(page, inNews);
 
   await page.goto('/app/kb/arts?article=a_ai');
