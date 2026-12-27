@@ -174,7 +174,13 @@ export const templateKind: AiProposalKind = {
       text: [
         `${v.name} (${v.code})`,
         ...(v.description ? [v.description] : []),
-        `${t('ai.dm.col.columns')}: ${columnsText(v)}`,
+        // От модуля, права и столбца «Контрагент» зависит, кто увидит строки: в чате они видны до нажатия.
+        `${t('ai.col.module')}: ${v.module ? t(`dm.mod.${v.module}`) : '—'}`,
+        ...(v.needPermission ? [t('dm.cat.need_fee')] : []),
+        `${t('ai.dm.col.columns')}: ${v.columns.map((c) => `${c.name} (${t(`dm.ctype.${c.type}`)})`).join(', ')}`,
+        ...(v.params.length
+          ? [`${t('ai.dm.params')}: ${v.params.map((p) => p.name).join(', ')}`]
+          : []),
         '',
         v.query,
       ].join('\n'),

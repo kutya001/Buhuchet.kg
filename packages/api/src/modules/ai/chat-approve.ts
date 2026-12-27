@@ -229,12 +229,16 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     });
   };
 
-  /** `again` — окно показывают второй раз: пока человек думал, показанное изменилось. */
+  /**
+   * `again` — окно показывают второй раз: пока человек думал, показанное изменилось. `pressed` — нажали в карточке:
+   * карточку программа точно умеет, повтор — тоже карточкой.
+   */
   async function windowOf(
     id: string,
     ctx: ServerContext,
     tool: AiTool,
     again = false,
+    pressed = false,
   ): Promise<Asked> {
     const t = await textsOf(deps);
     const { host, on } = await settings();
@@ -243,15 +247,16 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     if (p.stop) return { why: p.stop };
     const program = programOf(ctx);
     const known = !!host && CHAT_HOSTS.has(host);
-    let card = !program.form || (program.card && cardOnly(p.kind, ctx));
+    const canCard = pressed || program.card;
+    let card = pressed || !program.form || (canCard && cardOnly(p.kind, ctx));
     const site = siteOnly(p.kind, on, t, ctx, card);
     if (site) return { why: site };
     if (card) {
       // Без этой строки не узнать, что прислала программа человека (проба 27.12.2026).
-      const what = known && program.card ? 'карточка' : 'программа не умеет';
+      const what = known && canCard ? 'карточка' : 'программа не умеет';
       deps.logger.info({ tool: tool.name, host, program }, `окно одобрения ИИ: ${what}`);
     }
-    if (!known || (card && !program.card)) return { why: t('ai.chat.site.program') };
+    if (!known || (card && !canCard)) return { why: t('ai.chat.site.program') };
     const waiting = p.lines.filter((l) => l.state === 'wait');
     if (waiting.length > LINES_MAX) return { why: t('ai.chat.site.many', { n: LINES_MAX }) };
     if (p.limit && !p.limit.left) return { why: t('ai.prop.limit_out', { max: p.limit.max }) };
@@ -268,7 +273,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const long = !!own || texts.some((x) => x.length > LABEL_MAX);
     const size = texts.join('').length;
     // В окно не помещается, а карточку программа умеет: там текст виден целиком.
-    if (program.card && (size > TEXT_MAX || (long && shown.length > 1))) card = true;
+    if (canCard && (size > TEXT_MAX || (long && shown.length > 1))) card = true;
     // Одна запись целиком — без галочки; длинные строки списка карточка показывает с галочками.
     const whole = long && shown.length === 1;
     const notes = [
@@ -400,7 +405,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const site = siteOnly((await view()).kind, (await settings()).on, t, ctx, card);
     if (site) return nothing(site);
     if (state.seal !== undefined && (await ownText(state.id))?.seal !== state.seal) {
-      const again = await windowOf(state.id, ctx, tool, true);
+      const again = await windowOf(state.id, ctx, tool, true, card);
       if (again && 'window' in again) return { text: '', window: again.window };
       if (again && 'card' in again) return { text: t('ai.chat.changed'), card: again.card };
       return nothing(again?.why ?? null);

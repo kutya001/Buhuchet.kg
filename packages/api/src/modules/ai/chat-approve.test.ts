@@ -634,6 +634,11 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
       })),
     });
     await onSite('не помещается', { input: many(2) });
+    // Карточка прокручивается: длинные строки в ней с галочками, записана только отмеченная.
+    const { card, ids } = await carded('propose_tasks', many(2));
+    expect(card.whole).toBe(false);
+    for (const r of card.rows) expect(r.text).toContain(long.trim());
+    expect(text({ result: await press(card.key, 'accept', [ids[0]!]) })).toContain('строк: 1 из 2');
     // Одну длинную строку показывает сам текст окна целиком.
     expect((await shown(1, { input: many(1) })).message).toContain(long.trim());
     // Двадцать коротких строк проходят, если вместе не длиннее 1 500 знаков.

@@ -15,8 +15,8 @@ import {
   KB_ARTICLE_HTML_MAX,
   KB_ARTICLE_SECTION_MAX,
   KB_ARTICLE_TITLE_MAX,
+  kbArticleBlocks,
   kbArticleProblems,
-  kbArticleText,
   NEWS_MD_MAX,
   NEWS_SHORT_MAX,
   NEWS_TITLE_MAX,
@@ -109,15 +109,20 @@ const articleInput = (a: { section: string; title: string; html: string }): KbAr
   html: a.html,
 });
 
-/** Черновик статьи словами: абзацы и пункты с новой строки, без разметки. */
-const articleText = (html: string): string =>
-  html
-    .replace(/<li\b[^<>]*>/gi, '\n• ')
-    .replace(/<\/(?:p|h4|h5|li|ul|ol)>/gi, '\n')
-    .split('\n')
-    .map(kbArticleText)
-    .filter(Boolean)
+/** Черновик статьи словами: блоки те же, что покажет экран, вставки названы. */
+function articleText(html: string, t: Tr): string {
+  const inline = (xs: readonly { text: string }[]) => xs.map((x) => x.text).join('');
+  const insert = (key: string, what: string) => t(`ai.art.${key}`, { что: what || '—' });
+  return kbArticleBlocks(html)
+    .map((b) => {
+      if (b.type === 'list') return b.items.map((x) => `• ${inline(x.inline)}`).join('\n');
+      if (b.type === 'image') return insert('image', b.alt);
+      if (b.type === 'video') return insert('video', b.id);
+      if (b.type === 'screen' || b.type === 'learn') return insert(b.type, b.module);
+      return inline(b.inline);
+    })
     .join('\n');
+}
 
 export const articleKind: AiProposalKind = {
   code: 'article',
@@ -132,9 +137,9 @@ export const articleKind: AiProposalKind = {
     if (!saved.ok) throw new RecordChangedError('platform_dict', 'kbarts', 0);
     return { resultId: saved.value.id };
   },
-  chatText: async (_ctx, line) => {
+  chatText: async ({ t }, line) => {
     const a = line.after as { section: string; title: string; html: string };
-    return { text: [a.title, a.section, '', articleText(a.html)].join('\n') };
+    return { text: [a.title, a.section, '', articleText(a.html, t)].join('\n') };
   },
   open: () => ({ k: 'nav', id: 'kbadm/arts' }),
 };

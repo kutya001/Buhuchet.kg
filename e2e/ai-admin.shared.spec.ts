@@ -210,7 +210,7 @@ test('(версия 224, П6) рассылка от ИИ: «Добавить к�
     // Карточка в чате: текст и число получателей видны до нажатия. Отправку карточкой проверяет тест API:
     // рассылок через ИИ — три в сутки на всю платформу.
     const declined = uniqueWord('Отклонённое объявление');
-    const { frame } = await claude.card(page, 'admin_propose_mailing', {
+    const { frame, reopen } = await claude.card(page, 'admin_propose_mailing', {
       to: org,
       title: '',
       text: declined,
@@ -221,6 +221,8 @@ test('(версия 224, П6) рассылка от ИИ: «Добавить к�
     await expect(frame.locator('body')).toContainText(tx['ai.cast.win_count']!.replace('{n}', '1'));
     await inCard('ai.chat.card_no').click();
     await expect(inCard('ai.chat.card_no')).toBeHidden();
+    await reopen();
+    await expect(frame.getByRole('status')).toHaveText(tx['ai.prop.over']!);
 
     const text = uniqueWord('Сдайте отчёты до пятницы');
     const id = idOf(await claude.ask('admin_propose_mailing', { to: org, title: '', text }));

@@ -718,10 +718,12 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect((await proposal()).state).toBe('rejected');
     const closed = await askCard('admin_propose_mailing', input);
     await open({});
-    expect((await pressCard(closed)).isError).toBe(true);
+    const denied = await pressCard(closed);
+    expect(denied.isError).toBe(true);
+    expect(textOf(denied)).toContain('закрыты изменения: «Рассылка»');
     await open({ cast: { r: false, w: true } });
     await db().update(schema.aiPlatform).set({ chat: false });
-    expect((await pressCard(closed)).isError).toBe(true);
+    expect(textOf(await pressCard(closed))).toContain('Одобрение в чате выключено');
     await open({ cast: { r: false, w: true } });
     expect(await outbox()).toEqual([]);
     for (let i = 0; i < AI_CAST_DAY; i += 1) {
@@ -742,8 +744,11 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     const only = await call('admin_propose_template', input, { form: true });
     expect(textOf(only)).toContain('не помещается');
     // Окно программы мало, а карточку она умеет: запрос виден целиком.
-    const card = await askCard('admin_show_proposal', {});
+    const card = await askCard('admin_show_proposal', {}, { form: true });
     expect(card.rows[0]!.text).toContain(query);
+    for (const x of ['Модуль: Контрагенты', 'Код (Контрагент (для области))']) {
+      expect(card.rows[0]!.text).toContain(x);
+    }
     expect((await pressCard(card)).isError).toBe(false);
     const [tpl] = await db()
       .select()
@@ -762,9 +767,11 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     const art = await askCard('admin_propose_article', {
       title: 'Черновик из чата',
       section: 'Разное',
-      html: '<h4>Шаги</h4><ul><li>Первый</li><li>Второй &amp; третий</li></ul>',
+      html: '<h4>Шаги</h4><ul><li>Первый</li><li>Второй &amp; третий</li></ul><kb-video data-id="vd-claude"></kb-video><img src="/api/news/images/00000000-0000-4000-8000-000000000001" alt="Схема">',
     });
-    expect(art.rows[0]!.text).toContain('Шаги\n• Первый\n• Второй & третий');
+    expect(art.rows[0]!.text).toContain(
+      'Шаги\n• Первый\n• Второй & третий\n[видео: vd-claude]\n[картинка: Схема]',
+    );
     expect((await pressCard(art)).isError).toBe(false);
     expect((await kbArticles(db())).find((a) => a.t === 'Черновик из чата')).toMatchObject({
       active: false,
@@ -775,6 +782,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       { title: 'Новое', short: 'Кратко', text: 'я'.repeat(31_000) },
       { card: true },
     );
+    expect(textOf(huge)).toContain('не помещается');
     expect(huge).toHaveProperty(['_meta', 'buhuchet/card', 'kind'], 'info');
   });
 
