@@ -35,7 +35,7 @@ export interface ListItemProblem<C extends string> {
 export type ContactProblemCode = 'contact_name' | 'contact_email' | 'contact_phone_dup';
 export type ContractProblemCode = 'contract_no' | 'contract_date' | 'contract_ends';
 
-const EMAIL_RE = /^\S+@\S+\.\S+$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 
 /**
  * Окно «Контакт» → «Сохранить» (прототип `cplCtDlg`): имя обязательно (у прежнего контакта без имени —

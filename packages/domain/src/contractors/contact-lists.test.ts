@@ -4,6 +4,16 @@ import { contactProblem, contractEnding, contractProblem, contractReminder } fro
 const contact = { name: 'Осмонова Айжан', title: '', phone: '+996555100200', email: '' };
 
 describe('контакты и договоры контрагента списком (П10)', () => {
+  it('почта: обычные адреса проходят, длинная строка без адреса проверяется быстро', () => {
+    const mail = (email: string) => contactProblem({ ...contact, email }, [], null)?.code ?? null;
+    expect(mail('buh.osoo@mail.example.kg')).toBeNull();
+    for (const bad of ['buh', 'buh@mail', 'buh@mail.', 'b h@mail.kg'])
+      expect(mail(bad), bad).toBe('contact_email');
+    const started = performance.now();
+    expect(mail('!@!.'.repeat(50_000))).toBe('contact_email');
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it('контакт: имя, почта, повтор номера; у прежнего контакта без имени имя не требуется', () => {
     expect(contactProblem(contact, [], null)).toBeNull();
     expect(contactProblem({ ...contact, name: '' }, [], null)?.code).toBe('contact_name');
