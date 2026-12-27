@@ -204,7 +204,7 @@ export async function waitingAiProposals(
         no === undefined ? undefined : eq(aiProposals.no, no),
       ),
     )
-    .orderBy(desc(aiProposals.no))
+    .orderBy(desc(aiProposals.createdAt), desc(aiProposals.no))
     .limit(100);
 }
 

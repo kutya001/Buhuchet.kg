@@ -375,27 +375,30 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     );
   });
 
-  it('журнал для ИИ: названия предложений и имена клиентов из решений не отдаются', async () => {
-    const token = await tokenOf(admin);
-    await f.t.admin.db.insert(schema.aiLog).values({
-      at: new Date('2026-10-18T03:00:00Z'),
-      orgId: f.a.orgId,
-      userId: f.a.ownerUserId,
-      userName: 'Владелец А',
-      aiName: 'Claude',
-      tool: 'propose_comments',
-      title: 'Предложение: Комментарий к задаче «Штраф, не говорить клиенту»',
-      section: 'tasks',
-      args: '',
-      result: 'accepted',
-    });
-    // Без дат — за сегодня по часам сервера (18.10.2026).
-    const today = await call(token, 'admin_ai_log');
-    expect(today.text).toContain('Решение по предложению');
-    expect(today.text).not.toContain('Штраф');
-    const found = await call(token, 'admin_ai_log', { from: '2026-01-01', q: 'Штраф' });
-    expect(found.text).toContain('Обращений не было');
-  });
+  it.each(['accepted', 'accepted_chat'] as const)(
+    'журнал для ИИ: названия предложений и имена клиентов из решений не отдаются (%s)',
+    async (result) => {
+      const token = await tokenOf(admin);
+      await f.t.admin.db.insert(schema.aiLog).values({
+        at: new Date('2026-10-18T03:00:00Z'),
+        orgId: f.a.orgId,
+        userId: f.a.ownerUserId,
+        userName: 'Владелец А',
+        aiName: 'Claude',
+        tool: 'propose_comments',
+        title: 'Предложение: Комментарий к задаче «Штраф, не говорить клиенту»',
+        section: 'tasks',
+        args: '',
+        result,
+      });
+      // Без дат — за сегодня по часам сервера (18.10.2026).
+      const today = await call(token, 'admin_ai_log');
+      expect(today.text).toContain('Решение по предложению');
+      expect(today.text).not.toContain('Штраф');
+      const found = await call(token, 'admin_ai_log', { from: '2026-01-01', q: 'Штраф' });
+      expect(found.text).toContain('Обращений не было');
+    },
+  );
 
   it('сбои за сутки: упавший запуск и ошибка бота есть, старше суток — нет', async () => {
     const at = (iso: string) => new Date(iso);

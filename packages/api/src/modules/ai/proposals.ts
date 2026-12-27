@@ -564,11 +564,15 @@ export async function rejectProposal(
     const now = deps.clock.now();
     // Часть клиентов уже получила сообщение — отклонять поздно.
     if (aiProposalOver(p, now) || p.lines.some((l) => l.state === 'sent')) return false;
-    const rest = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
+    const open = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
+    // Отказ в окне чата решает только то, что человек в нём видел: остальное ждёт на сайте.
+    const rest = chat ? open.filter((l) => chat.shown.includes(l.id)) : open;
+    if (!rest.length) return false;
     for (const line of rest) await setAiLine(tx, line, { state: 'rejected', now });
     // Часть уже записана, а остальное ждало из-за предела в сутки: записанное остаётся.
     const some = rest.length < p.lines.length && p.lines.some((l) => l.state === 'accepted');
-    await setAiProposal(tx, p.id, some ? 'done' : 'rejected', now);
+    const waits = rest.length < open.length;
+    await setAiProposal(tx, p.id, waits ? p.state : some ? 'done' : 'rejected', now);
     await logDecision(tx, caller, p, kind, {
       title: t('ai.prop.log.title', { что: p.title }),
       args: t(

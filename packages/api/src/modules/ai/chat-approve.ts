@@ -256,13 +256,20 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       return waits();
     }
     const chat = { shown: state.lines };
-    if (given.action === 'decline') {
-      const done = await rejectProposal(deps, caller, kindOf, state.id, chat);
-      return done
-        ? { text: t('ai.chat.rejected', { no: (await view()).no }) }
-        : { text: t('ai.prop.over') };
-    }
-    const picked = AiProposalAccept.safeParse({ lines: given.content?.[FIELD] });
+    const reject = async (): Promise<Decision> => {
+      if (!(await rejectProposal(deps, caller, kindOf, state.id, chat))) {
+        return { text: t('ai.prop.over') };
+      }
+      const p = await view();
+      if (p.state !== 'wait') return { text: t('ai.chat.rejected', { no: p.no }) };
+      const left = p.lines.filter((l) => l.state === 'wait').length;
+      return { text: t('ai.chat.rejected_part', { no: p.no, n: left, адрес: link }) };
+    };
+    if (given.action === 'decline') return reject();
+    const raw: unknown = given.content?.[FIELD];
+    // «Одобрить» со всеми снятыми галочками — отказ (прототип `aiWinYes`); непонятный ответ ничего не решает.
+    if (Array.isArray(raw) && !raw.length) return reject();
+    const picked = AiProposalAccept.safeParse({ lines: raw });
     const lines = picked.success ? picked.data.lines.filter((x) => state.lines.includes(x)) : [];
     if (!lines.length) return waits();
     // Пока окно было открыто, владелец мог выключить одобрение в чате.

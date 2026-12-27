@@ -1,7 +1,7 @@
 import { getAiProposal, waitingAiProposals } from '@buhuchet/db';
 import { z } from 'zod';
 import { proposalKindOf } from '../proposal-kinds';
-import { inCallerContext, proposalTill } from '../proposals';
+import { inCallerContext, proposalTill, proposalView } from '../proposals';
 import { defineAiTool, type AiTool, type AiToolContext } from '../tool';
 
 /*
@@ -29,13 +29,24 @@ async function run({ no }: z.infer<typeof input>, ctx: AiToolContext) {
     return { answer: { t: no ? t('ai.show.none_no', { no }) : t('ai.show.none') }, rows: 0 };
   }
   const kind = proposalKindOf(p.kind);
-  const lines = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
+  const seen = await proposalView(deps, caller, proposalKindOf, p.id);
+  // Доступ к разделу или право закрыли после предложения — его строки ИИ больше не получает.
+  const open = new Set(
+    seen.stop
+      ? []
+      : seen.lines
+          .filter((l) => (l.state === 'wait' || l.state === 'text') && !l.why)
+          .map((l) => l.id),
+  );
+  const lines = p.lines.filter((l) => open.has(l.id));
   return {
-    answer: {
-      t: t('ai.show.found', { no: p.no, что: p.title, дата: proposalTill(p.expiresAt) }),
-      head: (kind?.head ?? []).map((h) => t(h)),
-      rows: lines.map((l) => l.cells),
-    },
+    answer: seen.stop
+      ? { t: t('ai.show.closed', { no: p.no, причина: seen.stop }) }
+      : {
+          t: t('ai.show.found', { no: p.no, что: p.title, дата: proposalTill(p.expiresAt) }),
+          head: (kind?.head ?? []).map((h) => t(h)),
+          rows: lines.map((l) => l.cells),
+        },
     rows: lines.length,
     links: [
       {

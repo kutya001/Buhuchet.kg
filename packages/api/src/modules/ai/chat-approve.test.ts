@@ -259,9 +259,11 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
 
     const late = await shown();
     expect(text(await answer(late.state, { action: 'cancel' }))).toContain('/app?ai=');
-    expect(text(await answer(late.state, yes([])))).toContain('/app?ai=');
     expect(text(await answer(late.state, yes('всё')))).toContain('/app?ai=');
     expect((await proposals()).filter((p) => p.state === 'wait')).toHaveLength(1);
+    // «Одобрить» со всеми снятыми галочками — отказ, как в прототипе.
+    expect(text(await answer(late.state, yes([])))).toContain('отклонено');
+    expect((await proposals()).every((p) => p.state === 'rejected')).toBe(true);
     expect(await titles()).toEqual([]);
   });
 
@@ -510,6 +512,15 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(text(await call({}, show(first.no)))).toContain(over);
     const second = (await proposals()).find((p) => p.id !== first.id)!;
     expect(text(await call({}, show(second.no, other)))).toContain('среди ждущих нет');
+    // Доступ к разделу закрыли после предложения — его строк ИИ больше не получает.
+    await orgSet({ aiAccess: { all: { tasks: { r: false } } } });
+    try {
+      const closed = text(await call({}, show(second.no)));
+      expect(closed).toContain('/app?ai=');
+      expect(closed).not.toContain('Второе');
+    } finally {
+      await orgSet({ aiAccess: {} });
+    }
     // Без окна — строки и ссылка на сайт.
     const site = text(await call({}, { ...show(second.no), caps: {} }));
     expect(site).toContain('Второе');
@@ -517,7 +528,10 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(await lastLog()).toMatchObject({ tool: 'show_proposal', section: '', rows: 1 });
   });
 
-  it('не показанная в окне строка не отклоняется, а ждёт', async () => {
+  it.each([
+    ['одобрили', 'accepted', ['Общее']],
+    ['отказались', 'rejected', []],
+  ] as const)('не показанная в окне строка ждёт: %s', async (_, state, written) => {
     const other = { inn: cp.inn, title: 'По контрагенту', due: '2026-10-23' };
     const tasks = { input: { tasks: [other, { title: 'Общее', due: '2026-10-23' }] } };
     await call({}, tasks);
@@ -536,11 +550,13 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     }
     expect(seen.lines.items.anyOf).toHaveLength(1);
     expect(seen.message).toContain('По контрагенту');
-    await answer(seen.state, yes(seen.lines.default), show);
-    expect(await titles()).toEqual(['Общее']);
+    const given = state === 'accepted' ? yes(seen.lines.default) : { action: 'decline' };
+    const done = text(await answer(seen.state, given, show));
+    if (state === 'rejected') expect(done).toContain('решают на сайте: 1');
+    expect(await titles()).toEqual(written);
     expect((await proposals())[0]!.state).toBe('wait');
     const lines = await admin().select().from(schema.aiProposalLines);
-    expect(lines.map((l) => l.state).sort()).toEqual(['accepted', 'wait']);
+    expect(lines.map((l) => l.state).sort()).toEqual([state, 'wait']);
   });
 
   it('администратор платформы: ответ на запрос — окном, справочник и статья — на сайте, есть свой выключатель', async () => {
