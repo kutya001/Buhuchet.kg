@@ -124,9 +124,13 @@ describe.skipIf(!databaseAvailable())(
       cpBig = await contractor(f.a.orgId, 'ОАО «Крупный»', '01111111111113');
       cpB = await contractor(f.b.orgId, 'ОсОО «Бета»', '02222222222221');
       // «Крупный налогоплательщик»: НДС сдаётся до последнего дня, уплата — до 25-го (ст. 319).
-      await f.t.admin.db
-        .insert(contractorBenefits)
-        .values({ orgId: f.a.orgId, contractorId: cpBig, benefitCode: 'ЛЬГ-30' });
+      // Статус — с начала года: срок отчёта берётся по сведениям его месяца (версия 223, П5).
+      await f.t.admin.db.transaction(async (tx) => {
+        await tx.execute(sql`select set_config('app.info_from', '2026-01-01', true)`);
+        await tx
+          .insert(contractorBenefits)
+          .values({ orgId: f.a.orgId, contractorId: cpBig, benefitCode: 'ЛЬГ-30' });
+      });
       const report = (orgId: string, contractorId: string, due: string, manual = false) => ({
         orgId,
         contractorId,

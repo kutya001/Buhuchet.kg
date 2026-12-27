@@ -126,7 +126,7 @@ describe.skipIf(!databaseAvailable())('Задачи демо-организац�
     const counts = await inDemo((tx) => taskTabCounts(tx, viewer, { t, today: '2026-10-18' }));
     // t3 (на доработке), t8, t9, t13 — открыты; t3 просрочена (срок 17.10). Отчётов в «Задачах» нет
     // (прототип v129 `allTasks` = только TASKS, решение заказчика 17.11.2026).
-    expect(counts).toEqual({ mine: 4, byme: expect.any(Number), overdue: 1 });
+    expect(counts).toEqual({ mine: 4, byme: expect.any(Number), overdue: 1, acting: 0 });
     const page = await inDemo((tx) =>
       listTasksPage(tx, query(), {
         t,

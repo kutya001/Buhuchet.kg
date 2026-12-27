@@ -209,10 +209,12 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
     );
     expect(rows).toHaveLength(2);
     expect(rows[1]).toEqual({ m: '2026-05-01', fields: { bizSize: 'medium' } });
-    // Льготы стёрли и вставили те же — строки нет; изменили — одна.
+    // Первая льгота позже заведения карточки: «нет» с начала обслуживания и строка с её месяца; стёрли и
+    // вставили те же — строк нет.
     const [benefit] = await raw()<{ code: string }[]>`select code from tax_benefits limit 1`;
     const put = (n: number) =>
       as(a, async (tx) => {
+        await tx.execute(sql`select set_config('app.info_from', '2026-05-01', true)`);
         for (let i = 0; i < n; i += 1) {
           await tx.execute(sql`delete from contractor_benefits where contractor_id = ${id}`);
           await tx.execute(
@@ -224,9 +226,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0217: обычные п�
     await put(1);
     const benefits = await run<{ m: string }>(
       a,
-      sql`select from_month::text as m from contractor_info_months where contractor_id = ${id} and fields ? 'benefits'`,
+      sql`select from_month::text as m from contractor_info_months where contractor_id = ${id} and fields ? 'benefits' order by id`,
     );
-    expect(benefits).toEqual([{ m: '2026-02-01' }]);
+    expect(benefits).toEqual([{ m: '2026-02-01' }, { m: '2026-05-01' }]);
     await expect(
       run(
         a,

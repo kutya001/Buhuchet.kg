@@ -270,6 +270,7 @@ describe.skipIf(!databaseAvailable())(
     it('плашки и числа вкладок: просрочено, неделя, ожидают, сдано в месяце, к уплате за месяц', async () => {
       const s = await summary(owner);
       expect(s).toEqual({
+        acting: 0,
         overdue: 1,
         week: 1,
         thisMonth: 2,
