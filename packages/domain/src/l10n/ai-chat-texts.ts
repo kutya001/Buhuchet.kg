@@ -68,6 +68,7 @@ export const AI_CHAT_TEXTS = {
     ru: 'Эта программа не умеет показывать окно одобрения',
     section: S,
   },
+  'ai.chat.site.cast': { ru: 'Из этой программы рассылку отправляют на сайте', section: S },
   'ai.chat.site.many': { ru: 'Больше {n} строк одобряют на сайте', section: S },
   'ai.chat.site.long': { ru: 'Список не помещается в окно целиком', section: S },
   'ai.chat.site.lines': { ru: 'Эти строки решают на сайте: {что}', section: S },

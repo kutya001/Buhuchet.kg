@@ -78,6 +78,7 @@ export const mailingKind: AiProposalKind = {
   bell: 'other',
   head: ['ai.cast.col.to', 'ai.cast.col.count', 'ai.cast.col.title', 'ai.cast.col.text'],
   always: true,
+  siteFromCode: 'ai.chat.site.cast',
   async check(ctx, lines) {
     const out: { why: string | null }[] = [];
     for (const l of lines) {

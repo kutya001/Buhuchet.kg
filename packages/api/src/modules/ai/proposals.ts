@@ -162,6 +162,8 @@ export interface AiProposalKind {
   restore?(ctx: AiKindContext, p: AiProposalRecord): Promise<void>;
   /** Одобряют только на сайте: нужна форма, второй шаг или готовый вид; ключ словаря — почему. */
   site?: string;
+  /** Не отменить и видят все: программе с именем Claude Code — только ссылка на сайт; ключ словаря — почему. */
+  siteFromCode?: string;
   /** Своими словами в ответе Claude: у нового контрагента открывается форма, а не «Было / Станет» (П15). */
   made?(draft: ProposalDraft, t: Tr): { text: string; link: string };
   /** Что открывает записанная строка. */
