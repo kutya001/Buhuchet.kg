@@ -386,6 +386,18 @@ export async function orgOutput(
   return { tpl: facts.tpl, out, side: { admin: false, orgName: null } };
 }
 
+/** Кто запускает в Админке: администратор с экрана или его ИИ (версия 226) — и проверка открытия организации. */
+export interface AdminRunBy {
+  adminId: string;
+  guard(): Promise<void>;
+  /** Запись в истории организации получает «через ИИ». */
+  via?: 'ai';
+}
+export const adminRunBy = (deps: ApiDeps, c: Context<AppEnv>): AdminRunBy => ({
+  adminId: c.get('session')!.userId,
+  guard: () => guardCardRead(deps, c, false),
+});
+
 /**
  * Запуск в Админке (только администратор платформы — у маршрута): шаблон «Для администратора» — по всем
  * организациям; «Для организаций» — «глазами организации» `orgId` (нет — 400 `dm_org_required`, нет
@@ -394,12 +406,12 @@ export async function orgOutput(
  */
 export async function adminOutput(
   deps: ApiDeps,
-  c: Context<AppEnv>,
+  by: AdminRunBy,
   input: DmAdminRunInput,
   opts: OutputOpts = {},
 ): Promise<OutputRun> {
   const exported = opts.exported ?? false;
-  const adminId = c.get('session')!.userId;
+  const { adminId, via } = by;
   const t = await serverTexts(deps);
   const found = await withUserContext(deps.db, adminId, async (tx) => {
     const tpl = await dmOutputTemplate(tx, input.code);
@@ -420,9 +432,9 @@ export async function adminOutput(
     if (found.orgName === null) throw new RecordNotFoundError('organization', input.orgId);
     // Открытие «глазами организации» — в её историю, как открытие карточки: только запрос своего сайта
     // и предел частоты открытий.
-    await guardCardRead(deps, c, false);
+    await by.guard();
     const orgId = input.orgId;
-    await withOrgContext(deps.db, { orgId, userId: adminId }, (tx) =>
+    await withOrgContext(deps.db, { orgId, userId: adminId, ...(via && { via }) }, (tx) =>
       writeHistory(tx, {
         entity: 'organization',
         entityId: orgId,
@@ -509,7 +521,9 @@ export function outputHandlers(deps: ApiDeps) {
     // Место пула — до истории организации и предела открытий карточек («глазами организации»).
     return withDmPoolSlot(deps, t, () =>
       withRunSlot(deps, c.get('session')!.userId, t, async () => {
-        const { tpl, out, side } = await adminOutput(deps, c, input, { poolHeld: true });
+        const { tpl, out, side } = await adminOutput(deps, adminRunBy(deps, c), input, {
+          poolHeld: true,
+        });
         return respond(c, tpl, out, t, side);
       }),
     );

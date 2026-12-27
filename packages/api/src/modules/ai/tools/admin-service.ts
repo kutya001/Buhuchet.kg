@@ -1,3 +1,4 @@
+import { aiRequestAuthor, withUserContext } from '@buhuchet/db';
 import {
   formatDateRu,
   formatSomWithUnit,
@@ -14,6 +15,7 @@ import {
 import { z } from 'zod';
 import { defineAiTool } from '../tool';
 import {
+  contact,
   dash,
   describeList,
   idArg,
@@ -23,6 +25,7 @@ import {
   searchArg,
   size,
   table,
+  visible,
 } from './admin-common';
 
 /* Заявки с сайта, подписки и запросы пользователей (П12; прототип `AIA_TOOLS.leads`, `subs`, `reqs`). */
@@ -74,7 +77,7 @@ export const adminLeadsTool = defineAiTool({
         moment(x.at),
         dash(x.firm),
         x.name,
-        x.phone,
+        contact(ctx, x.phone),
         dash(x.size),
         t(`status.lead.${x.status}`),
         x.id,
@@ -101,11 +104,11 @@ export const adminLeadTool = defineAiTool({
       [t('leads.col.at'), moment(x.at)],
       [t('leads.col.status'), t(`status.lead.${x.status}`)],
       [t('leads.col.name'), x.name],
-      [t('leads.col.phone'), x.phone],
+      [t('leads.col.phone'), contact(ctx, x.phone)],
       [t('leads.col.size'), dash(x.size)],
       [t('ai.col.inn'), dash(x.inn)],
-      [t('leads.col.note'), dash(x.note)],
-      [t('ai.adm.admin_note'), dash(x.adminNote)],
+      [t('leads.col.note'), visible(ctx)(dash(x.note))],
+      [t('ai.adm.admin_note'), visible(ctx)(dash(x.adminNote))],
       [t('leads.col.org'), dash(x.org?.name)],
     ];
     return {
@@ -201,7 +204,7 @@ export const adminRequestsTool = defineAiTool({
         String(x.no),
         x.orgName,
         t(`rq.kind.${x.kind}`),
-        x.topic,
+        visible(ctx)(x.topic),
         t(`rq.st.${x.shown}`),
         moment(x.createdAt),
         x.id,
@@ -218,31 +221,51 @@ export const adminRequestTool = defineAiTool({
   section: 'reqs',
   title: 'ai.tool.admin_request',
   description:
-    'Один запрос пользователя целиком: что написал автор, где это на сайте, вся переписка и заметки администраторов. Вызывай перед тем, как готовить ответ. Прочитанным запрос не отмечается.',
+    'Один запрос пользователя целиком: автор с ролью, телефоном и именем в Telegram, что написал, где это на сайте, вся переписка, файлы списком и заметки администраторов. Вызывай перед тем, как готовить ответ. Прочитанным запрос не отмечается.',
   input: z.strictObject({ id: idArg('Код запроса из admin_requests') }),
   describe: (a, t) => t('ai.args.id', { код: a.id }),
   async run({ id }, ctx) {
     const { t } = ctx;
     const x = await ctx.get(AdminRequestCard, `/admin/requests/${encodeURIComponent(id)}`);
-    const form = Object.entries(x.form).map(([k, v]) => ['', x.createdByName ?? '—', `${k}: ${v}`]);
+    const author = await withUserContext(ctx.deps.db, ctx.caller.userId, (tx) =>
+      aiRequestAuthor(tx, x),
+    );
+    const see = visible(ctx);
+    const who = author
+      ? [
+          `${author.fullName}, ${author.role}`,
+          t('ai.adm.author_phone', { телефон: contact(ctx, author.phone) }),
+          `Telegram: ${author.telegram === null ? t('ai.adm.tg_no') : contact(ctx, author.telegram || t('ai.adm.tg_yes'))}`,
+        ].join(', ')
+      : dash(x.createdByName);
+    const form = [
+      [moment(x.createdAt), t('ai.adm.author'), who],
+      ...Object.entries(x.form).map(([k, v]) => ['', x.createdByName ?? '—', see(`${k}: ${v}`)]),
+    ];
+    const files = x.shots.map((s) => [
+      '',
+      x.createdByName ?? '—',
+      t('ai.adm.file', { имя: see(s.name), размер: size(s.size, t) }),
+    ]);
     const feed = x.feed
       .filter((m) => m.kind !== 'st')
-      .map((m) => [moment(m.at), m.byAdmin ? t('ai.adm.admin') : dash(m.author), m.text]);
+      .map((m) => [moment(m.at), m.byAdmin ? t('ai.adm.admin') : dash(m.author), see(m.text)]);
     const notes = x.notes.map((n) => [
       moment(n.at),
       t('ai.adm.note_by', { кто: dash(n.author) }),
-      n.text,
+      see(n.text),
     ]);
     return {
       answer: {
-        t: `№ ${x.no}, ${x.topic}. ${x.orgName}, ${t(`rq.kind.${x.kind}`)}, ${t(`rq.st.${x.shown}`)}.${
+        t: `№ ${x.no}, ${see(x.topic)}. ${x.orgName}, ${t(`rq.kind.${x.kind}`)}, ${t(`rq.st.${x.shown}`)}.${
           x.where?.path ? ` ${t('ai.adm.where', { путь: x.where.path })}` : ''
         }`,
         head: ['when', 'who', 'text'].map((k) => t(`ai.col.${k}`)),
-        rows: [...form, ...feed, ...notes],
+        rows: [...form, ...files, ...feed, ...notes],
         x: t('ai.adm.data_note'),
       },
       rows: 1,
+      secrets: [author?.telegram ?? ''],
       links: [{ label: t('ai.link.adm_req'), url: ctx.link(`/app/reqs/all?rq=${x.id}`) }],
     };
   },

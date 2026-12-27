@@ -26,7 +26,14 @@ import {
 import type { XlsxCell } from '../../lists/xlsx';
 import { requirePermission, requirePlatformAdmin } from '../../middleware/access';
 import { serverTexts } from '../l10n/texts';
-import { adminOutput, orgOutput, outputFail, withRunSlot, type OutputRun } from './output';
+import {
+  adminOutput,
+  adminRunBy,
+  orgOutput,
+  outputFail,
+  withRunSlot,
+  type OutputRun,
+} from './output';
 import { withDmPoolSlot } from './run';
 
 /*
@@ -205,7 +212,7 @@ export function outputExportHandlers(deps: ApiDeps) {
       deps,
       userId,
       t,
-      () => adminOutput(deps, c, input, opts),
+      () => adminOutput(deps, adminRunBy(deps, c), input, opts),
       query,
       list.cols,
     );

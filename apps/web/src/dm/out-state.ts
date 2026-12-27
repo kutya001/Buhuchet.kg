@@ -13,6 +13,8 @@ export interface DmOutChoice {
   tpl: string | null;
   /** Админка: организация для шаблона организаций; null — первая (демо). */
   org: string | null;
+  /** Из ссылки ИИ (`?tpl=…&p.month=…`): параметры шаблона `tpl` подставлены в форму, запускает человек. */
+  link?: { tpl: string; params: Record<string, string>; n: number };
   /** Что показано: параметры последнего «Показать» и номер запуска (повтор «Показать» — заново). */
   shown: { tpl: string; params: DmParamValues; org: string | null; n: number } | null;
 }
@@ -36,6 +38,21 @@ export function useOutChoice(): DmOutChoice {
     () => state,
     () => state,
   );
+}
+
+/**
+ * Ссылка «Весь отчёт и Excel на сайте» из ответа ИИ (версия 226): шаблон, организация и параметры. Только
+ * подставляет выбор: сам адрес ничего не запускает.
+ */
+export function outLinkOf(
+  query: Pick<URLSearchParams, 'get' | 'entries'>,
+): { tpl: string; org: string | null; params: Record<string, string> } | null {
+  const tpl = query.get('tpl');
+  if (!tpl) return null;
+  const params = [...query.entries()].flatMap(([k, v]) =>
+    k.startsWith('p.') ? [[k.slice(2), v] as const] : [],
+  );
+  return { tpl, org: query.get('org'), params: Object.fromEntries(params) };
 }
 
 /** Ключ запомненных параметров шаблона пользователя (прототип `'dm.p.' + S.me + '.' + код`). */

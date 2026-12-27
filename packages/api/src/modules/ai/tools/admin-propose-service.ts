@@ -26,7 +26,7 @@ import { notifyAuthor } from '../../requests/common';
 import { inCallerContext, propose, type AiKindContext, type AiProposalKind } from '../proposals';
 import { AiRefusal, defineAiTool } from '../tool';
 import { aiText } from './propose-common';
-import { idArg } from './admin-common';
+import { idArg, visible } from './admin-common';
 
 /*
  * Предложения администратора по запросам пользователей и заявкам (П12; прототип `AIA_ROW.rq`, `AIA_ROW.lead`).
@@ -297,7 +297,7 @@ export const proposeLeadNoteTool = defineAiTool({
     if (was === note) throw new AiRefusal(t('ai.prop.adm.same'));
     return propose(ctx, leadNoteKind, {
       title: t('ai.prop.adm.title.lead_note', { заявка: lead.firm || lead.name }),
-      ...(was && { note: t('ai.prop.adm.note_was', { текст: was }) }),
+      ...(was && { note: t('ai.prop.adm.note_was', { текст: visible(ctx)(was) }) }),
       lines: [
         {
           entity: 'lead',

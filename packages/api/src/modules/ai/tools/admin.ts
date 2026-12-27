@@ -30,6 +30,7 @@ import {
   adminSubsTool,
 } from './admin-service';
 
+import { adminOutputListTool, adminRunOutputTool } from './admin-output';
 import { adminTelegramBotTool, adminTelegramLogTool } from './admin-telegram';
 import { adminTemplatesTool, adminTemplateTool, proposeTemplateTool } from './admin-templates';
 
@@ -62,6 +63,8 @@ export const ADMIN_TOOLS: readonly AiTool[] = [
   adminTemplatesTool,
   adminTemplateTool,
   proposeTemplateTool,
+  adminOutputListTool,
+  adminRunOutputTool,
   adminTelegramLogTool,
   adminTelegramBotTool,
   proposeMailingTool,

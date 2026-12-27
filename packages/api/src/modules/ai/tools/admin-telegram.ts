@@ -1,5 +1,4 @@
 import {
-  aiHideContacts,
   aiLooksSecret,
   JOURNAL_DIRS,
   JOURNAL_PERIODS,
@@ -13,7 +12,7 @@ import {
   type AdminTelegramLogRow,
 } from '@buhuchet/shared';
 import { z } from 'zod';
-import { defineAiTool, type Tr } from '../tool';
+import { defineAiTool, type AiToolContext } from '../tool';
 import {
   dash,
   describeList,
@@ -23,27 +22,29 @@ import {
   page,
   searchArg,
   table,
+  visible,
 } from './admin-common';
 
 /*
  * Telegram для ИИ администратора (версия 224, П6, решение заказчика 26.12.2026: журнал — вместе с текстом). Скрытое на
- * экране журнала скрыто и здесь; сверх того — телефоны, почта и строки, похожие на код или пароль. В журнал ИИ
+ * экране журнала скрыто и здесь; сверх того — строки, похожие на код или пароль, а телефоны и почта — по выключателю (версия 226). В журнал ИИ
  * переписка не копируется.
  */
 
 const DAYS = JOURNAL_PERIODS.map(String) as [string, ...string[]];
 
-function textOf(x: AdminTelegramLogRow, t: Tr): string {
+function textOf(x: AdminTelegramLogRow, ctx: AiToolContext): string {
+  const { t } = ctx;
   if (x.hide) return t(`tgadm.hide.${x.hide}`);
   if (!x.text) return '—';
-  return aiLooksSecret(x.text) ? t('ai.adm.tg_secret') : aiHideContacts(x.text, t('ai.hidden'));
+  return aiLooksSecret(x.text) ? t('ai.adm.tg_secret') : visible(ctx)(x.text);
 }
 
 /** Код итога отправки — словами экрана, остальное — текст Telegram. */
-function errorOf(error: string | null, t: Tr): string {
+function errorOf(error: string | null, ctx: AiToolContext): string {
   if (!error) return '—';
   const known = Object.entries(OUTBOX_RESULT_TEXTS).find(([code]) => code === error);
-  return known ? t(known[1]) : aiHideContacts(error, t('ai.hidden'));
+  return known ? ctx.t(known[1]) : visible(ctx)(error);
 }
 
 export const adminTelegramLogTool = defineAiTool({
@@ -94,12 +95,12 @@ export const adminTelegramLogTool = defineAiTool({
       row: (x) => [
         moment(x.at),
         t(`tgadm.dir.${x.dir}`),
-        aiHideContacts(x.recipient, t('ai.hidden')),
+        visible(ctx)(x.recipient),
         dash(x.orgName),
         t(journalKindKey(x.kind)),
         t(`tgadm.st.${x.status}`),
-        errorOf(x.error, t),
-        textOf(x, t),
+        errorOf(x.error, ctx),
+        textOf(x, ctx),
       ],
       links: [{ label: t('ai.link.adm_tg'), url: ctx.link('/app/tg/log') }],
     });
@@ -130,7 +131,7 @@ export const adminTelegramBotTool = defineAiTool({
         dir: 'out',
         days: DAYS.at(-1),
       });
-      if (items[0]) error = `${moment(items[0].at)}, ${errorOf(items[0].error, t)}`;
+      if (items[0]) error = `${moment(items[0].at)}, ${errorOf(items[0].error, ctx)}`;
     }
     return {
       answer: {

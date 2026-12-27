@@ -2,6 +2,7 @@ import {
   accountStatus,
   AI_IDLE_DAYS,
   AI_IDLE_DAYS_ADMIN,
+  formatPhone,
   PLATFORM_ADMIN_NAME,
   RecordChangedError,
   type AccountStatus,
@@ -33,7 +34,17 @@ import {
   type ListTexts,
 } from '../list';
 import { writePlatformHistory } from '../platform-history';
-import { aiConnections, aiLog, aiPlatform } from '../schema';
+import {
+  aiConnections,
+  aiLog,
+  aiPlatform,
+  contractors,
+  dictChangeRequests,
+  employees,
+  roles,
+  telegramLinks,
+} from '../schema';
+import { phoneCodes } from '../staff/staff';
 import { adminUsers } from '../admin/admin-users';
 import { textLiteral } from '../sql-text';
 
@@ -330,6 +341,7 @@ export async function listAiOrgs(
 
 export interface AiUserRow {
   id: string;
+  orgId: string;
   fullName: string;
   login: string;
   orgName: string;
@@ -369,6 +381,7 @@ export async function listAiUsers(
   const rows = await tx
     .select({
       id: u.id,
+      orgId: u.orgId,
       fullName: u.fullName,
       login: u.login,
       orgName: u.orgName,
@@ -387,12 +400,121 @@ export async function listAiUsers(
     total: all!.n,
     items: rows.map(({ blocked, employeeActive, ...r }) => ({
       ...r,
+      // Без организации — только администраторы платформы, их отбор выше не берёт.
+      orgId: r.orgId!,
       fullName: r.fullName ?? '',
       orgName: r.orgName ?? '',
       role: r.role ?? '',
       status: accountStatus({ blocked, employeeActive }),
     })),
   };
+}
+
+/** Телефон и имя в Telegram, как в карточке учётной записи. */
+export interface AiContact {
+  phone: string | null;
+  telegram: string | null;
+}
+
+const contactFields = {
+  userId: employees.userId,
+  phone: employees.phone,
+  username: telegramLinks.username,
+  firstName: telegramLinks.firstName,
+  linked: telegramLinks.userId,
+};
+type ContactRow = {
+  phone: string | null;
+  username: string | null;
+  firstName: string | null;
+  linked: string | null;
+};
+const contactOf = (r: ContactRow, codes: Parameters<typeof formatPhone>[1]): AiContact => ({
+  phone: r.phone ? formatPhone(r.phone, codes) : null,
+  // «@имя · имя в Telegram», как в карточке учётной записи.
+  telegram: r.linked
+    ? [r.username && `@${r.username}`, r.firstName].filter(Boolean).join(' · ')
+    : null,
+});
+
+/**
+ * Телефоны и имена в Telegram показанной страницы учётных записей (версия 226, решение заказчика 27.12.2026).
+ * Сотрудников чужих организаций администратор без организации не видит, поэтому — по организациям, каждая в
+ * своём контексте: у страницы их не больше, чем строк.
+ */
+export async function aiUserContacts(
+  tx: Tx,
+  users: readonly { id: string; orgId: string }[],
+): Promise<Map<string, AiContact>> {
+  const codes = await phoneCodes(tx);
+  const out = new Map<string, AiContact>();
+  for (const orgId of new Set(users.map((u) => u.orgId))) {
+    const ids = users.filter((u) => u.orgId === orgId).map((u) => u.id);
+    const rows = await adminInOrg(tx, orgId, () =>
+      tx
+        .select(contactFields)
+        .from(employees)
+        .leftJoin(telegramLinks, eq(telegramLinks.userId, employees.userId))
+        .where(inArray(employees.userId, ids)),
+    );
+    for (const r of rows) if (r.userId) out.set(r.userId, contactOf(r, codes));
+  }
+  return out;
+}
+
+/** Автор запроса пользователя: ФИО, роль, телефон и имя в Telegram (версия 226); сотрудника нет — `null`. */
+export async function aiRequestAuthor(
+  tx: Tx,
+  q: { id: string; orgId: string },
+): Promise<(AiContact & { fullName: string; role: string }) | null> {
+  const codes = await phoneCodes(tx);
+  const [row] = await adminInOrg(tx, q.orgId, () =>
+    tx
+      .select({ ...contactFields, fullName: employees.fullName, role: roles.name })
+      .from(dictChangeRequests)
+      .innerJoin(employees, eq(employees.userId, dictChangeRequests.createdBy))
+      .innerJoin(roles, eq(roles.id, employees.roleId))
+      .leftJoin(telegramLinks, eq(telegramLinks.userId, employees.userId))
+      .where(eq(dictChangeRequests.id, q.id)),
+  );
+  return row ? { ...contactOf(row, codes), fullName: row.fullName, role: row.role } : null;
+}
+
+/** Подходящих имён в ответе «кого вы имели в виду». */
+const NAMED = 10;
+
+/** Контрагенты организации по части названия или ИНН — для параметра отчёта «Витрины» (версия 226). */
+export function aiContractorsNamed(
+  tx: Tx,
+  orgId: string,
+  text: string,
+): Promise<{ id: string; name: string }[]> {
+  return adminInOrg(tx, orgId, () =>
+    tx
+      .select({ id: contractors.id, name: contractors.name })
+      .from(contractors)
+      .where(
+        sql`strpos(lower(${contractors.name}), lower(${text})) > 0 or ${contractors.inn} = ${text}`,
+      )
+      .orderBy(contractors.name, contractors.id)
+      .limit(NAMED),
+  );
+}
+
+/** Сотрудники организации по части ФИО (версия 226). */
+export function aiEmployeesNamed(
+  tx: Tx,
+  orgId: string,
+  text: string,
+): Promise<{ id: string; name: string }[]> {
+  return adminInOrg(tx, orgId, () =>
+    tx
+      .select({ id: employees.id, name: employees.fullName })
+      .from(employees)
+      .where(sql`strpos(lower(${employees.fullName}), lower(${text})) > 0`)
+      .orderBy(employees.fullName, employees.id)
+      .limit(NAMED),
+  );
 }
 
 /** Название организации; `null` — такой нет. */

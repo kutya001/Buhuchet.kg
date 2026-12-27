@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { AI_ADMIN_SECTIONS, aiAdminAccessOf, aiHideContacts, aiLooksSecret } from './admin';
+import {
+  AI_ADMIN_SECTIONS,
+  aiAdminAccessOf,
+  aiHideContacts,
+  aiHidePersonal,
+  aiLooksSecret,
+} from './admin';
 import { helpMap, helpPath, helpScore, helpStems, helpTabStop, type HelpAccess } from './help';
 
 const access = (over: Partial<HelpAccess> = {}): HelpAccess => ({
@@ -73,6 +79,39 @@ describe('Доступы ИИ администратора (прототип aia
     // У статей и рассылки «Читать» нет: предложение открывает одна галочка.
     expect(aiAdminAccessOf({ cast: { r: false, w: true } }, 'cast').write).toBe(true);
     expect(aiAdminAccessOf({ dm: { r: false, w: true } }, 'dm').write).toBe(false);
+  });
+
+  it('контакты и запуск отчётов открыты сначала, закрываются своим доступом; изменений у них нет', () => {
+    for (const s of ['pii', 'run'] as const) {
+      expect(aiAdminAccessOf({}, s), s).toMatchObject({ read: true, write: false });
+      expect(aiAdminAccessOf({ [s]: { r: false, w: true } }, s), s).toMatchObject({
+        read: false,
+        write: false,
+      });
+    }
+  });
+
+  it('в журнале скрыто и имя в Telegram, а сама фраза остаётся', () => {
+    expect(aiHidePersonal('Пишите @secret_nick или +996505890076, код 5', '***')).toBe(
+      'Пишите *** или ***, код 5',
+    );
+    for (const s of [
+      '"@secret_nick"',
+      't.me/secret_nick',
+      '505 890 076',
+      '505-890-076',
+      '77011234567',
+    ]) {
+      expect(aiHidePersonal(s, '***').replaceAll('"', ''), s).toBe('***');
+    }
+    for (const s of [
+      '1 505 890 076',
+      '505 890 076,50',
+      '505 890 076 сом',
+      'счёт 1250000000123456',
+    ]) {
+      expect(aiHidePersonal(s, '***')).toBe(s);
+    }
   });
 
   it('телефоны и почта в тексте скрыты, суммы и ИНН — нет', () => {
