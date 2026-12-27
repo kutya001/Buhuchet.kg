@@ -2,7 +2,7 @@
 // Одобрение изменений ИИ прямо в чате (доработки 27.12.2026, П1), метка тестового стенда (П2) и кнопка «Как подключить: видео» (П3).
 // Окно рисует сама программа Claude, поэтому здесь оно показано примером; проверки, запись и журнал — настоящие, те же, что у «Принять» на сайте.
 /* ═════════════ Одобрение в чате ═════════════ */
-const AIW_ROWS=20,AIW_TEXT=1500;
+const AIW_ROWS=20,AIW_TEXT=30000;// карточка прокручивается: запрос шаблона и новость видны целиком
 // Вид примера — только на экране, в данные не пишется: test — как на тестовом стенде, win — умеет ли программа показывать окно
 const AIV={test:false,win:true};
 const AI_URL_TEST='https://test.buhuchet.kg/api/mcp';
@@ -13,13 +13,13 @@ const aiSrvIn=h=>AIV.test?String(h).replace(/Buhuchet\.kg/g,'Buhuchet.kg ТЕС�
 const aiChatOn=()=>isAdmin()?AI_PLAT.chat!==0:ORG.aiChat!==0;
 const aiPropNo=p=>String(p.id).replace(/\D/g,'');
 // Виды, которые одобряют только на сайте: нужна форма, второй шаг или готовый вид
-const AI_SITE={cp_fee:'Стоимость обслуживания одобряют только на сайте',msg:'Сообщение клиенту проходит два шага на сайте',cp_new:'Нового контрагента заводят в форме на сайте',dict:'Правку справочника одобряют только на сайте',art:'Правку статьи одобряют на сайте: там виден её готовый вид',cast:'Рассылку отправляют на сайте'};
+const AI_SITE={cp_fee:'Стоимость обслуживания одобряют только на сайте',msg:'Сообщение клиенту проходит два шага на сайте',cp_new:'Нового контрагента заводят в форме на сайте',dict:'Правку справочника одобряют только на сайте',art:'Правку статьи одобряют на сайте: там виден её готовый вид'};
 const aiWinRows=p=>{const D=aiRowDef(p);return p.rows.map((r,i)=>i).filter(i=>{const r=p.rows[i];return !r.ok&&!r.skip&&!D.why(r,p)&&!(D.need&&D.need(r))})};
 // Почему предложение одобряют на сайте; пусто — можно окном в чате
 function aiSiteWhy(p){if(AI_SITE[p.kind])return AI_SITE[p.kind];if(!aiChatOn())return isAdmin()?'Одобрение в чате выключено в «ИИ» → «Доступы»':'Владелец организации выключил одобрение в чате';
   if(!AIV.win)return 'Эта программа не умеет показывать кнопки одобрения';const L=p.rows.filter(r=>!r.ok&&!r.skip);if(L.length>AIW_ROWS)return `Больше ${AIW_ROWS} строк одобряют на сайте`;
   const ids=aiWinRows(p),D=aiRowDef(p);if(!ids.length)return D.need&&L.some(r=>D.need(r))?`На сайте: ${D.need(L.find(r=>D.need(r))).w}`:L.length&&D.why(L[0],p)||'Строки уже изменились';
-  return ids.reduce((n,i)=>n+aiWinTxt(p,i).length,0)>AIW_TEXT?'Список не помещается в окно целиком':''}
+  return ids.reduce((n,i)=>n+aiWinTxt(p,i).length,0)>AIW_TEXT?'Список не помещается в карточку целиком':''}
 const AI_HID=/телефон|почт|e-?mail|whatsapp/i;
 function aiWinTxt(p,i){const D=aiRowDef(p),r=p.rows[i];if(D.win)return D.win(r);const c=D.cells(r,p).map(x=>String(x??'')),b=D.head.findIndex(h=>/^(Было|Был|Сейчас)/.test(h));
   if(b<0||b+1>=c.length)return c.filter(Boolean).join(' · ');// Прежний телефон и почту ИИ не получает: в чате видно только новое значение, на сайте — оба
@@ -45,8 +45,8 @@ function aiWinDlg(p,done){const w=aiWinNew(p),D=aiRowDef(p),cast=p.kind==='cast'
   const m=openModal({size:'mid',kb:'aiWin',noMax:true,onClose(){if(!fin){fin=true;done({t:`Ответа нет, поэтому ничего не записано. Предложение № ${aiPropNo(p)} ждёт до ${fmtD(aiPropTill(p))}.`,links:[{l:'Показать карточку ещё раз',o:{k:'say',ask:'show',q:`Покажи предложение № ${aiPropNo(p)}`}},{l:'Открыть «Предложение от ИИ»',o:{k:'prop',id:p.id}}]})}},render:()=>({title:'Пример: карточка в Claude',sub:'Так программа спрашивает разрешение прямо в чате',body:`<div class="cl aiw"><div class="cl-card"><b class="aiw-t">${AIV.test?'ТЕСТ. ':''}${aiSrv()}: ${esc(AIW_T[p.kind]||p.title)}</b>
       <p>${esc(p.title)} · ${cast?`получателей: ${w.n}`:`строк: ${w.ids.length}`}</p>${p.note?`<p>${esc(p.note)}</p>`:''}
       ${cast||D.win?`<div class="aiw-x">${esc(aiWinTxt(p,w.ids[0]))}</div>`:`<div class="aiw-l">${w.ids.map(i=>`<label class="aiw-r"><input type="checkbox" class="ck" data-aiw="${i}" ${off.has(i)?'':'checked'}><span>${esc(aiWinTxt(p,i))}</span></label>`).join('')}</div>`}
-      <div class="row aiw-f"><button type="button" class="btn" id="aw-no">Отклонить</button><button type="button" class="btn cl-b" id="aw-ok">${cast?'Отправить':'Одобрить'}</button></div></div></div>
-      <div class="note">${ic('info')}<span>Иногда ${AI_NAME} показывает вместо карточки своё окно, подписи кнопок в нём другие. Нажали «${cast?'Отправить':'Одобрить'}» — ${cast?'сообщение уйдёт один раз':'отмеченные строки запишутся, остальные отклонятся'}. Ничего не нажали — предложение подождёт ${AI_PROP_DAYS} дней.</span></div>`,
+      <div class="row aiw-f"><button type="button" class="btn" id="aw-no">Отклонить</button><button type="button" class="btn cl-b" id="aw-ok">Одобрить</button></div></div></div>
+      <div class="note">${ic('info')}<span>Иногда ${AI_NAME} показывает вместо карточки своё окно, подписи кнопок в нём другие. Нажали «Одобрить» — ${cast?'сообщение уйдёт один раз':'отмеченные строки запишутся, остальные отклонятся'}. Ничего не нажали — предложение подождёт ${AI_PROP_DAYS} дней.</span></div>`,
     foot:'<div class="grow"></div><button class="btn ghost" data-close>Закрыть без ответа</button>',
     mount(el){$$('[data-aiw]',el).forEach(b=>b.onchange=()=>b.checked?off.delete(+b.dataset.aiw):off.add(+b.dataset.aiw));$('#aw-no',el).onclick=()=>end(aiWinNo(w));$('#aw-ok',el).onclick=()=>end(aiWinYes(w,w.ids.filter(i=>!off.has(i))))}})});return m}
 
@@ -57,7 +57,7 @@ const AI_SHOW={sec:'',q:'Показать предложение',run(x){const t
 const AI_OKEY=/^(ок|окей|окay|okay|ok|да|давай|хорошо|согласен|согласна|одобряю|подтверждаю|записывай|отправляй)([ ,.!]|$)|(покажи|открой).*предложени/;
 
 /* Переключатель «Одобрять изменения прямо в чате»: у владельца и у администратора платформы, сначала включён */
-const aiChatHtml=()=>`<label class="check-row"><input type="checkbox" class="sw" id="ai-chat" ${aiChatOn()?'checked':''}><span class="grow"><b>Одобрять изменения прямо в чате</b><div class="hint">${isAdmin()?'Ответы на запросы, заметки и черновики одобряются карточкой с кнопками в чате Claude. Рассылка, правка справочников и статей — только на сайте':'Claude покажет карточку со строками и кнопкой одобрения. Стоимость обслуживания, сообщения клиентам, новые контрагенты, «Сдан» с обязательным файлом и больше 20 строк — только на сайте'}. Выключено — всё одобряется на сайте</div></span></label>`;
+const aiChatHtml=()=>`<label class="check-row"><input type="checkbox" class="sw" id="ai-chat" ${aiChatOn()?'checked':''}><span class="grow"><b>Одобрять изменения прямо в чате</b><div class="hint">${isAdmin()?'Ответы на запросы, заметки, черновики новостей, статей и шаблонов «Витрины данных» одобряются карточкой с кнопками в чате Claude, рассылка отправляется ею же. Правка справочников и опубликованных статей — только на сайте':'Claude покажет карточку со строками и кнопкой одобрения. Стоимость обслуживания, сообщения клиентам, новые контрагенты, «Сдан» с обязательным файлом и больше 20 строк — только на сайте'}. Выключено — всё одобряется на сайте</div></span></label>`;
 function aiChatMount(body){const x=$('#ai-chat',body);if(!x)return;x.onchange=()=>{const on=x.checked,t=`Одобрение изменений ИИ в чате: ${on?'включено':'выключено'}`;if(isAdmin()){on?delete AI_PLAT.chat:AI_PLAT.chat=0;pdLog(t,'ai')}else{if(!aiOwner()){x.checked=!on;return}on?delete ORG.aiChat:ORG.aiChat=0;log('org','ai',t)}
   dbSoon();toast(on?'Изменения можно одобрять в чате':'Изменения одобряются только на сайте')}}
 // Вид примера: в прототипе показывает, как всё выглядит на стенде и в программе без кнопок

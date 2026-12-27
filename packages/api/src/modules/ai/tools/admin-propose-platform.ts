@@ -15,6 +15,7 @@ import {
   KB_ARTICLE_HTML_MAX,
   KB_ARTICLE_SECTION_MAX,
   KB_ARTICLE_TITLE_MAX,
+  kbArticleBlocks,
   kbArticleProblems,
   NEWS_MD_MAX,
   NEWS_SHORT_MAX,
@@ -108,9 +109,23 @@ const articleInput = (a: { section: string; title: string; html: string }): KbAr
   html: a.html,
 });
 
+/** Черновик статьи словами: блоки те же, что покажет экран, вставки названы. */
+function articleText(html: string, t: Tr): string {
+  const inline = (xs: readonly { text: string }[]) => xs.map((x) => x.text).join('');
+  const insert = (key: string, what: string) => t(`ai.art.${key}`, { что: what || '—' });
+  return kbArticleBlocks(html)
+    .map((b) => {
+      if (b.type === 'list') return b.items.map((x) => `• ${inline(x.inline)}`).join('\n');
+      if (b.type === 'image') return insert('image', b.alt);
+      if (b.type === 'video') return insert('video', b.id);
+      if (b.type === 'screen' || b.type === 'learn') return insert(b.type, b.module);
+      return inline(b.inline);
+    })
+    .join('\n');
+}
+
 export const articleKind: AiProposalKind = {
   code: 'article',
-  site: 'ai.chat.site.article',
   who: 'admin',
   section: 'kb',
   bell: 'other',
@@ -121,6 +136,10 @@ export const articleKind: AiProposalKind = {
     const saved = await adminKbArticleSave(tx, null, input, 0);
     if (!saved.ok) throw new RecordChangedError('platform_dict', 'kbarts', 0);
     return { resultId: saved.value.id };
+  },
+  chatText: async ({ t }, line) => {
+    const a = line.after as { section: string; title: string; html: string };
+    return { text: [a.title, a.section, '', articleText(a.html, t)].join('\n') };
   },
   open: () => ({ k: 'nav', id: 'kbadm/arts' }),
 };

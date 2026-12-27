@@ -113,11 +113,10 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
           _meta: {
             'io.modelcontextprotocol/protocolVersion': '2026-07-28',
             'io.modelcontextprotocol/clientInfo': { name: o.name ?? 'Claude', version: '1' },
-            'io.modelcontextprotocol/clientCapabilities': o.form
-              ? { elicitation: { form: {} } }
-              : o.card
-                ? { extensions: { 'io.modelcontextprotocol/ui': {} } }
-                : {},
+            'io.modelcontextprotocol/clientCapabilities': {
+              ...(o.form && { elicitation: { form: {} } }),
+              ...(o.card && { extensions: { 'io.modelcontextprotocol/ui': {} } }),
+            },
           },
           ...(o.reply && {
             requestState: o.reply.state,
@@ -641,7 +640,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect((await proposal()).state).toBe('wait');
   });
 
-  it('рассылка из программы с именем Claude Code — только на сайте', async () => {
+  it('рассылка окном из программы с именем Claude Code не уходит: без карточек — только на сайте', async () => {
     await open({ cast: { r: false, w: true } });
     const input = { to: f.a.orgId, ...MAIL };
     const code = { form: true, name: 'claude-code' };
@@ -654,10 +653,6 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       expect(textOf(res)).toContain(why);
       expect(textOf(res)).toContain('/app?ai=');
     }
-    // Карточки с кнопкой у рассылки нет под любым именем: только причина и ссылка.
-    const card = await call('admin_show_proposal', {}, { card: true });
-    expect(textOf(card)).toContain(why);
-    expect(card).toHaveProperty(['_meta', 'buhuchet/card', 'kind'], 'info');
     // Окно показано под другим именем — нажатие под этим всё равно ничего не отправляет.
     const win = await shown('admin_propose_mailing', input);
     const pressed = await call('admin_propose_mailing', input, {
@@ -667,6 +662,128 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect(textOf(pressed)).toContain(why);
     expect((await proposal()).state).toBe('wait');
     expect(await outbox()).toEqual([]);
+  });
+
+  const askCard = async (name: string, input: object, o: Parameters<typeof call>[2] = {}) => {
+    const r = await call(name, input, { card: true, ...o });
+    expect(r, textOf(r)).toHaveProperty(['_meta', 'buhuchet/card', 'kind'], 'ask');
+    return (
+      r as unknown as {
+        _meta: Record<string, { key: string; rows: { id: string; text: string }[] }>;
+      }
+    )._meta['buhuchet/card']!;
+  };
+  const pressCard = (card: { key: string; rows: { id: string }[] }, action = 'accept') =>
+    call(
+      'approve_card',
+      { key: card.key, action, lines: card.rows.map((r) => r.id) },
+      { card: true },
+    );
+
+  it('рассылка карточкой: текст и число до нажатия; сменилось число — карточка заново; уходит один раз', async () => {
+    await open({ cast: { r: false, w: true } });
+    const input = { to: f.a.orgId, ...MAIL };
+    // Программа умеет и окно, но называет себя Claude Code: показывается карточка, а не окно.
+    const first = await askCard('admin_propose_mailing', input, {
+      form: true,
+      name: 'claude-code',
+    });
+    expect(first.rows).toHaveLength(1);
+    for (const x of ['Получателей: 1', MAIL.title, MAIL.text]) {
+      expect(first.rows[0]!.text).toContain(x);
+    }
+    expect(await outbox()).toEqual([]);
+    const userId = f.people['acc-a']!.userId;
+    await db().insert(schema.telegramLinks).values({ userId, orgId: f.a.orgId, chatId: 7003 });
+    try {
+      const again = await pressCard(first);
+      expect(again).toHaveProperty(['_meta', 'buhuchet/card', 'kind'], 'ask');
+      expect(JSON.stringify(again)).toContain('Получателей: 2');
+      expect(await outbox()).toEqual([]);
+      const next = await askCard('admin_show_proposal', {});
+      expect(textOf(await pressCard(next))).toContain('записано строк: 1');
+      expect(await outbox()).toHaveLength(2);
+      expect(await lastLog()).toMatchObject({ section: 'cast', result: 'accepted_chat' });
+      await pressCard(next);
+      expect(await outbox()).toHaveLength(2);
+    } finally {
+      await db().delete(schema.telegramLinks).where(eq(schema.telegramLinks.userId, userId));
+    }
+  });
+
+  it('рассылка карточкой: отклонили, закрыли доступ, исчерпали предел — ничего не уходит', async () => {
+    await open({ cast: { r: false, w: true } });
+    const input = { to: f.a.orgId, ...MAIL };
+    await pressCard(await askCard('admin_propose_mailing', input), 'reject');
+    expect((await proposal()).state).toBe('rejected');
+    const closed = await askCard('admin_propose_mailing', input);
+    await open({});
+    const denied = await pressCard(closed);
+    expect(denied.isError).toBe(true);
+    expect(textOf(denied)).toContain('закрыты изменения: «Рассылка»');
+    await open({ cast: { r: false, w: true } });
+    await db().update(schema.aiPlatform).set({ chat: false });
+    expect(textOf(await pressCard(closed))).toContain('Одобрение в чате выключено');
+    await open({ cast: { r: false, w: true } });
+    expect(await outbox()).toEqual([]);
+    for (let i = 0; i < AI_CAST_DAY; i += 1) {
+      await said('admin_propose_mailing', { to: f.a.orgId, title: '', text: `Объявление ${i}` });
+      expect((await accept((await proposal()).id)).status).toBe(200);
+    }
+    const over = await pressCard(closed);
+    expect(textOf(over)).toContain('не больше 3 рассылок');
+    expect(await outbox()).toHaveLength(AI_CAST_DAY);
+  });
+
+  it('длинный шаблон Витрины, новость и статья: карточка показывает текст целиком, запись — черновиком', async () => {
+    await open({ dm: { r: true, w: true }, kb: { r: true, w: true } });
+    const columns = Array.from({ length: 60 }, (_, i) => `c.name as name_of_contractor_${i}`);
+    const query = `select c.id as contractor_id, c.name as cp, ${columns.join(', ')} from contractors c order by c.name`;
+    expect(query.length).toBeGreaterThan(1500);
+    const input = { ...TEMPLATE, code: 'ai-long', query };
+    const only = await call('admin_propose_template', input, { form: true });
+    expect(textOf(only)).toContain('не помещается');
+    // Окно программы мало, а карточку она умеет: запрос виден целиком.
+    const card = await askCard('admin_show_proposal', {}, { form: true });
+    expect(card.rows[0]!.text).toContain(query);
+    for (const x of ['Модуль: Контрагенты', 'Код (Контрагент (для области))']) {
+      expect(card.rows[0]!.text).toContain(x);
+    }
+    expect((await pressCard(card)).isError).toBe(false);
+    const [tpl] = await db()
+      .select()
+      .from(schema.dmTemplates)
+      .where(eq(schema.dmTemplates.code, 'ai-long'));
+    expect(tpl).toMatchObject({ state: 'draft', audience: 'org' });
+
+    const long = 'Подробности о новом. '.repeat(200).trim();
+    const news = await askCard('admin_propose_news', {
+      title: 'Новое',
+      short: 'Кратко',
+      text: long,
+    });
+    expect(news.rows[0]!.text).toContain(long);
+
+    const art = await askCard('admin_propose_article', {
+      title: 'Черновик из чата',
+      section: 'Разное',
+      html: '<h4>Шаги</h4><ul><li>Первый</li><li>Второй &amp; третий</li></ul><kb-video data-id="vd-claude"></kb-video><img src="/api/news/images/00000000-0000-4000-8000-000000000001" alt="Схема">',
+    });
+    expect(art.rows[0]!.text).toContain(
+      'Шаги\n• Первый\n• Второй & третий\n[видео: vd-claude]\n[картинка: Схема]',
+    );
+    expect((await pressCard(art)).isError).toBe(false);
+    expect((await kbArticles(db())).find((a) => a.t === 'Черновик из чата')).toMatchObject({
+      active: false,
+    });
+
+    const huge = await call(
+      'admin_propose_news',
+      { title: 'Новое', short: 'Кратко', text: 'я'.repeat(31_000) },
+      { card: true },
+    );
+    expect(textOf(huge)).toContain('не помещается');
+    expect(huge).toHaveProperty(['_meta', 'buhuchet/card', 'kind'], 'info');
   });
 
   it('рассылка: число получателей сменилось — окно ещё раз с новым числом, уходит после второго нажатия', async () => {

@@ -634,6 +634,11 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
       })),
     });
     await onSite('не помещается', { input: many(2) });
+    // Карточка прокручивается: длинные строки в ней с галочками, записана только отмеченная.
+    const { card, ids } = await carded('propose_tasks', many(2));
+    expect(card.whole).toBe(false);
+    for (const r of card.rows) expect(r.text).toContain(long.trim());
+    expect(text({ result: await press(card.key, 'accept', [ids[0]!]) })).toContain('строк: 1 из 2');
     // Одну длинную строку показывает сам текст окна целиком.
     expect((await shown(1, { input: many(1) })).message).toContain(long.trim());
     // Двадцать коротких строк проходят, если вместе не длиннее 1 500 знаков.
@@ -778,13 +783,17 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     const done = await answer(state, yes(lines.default), reply);
     expect(text(done)).toContain('записано строк: 1 из 1');
     expect(await lastLog()).toMatchObject({ result: 'accepted_chat', section: 'reqs' });
-    await onSite('там виден её готовый вид', {
+    await onSite('Правку справочника одобряют только на сайте', {
       as: boss,
-      tool: 'admin_propose_article',
-      input: { section: 'Отчёты', title: 'Новая статья', html: '<p>Текст</p>' },
+      tool: 'admin_propose_dictionary',
+      input: {
+        rows: [
+          { dict: 'en_rates', code: 'ЕНС-01', field: 'explanation', value: 'Новое пояснение' },
+        ],
+      },
     });
-    // Последнее ждущее — статья: «окей» возвращает строки и ссылку, а не окно.
-    await onSite('там виден её готовый вид', {
+    // Последнее ждущее — правка справочника: «окей» возвращает строки и ссылку, а не окно.
+    await onSite('Правку справочника одобряют только на сайте', {
       as: boss,
       tool: 'admin_show_proposal',
       input: {},
@@ -797,6 +806,6 @@ it('у каждого вида предложения есть название 
   for (const kind of KINDS) {
     expect(keys, kind.code).toContain(kind.site ?? `ai.chat.do.${kind.code}`);
     expect(keys, kind.code).toContain(`ai.prop.kind.${kind.code}`);
-    if (kind.siteFromCode) expect(keys, kind.code).toContain(kind.siteFromCode);
+    if (kind.cardFromCode) expect(keys, kind.code).toContain(kind.cardFromCode);
   }
 });

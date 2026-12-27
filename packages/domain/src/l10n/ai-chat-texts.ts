@@ -29,6 +29,7 @@ export const AI_CHAT_TEXTS = {
   'ai.chat.do.request_note': { ru: 'записать заметку к запросу', section: S },
   'ai.chat.do.lead_note': { ru: 'записать заметку к заявке', section: S },
   'ai.chat.do.lead_status': { ru: 'изменить статус заявки', section: S },
+  'ai.chat.do.article': { ru: 'сохранить черновик статьи', section: S },
   'ai.chat.do.news': { ru: 'сохранить черновик новости', section: S },
   'ai.chat.ask': { ru: '{что}. Строк: {n}. Снимите лишнее и подтвердите.', section: S },
   'ai.chat.lines': { ru: 'Что записать', section: S },
@@ -75,10 +76,6 @@ export const AI_CHAT_TEXTS = {
   'ai.chat.site.message': { ru: 'Сообщение клиенту проходит два шага на сайте', section: S },
   'ai.chat.site.cp_new': { ru: 'Нового контрагента заводят в форме на сайте', section: S },
   'ai.chat.site.dict': { ru: 'Правку справочника одобряют только на сайте', section: S },
-  'ai.chat.site.article': {
-    ru: 'Статью одобряют на сайте: там виден её готовый вид',
-    section: S,
-  },
   'ai.chat.site.off': { ru: 'Владелец организации выключил одобрение в чате', section: S },
   'ai.chat.site.off_admin': {
     ru: 'Одобрение в чате выключено в «ИИ» → «Доступы»',
@@ -90,7 +87,7 @@ export const AI_CHAT_TEXTS = {
   },
   'ai.chat.site.cast': { ru: 'Из этой программы рассылку отправляют на сайте', section: S },
   'ai.chat.site.many': { ru: 'Больше {n} строк одобряют на сайте', section: S },
-  'ai.chat.site.long': { ru: 'Список не помещается в окно целиком', section: S },
+  'ai.chat.site.long': { ru: 'Список не помещается в карточку целиком', section: S },
   'ai.chat.site.lines': { ru: 'Эти строки решают на сайте: {что}', section: S },
   // «Показать предложение».
   'ai.tool.show_proposal': { ru: 'Показать предложение', section: S },
@@ -122,7 +119,7 @@ export const AI_CHAT_TEXTS = {
     section: S,
   },
   'ai.chat.switch_adm_x': {
-    ru: 'Ответы на запросы, заметки, черновики новостей и шаблонов Витрины одобряются карточкой с кнопками в чате Claude. Рассылка в Telegram, правка справочников и статей — только на сайте. Выключено — всё одобряется на сайте',
+    ru: 'Ответы на запросы, заметки, черновики новостей, статей и шаблонов Витрины одобряются карточкой с кнопками в чате Claude, рассылка в Telegram отправляется ею же. Правка справочников и опубликованных статей — только на сайте. Выключено — всё одобряется на сайте',
     section: S,
   },
   'ai.chat.switch_on': { ru: 'Изменения можно одобрять в чате', section: S },

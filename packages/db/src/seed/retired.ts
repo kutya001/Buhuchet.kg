@@ -42,6 +42,8 @@ export const RETIRED = {
     'tgBtnCpReqFee',
   ],
   uiTexts: [
+    // Версия 226: черновик статьи одобряют карточкой в чате.
+    'ai.chat.site.article',
     // Версия 223 (П2): подсказки полей месяца заменены «Можно выбрать прошлый месяц…».
     'svc.pause.from_hint',
     'svc.resume.from_hint',

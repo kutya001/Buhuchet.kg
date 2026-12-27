@@ -219,6 +219,11 @@ export const AI_ADM_TOOLS_TEXTS = {
     ru: 'Шаблон в состоянии «{состояние}»: через ИИ меняют только черновики',
     section: S,
   },
+  // Вставки статьи словами — в карточке одобрения.
+  'ai.art.image': { ru: '[картинка: {что}]', section: S },
+  'ai.art.video': { ru: '[видео: {что}]', section: S },
+  'ai.art.screen': { ru: '[описание экрана: {что}]', section: S },
+  'ai.art.learn': { ru: '[уроки модуля: {что}]', section: S },
   'ai.dm.admin_only': { ru: 'Шаблоны для администратора через ИИ не меняют', section: S },
   // Окно в чате.
   'ai.chat.do.dm': { ru: 'сохранить черновик шаблона', section: S },
