@@ -412,16 +412,60 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(await titles()).toEqual([]);
   });
 
+  it('обычный чат называет себя claude-code: окно есть, нажатие записывает', async () => {
+    const options = { name: 'claude-code' };
+    const { state, lines } = await shown(2, options);
+    const res = await answer(state, yes(lines.default), options);
+    expect(res.result!.isError, text(res)).not.toBe(true);
+    expect(await titles()).toHaveLength(2);
+    expect((await lastLog()).result).toBe('accepted_chat');
+  });
+
+  it('окна нет — в журнале сервера, что прислала программа; прежний протокол о себе не говорит', async () => {
+    const info = vi.spyOn(f.deps.logger, 'info');
+    const seen = () =>
+      info.mock.calls.filter((c) => String(c[1]).includes('программа не умеет')).map((c) => c[0]);
+    try {
+      await onSite('не умеет показывать окно', { caps: {}, name: 'claude-code' });
+      expect(seen()).toEqual([
+        {
+          tool: 'propose_tasks',
+          host: 'claude.ai',
+          program: { modern: true, name: 'claude-code', version: '1', form: false },
+        },
+      ]);
+      const res = await f.app.request('/api/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${token}`,
+          'mcp-protocol-version': '2025-11-25',
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'propose_tasks', arguments: args(1) },
+        }),
+      });
+      expect(await res.text()).toContain('не умеет показывать окно');
+      expect(seen()[1]).toMatchObject({ program: { modern: false, name: null, form: false } });
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it('окна нет — ссылка на сайт с причиной: программа без формы, свой компьютер, много строк', async () => {
     const program = 'не умеет показывать окно';
     await onSite(program, { caps: {} });
     await onSite(program, { caps: { elicitation: { url: {} } } });
-    await onSite(program, { name: 'claude-code' });
     await onSite('Больше 20 строк', { tasks: 21 });
     const hosts = (host: string) => admin().update(schema.aiConnections).set({ host });
     await hosts('localhost');
     try {
       await onSite(program);
+      await onSite(program, { name: 'claude-code' });
     } finally {
       await hosts('claude.ai');
     }
@@ -597,5 +641,6 @@ it('у каждого вида предложения есть название 
   for (const kind of KINDS) {
     expect(keys, kind.code).toContain(kind.site ?? `ai.chat.do.${kind.code}`);
     expect(keys, kind.code).toContain(`ai.prop.kind.${kind.code}`);
+    if (kind.siteFromCode) expect(keys, kind.code).toContain(kind.siteFromCode);
   }
 });

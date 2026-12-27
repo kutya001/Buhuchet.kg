@@ -110,7 +110,8 @@ export async function connectClaude(
           arguments: args,
           _meta: {
             'io.modelcontextprotocol/protocolVersion': version,
-            'io.modelcontextprotocol/clientInfo': { name: 'Claude', version: '1' },
+            // Так называет себя обычный чат claude.ai (docs/typical-mistakes.md № 182).
+            'io.modelcontextprotocol/clientInfo': { name: 'claude-code', version: '1' },
             'io.modelcontextprotocol/clientCapabilities': { elicitation: { form: {} } },
           },
           ...more,

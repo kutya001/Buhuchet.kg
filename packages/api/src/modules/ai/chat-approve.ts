@@ -47,10 +47,14 @@ const NOTES_MAX = 1000;
 /** Claude ждёт ответа около полутора минут; запас — на медленную сеть. */
 const TTL_SECONDS = 600;
 /**
- * Узел, куда вернулся вход: подключения на свой компьютер (Claude Code) окна не получают — ответить может и сама
- * программа. Кто нажал, сервер доказать не может. ОТКЛОНЕНИЕ: docs/deviations.md#И4-1
+ * Узел, куда вернулся вход: подключения на свой компьютер окна не получают — ответить может и сама программа.
+ * Кто нажал, сервер доказать не может. ОТКЛОНЕНИЕ: docs/deviations.md#И4-1
  */
 const CHAT_HOSTS: ReadonlySet<string> = new Set(['claude.ai', 'claude.com', 'chatgpt.com']);
+/**
+ * Так называют себя и Claude Code, и обычные чаты claude.ai: отказывать по имени нельзя — кнопка пропадёт у всех.
+ * Имя закрывает только виды с `siteFromCode` (рассылка).
+ */
 const CLAUDE_CODE = /claude[-_ ]?code/i;
 
 const FIELD = 'lines';
@@ -82,18 +86,25 @@ interface Decision {
   window?: InputRequiredResult;
 }
 
-/** Программа умеет показать форму: сказано в самом запросе (протокол 2026-07-28). */
-function canShowForm(ctx: ServerContext): boolean {
+/**
+ * Что программа сказала о себе в самом запросе. Прежний протокол (2025-11-25, голосовой режим Claude) не говорит
+ * ничего — `modern: false`, окна там нет. Имя проверить нельзя: это подсказка и строка журнала, а не право.
+ */
+function programOf(ctx: ServerContext) {
   const envelope = ctx.mcpReq.envelope as
     | {
         [CAPABILITIES]?: { elicitation?: { form?: unknown; url?: unknown } };
-        [CLIENT]?: { name?: unknown };
+        [CLIENT]?: { name?: unknown; version?: unknown };
       }
     | undefined;
-  const name = envelope?.[CLIENT]?.name;
-  if (typeof name === 'string' && CLAUDE_CODE.test(name)) return false;
+  const said = (v: unknown) => (typeof v === 'string' ? v.slice(0, 80) : null);
   const e = envelope?.[CAPABILITIES]?.elicitation;
-  return !!e && (!!e.form || !e.url);
+  return {
+    modern: !!envelope,
+    name: said(envelope?.[CLIENT]?.name),
+    version: said(envelope?.[CLIENT]?.version),
+    form: !!e && (!!e.form || !e.url),
+  };
 }
 
 /** Текст строки — данные: без невидимых знаков и наших разделителей, иначе строку прочтут неверно. */
@@ -160,9 +171,12 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     }));
 
   /** Почему этот вид одобряют на сайте: и до показа окна, и когда на него ответили. */
-  function siteOnly(kind: string, on: boolean, t: Tr): string | null {
-    const site = kindOf(kind)?.site;
-    if (site) return t(site);
+  function siteOnly(code: string, on: boolean, t: Tr, ctx: ServerContext): string | null {
+    const kind = kindOf(code);
+    if (kind?.site) return t(kind.site);
+    if (kind?.siteFromCode && CLAUDE_CODE.test(programOf(ctx).name ?? '')) {
+      return t(kind.siteFromCode);
+    }
     if (on) return null;
     return t(caller.isPlatformAdmin ? 'ai.chat.site.off_admin' : 'ai.chat.site.off');
   }
@@ -189,9 +203,12 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const p = await proposalView(deps, caller, kindOf, id, undefined, { chat: true });
     if (p.state !== 'wait' && p.state !== 'text') return { why: t('ai.prop.over') };
     if (p.stop) return { why: p.stop };
-    const site = siteOnly(p.kind, on, t);
+    const site = siteOnly(p.kind, on, t, ctx);
     if (site) return { why: site };
-    if (!canShowForm(ctx) || !host || !CHAT_HOSTS.has(host)) {
+    const program = programOf(ctx);
+    if (!program.form || !host || !CHAT_HOSTS.has(host)) {
+      // Без этой строки не узнать, что прислала программа человека (проба 27.12.2026).
+      deps.logger.info({ tool: tool.name, host, program }, 'окно одобрения ИИ: программа не умеет');
       return { why: t('ai.chat.site.program') };
     }
     const waiting = p.lines.filter((l) => l.state === 'wait');
@@ -311,7 +328,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const lines = picked.success ? picked.data.lines.filter((x) => state.lines.includes(x)) : [];
     if (!lines.length) return waits();
     // Пока окно было открыто, владелец мог выключить одобрение в чате.
-    const site = siteOnly((await view()).kind, (await settings()).on, t);
+    const site = siteOnly((await view()).kind, (await settings()).on, t, ctx);
     if (site) return nothing(site);
     if (state.seal !== undefined && (await ownText(state.id))?.seal !== state.seal) {
       const again = await windowOf(state.id, ctx, tool, true);

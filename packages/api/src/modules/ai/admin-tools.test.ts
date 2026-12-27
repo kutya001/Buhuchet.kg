@@ -83,7 +83,12 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
   async function call(
     name: string,
     input: object = {},
-    o: { form?: boolean; reply?: { state: string; response: object }; as?: string } = {},
+    o: {
+      form?: boolean;
+      name?: string;
+      reply?: { state: string; response: object };
+      as?: string;
+    } = {},
   ): Promise<Result> {
     await db().delete(schema.rateLimits);
     const res = await f.app.request('/api/mcp', {
@@ -105,7 +110,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
           arguments: input,
           _meta: {
             'io.modelcontextprotocol/protocolVersion': '2026-07-28',
-            'io.modelcontextprotocol/clientInfo': { name: 'Claude', version: '1' },
+            'io.modelcontextprotocol/clientInfo': { name: o.name ?? 'Claude', version: '1' },
             'io.modelcontextprotocol/clientCapabilities': o.form
               ? { elicitation: { form: {} } }
               : {},
@@ -630,6 +635,30 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     await said('admin_show_proposal');
     expect(await outbox()).toEqual([]);
     expect((await proposal()).state).toBe('wait');
+  });
+
+  it('рассылка из программы с именем Claude Code — только на сайте', async () => {
+    await open({ cast: { r: false, w: true } });
+    const input = { to: f.a.orgId, ...MAIL };
+    const code = { form: true, name: 'claude-code' };
+    const why = 'Из этой программы рассылку отправляют на сайте';
+    for (const res of [
+      await call('admin_propose_mailing', input, code),
+      await call('admin_show_proposal', {}, code),
+    ]) {
+      expect(res).not.toHaveProperty('inputRequests');
+      expect(textOf(res)).toContain(why);
+      expect(textOf(res)).toContain('/app?ai=');
+    }
+    // Окно показано под другим именем — нажатие под этим всё равно ничего не отправляет.
+    const win = await shown('admin_propose_mailing', input);
+    const pressed = await call('admin_propose_mailing', input, {
+      ...code,
+      reply: { state: win.state, response: win.yes },
+    });
+    expect(textOf(pressed)).toContain(why);
+    expect((await proposal()).state).toBe('wait');
+    expect(await outbox()).toEqual([]);
   });
 
   it('рассылка: число получателей сменилось — окно ещё раз с новым числом, уходит после второго нажатия', async () => {
