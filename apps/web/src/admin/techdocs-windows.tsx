@@ -32,7 +32,8 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } fr
 import { buildStore } from '../dm/build-store';
 import { KbArticleBody } from '../kb/kb-article';
 import { useVideo } from '../kb/video/video-window';
-import { usePreviewInfo, useArticleEditor } from '../kbadm/kbadm-arts';
+import { usePreviewInfo } from '../kbadm/article-preview';
+import { useArticleEditor } from '../kbadm/kbadm-arts';
 import { useT } from '../l10n/provider';
 import { APP_PATH, isModuleId, MODULES, tabHref } from '../shell/modules';
 import { techDbQuery, techDocsStore, tdocModuleQuery } from './techdocs-data';

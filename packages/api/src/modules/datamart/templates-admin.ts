@@ -291,7 +291,7 @@ const extraOf = (p: string | null) =>
 const STATE_RANK: Record<DmTemplateState, number> = { draft: 0, published: 1, off: 2, broken: 3 };
 
 /** Столбцы шаблона в окне (без служебной отметки `contractor`: она следует из вида `cp`). */
-const editorColumns = (cols: readonly DmTemplateColumn[]): DmEditorColumn[] =>
+export const editorColumns = (cols: readonly DmTemplateColumn[]): DmEditorColumn[] =>
   cols.map((c) => ({
     code: c.code,
     name: c.name,
@@ -504,7 +504,7 @@ async function cardOf(tx: Tx, now: Date, id: string, tr: Tr) {
 /** Текст отказа по тексту запроса (прототип `dmSqlErr`). */
 const sqlMessage = (tr: Tr, p: DmQueryProblem) => dmSqlProblemText(tr, p);
 
-interface CheckRequest {
+export interface DmCheckRequest {
   audience: 'org' | 'admin';
   query: string;
   params: readonly DmEditorParam[];
@@ -534,7 +534,7 @@ const nameForOrg =
       ? t.name
       : null;
 
-type CheckOutcome =
+export type DmCheckOutcome =
   | {
       ok: true;
       orgId: string | null;
@@ -572,13 +572,13 @@ async function checkOrg(
  * обязательные параметры без значения по умолчанию уходят пустыми. Проверка на данных организации —
  * запись в её историю, как открытие карточки (сторож частоты открытий — у вызывающего).
  */
-async function runCheck(
+export async function runDmCheck(
   deps: ApiDeps,
-  c: Context<AppEnv>,
-  r: CheckRequest,
+  by: { adminId: string; guard(): Promise<void> },
+  r: DmCheckRequest,
   tr: Tr,
-): Promise<CheckOutcome> {
-  const adminId = c.get('session')!.userId;
+): Promise<DmCheckOutcome> {
+  const { adminId } = by;
   const problem = await dmTemplateSqlProblem(r.query);
   const names = dmQueryParamNames(r.query);
   const params = Array.isArray(names) ? dmSyncParams(names, r.params) : [...r.params];
@@ -609,7 +609,7 @@ async function runCheck(
   let org: { id: string; name: string } | null = null;
   if (r.audience === 'org') {
     org = await checkOrg(deps, adminId, r.orgId, tr);
-    await guardCardRead(deps, c, false);
+    await by.guard();
   }
   const q = { text: bound.text, params: bound.params, maxRows: DM_ROWS_MAX };
   let res: DmResult;
@@ -686,7 +686,7 @@ async function runCheck(
 type FormInput = DmTemplateCreate & { version?: number };
 
 /** Поля шаблона из окна, приведённые к правилам вида: у шаблона Админки нет модуля, права и доступа. */
-async function valuesOf(f: FormInput, tr: Tr): Promise<DmTemplateValues> {
+export async function dmValuesOf(f: FormInput, tr: Tr): Promise<DmTemplateValues> {
   const org = f.audience === 'org';
   if (org && !f.module) apiFail(400, 'dm_module_required', tr('err.dm_module_required'));
   const access = org ? f.access : 'all';
@@ -767,14 +767,60 @@ function changesOf(before: DmAdminTemplate, v: DmTemplateValues): HistoryChange[
   }));
 }
 
+/**
+ * Записать проверенные поля: новый шаблон (`at` пусто) или правка по версии, с историей платформы. Пишут окно
+ * шаблона и «Принять» предложения ИИ (версия 224, П6).
+ */
+export async function writeDmTemplate(
+  tx: Tx,
+  at: { id: string; version: number } | null,
+  v: DmTemplateValues,
+  { publish, mark }: { publish: boolean; mark: DmTemplateCheckMark | null | undefined },
+  tr: Tr,
+): Promise<string> {
+  const history = (
+    entityId: string,
+    action: 'create' | 'update' | 'dm_state',
+    changes: HistoryChange[],
+  ) => writePlatformHistory(tx, { entity: 'dm_template', entityId, action, changes });
+  try {
+    if (!at) {
+      const state: DmTemplateState = publish ? 'published' : 'draft';
+      const id = await insertDmTemplate(tx, { ...v, state }, mark ?? null);
+      await history(id, 'create', [{ field: 'state', to: state }]);
+      return id;
+    }
+    const cur = await dmAdminTemplate(tx, at.id, { lock: true });
+    if (!cur) throw new RecordNotFoundError('dm_template', at.id);
+    const state: DmTemplateState =
+      publish || (cur.state === 'broken' && mark) ? 'published' : cur.state;
+    await updateDmTemplate(tx, at.id, at.version, { ...v, state }, mark);
+    const changes = changesOf(cur, v);
+    if (changes.length) await history(at.id, 'update', changes);
+    if (state !== cur.state) {
+      await history(at.id, 'dm_state', [{ field: 'state', from: cur.state, to: state }]);
+    }
+    return at.id;
+  } catch (err) {
+    if (uniqueViolation(err) === 'dm_templates_code_unique') {
+      apiFail(400, 'dm_code_taken', tr('err.dm_code_taken'), { field: 'code' });
+    }
+    throw err;
+  }
+}
+
 /** Проверка окна перед публикацией или правкой опубликованного: не прошла — отказ 409 с её текстом. */
-function checkFail(out: Extract<CheckOutcome, { ok: false }>): never {
+function checkFail(out: Extract<DmCheckOutcome, { ok: false }>): never {
   apiFail(out.problem === 'sql' ? 400 : 409, out.code, out.message, { problem: out.problem });
 }
 
 export function templateAdminHandlers(deps: ApiDeps) {
   const texts = async () => trOf(await serverTexts(deps));
   const admin = (c: Context<AppEnv>) => c.get('session')!.userId;
+  const checker = (c: Context<AppEnv>) => ({
+    adminId: admin(c),
+    guard: () => guardCardRead(deps, c, false),
+  });
 
   const list: RouteHandler<Routes['list'], AppEnv> = async (c) => {
     const query = listQueryOf(c.req.valid('query'));
@@ -873,9 +919,9 @@ export function templateAdminHandlers(deps: ApiDeps) {
     const tr = trOf(t);
     return withRunSlot(deps, adminId, t, async () => {
       const { tpl, published } = await publishedOf(adminId, input.templateId);
-      const out = await runCheck(
+      const out = await runDmCheck(
         deps,
-        c,
+        checker(c),
         {
           audience: input.audience,
           query: input.query,
@@ -915,9 +961,9 @@ export function templateAdminHandlers(deps: ApiDeps) {
     checkOrgId: string | null,
     tr: Tr,
   ): Promise<DmTemplateCheckMark> {
-    const out = await runCheck(
+    const out = await runDmCheck(
       deps,
-      c,
+      checker(c),
       {
         audience: v.audience,
         query: v.query,
@@ -943,7 +989,7 @@ export function templateAdminHandlers(deps: ApiDeps) {
     const adminId = admin(c);
     const t = await serverTexts(deps);
     const tr = trOf(t);
-    const v = await valuesOf(f, tr);
+    const v = await dmValuesOf(f, tr);
     const before = id ? (await publishedOf(adminId, id)).tpl : null;
     if (before?.builtin) apiFail(409, 'dm_builtin', tr('err.dm_builtin'));
     const locked = !!before && dmTemplatePublished(before.state);
@@ -983,49 +1029,16 @@ export function templateAdminHandlers(deps: ApiDeps) {
       return queryChanged ? null : undefined;
     };
     const mark = needCheck ? await withRunSlot(deps, adminId, t, run) : await run();
-    try {
-      return await withUserContext(deps.db, adminId, async (tx) => {
-        if (!id) {
-          const state: DmTemplateState = f.publish ? 'published' : 'draft';
-          const newId = await insertDmTemplate(tx, { ...v, state }, mark ?? null);
-          await writePlatformHistory(tx, {
-            entity: 'dm_template',
-            entityId: newId,
-            action: 'create',
-            changes: [{ field: 'state', to: state }],
-          });
-          return { id: newId, card: await cardOf(tx, deps.clock.now(), newId, tr) };
-        }
-        const cur = await dmAdminTemplate(tx, id, { lock: true });
-        if (!cur) throw new RecordNotFoundError('dm_template', id);
-        const state: DmTemplateState =
-          f.publish || (cur.state === 'broken' && mark) ? 'published' : cur.state;
-        await updateDmTemplate(tx, id, f.version!, { ...v, state }, mark);
-        const changes = changesOf(cur, v);
-        if (changes.length) {
-          await writePlatformHistory(tx, {
-            entity: 'dm_template',
-            entityId: id,
-            action: 'update',
-            changes,
-          });
-        }
-        if (state !== cur.state) {
-          await writePlatformHistory(tx, {
-            entity: 'dm_template',
-            entityId: id,
-            action: 'dm_state',
-            changes: [{ field: 'state', from: cur.state, to: state }],
-          });
-        }
-        return { id, card: await cardOf(tx, deps.clock.now(), id, tr) };
-      });
-    } catch (err) {
-      if (uniqueViolation(err) === 'dm_templates_code_unique') {
-        apiFail(400, 'dm_code_taken', tr('err.dm_code_taken'), { field: 'code' });
-      }
-      throw err;
-    }
+    return withUserContext(deps.db, adminId, async (tx) => {
+      const saved = await writeDmTemplate(
+        tx,
+        id ? { id, version: f.version! } : null,
+        v,
+        { publish: f.publish, mark },
+        tr,
+      );
+      return { id: saved, card: await cardOf(tx, deps.clock.now(), saved, tr) };
+    });
   }
 
   const create: RouteHandler<Routes['create'], AppEnv> = async (c) => {

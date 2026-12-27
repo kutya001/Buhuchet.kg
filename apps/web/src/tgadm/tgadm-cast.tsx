@@ -46,7 +46,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { pdictsTemplatesQuery } from '../platform-dicts/pdicts-data';
 import { BotChat, type BotChatItem } from './bot-chat';
-import { peekCastRequest, takeCastRequest } from './cast-store';
+import { onCastFromAi, peekCastRequest, takeCastRequest, type AiCast } from './cast-store';
 
 const orgsQuery = queryOptions({
   queryKey: ['admin', 'tg-orgs'],
@@ -128,7 +128,9 @@ export function TgAdmCast({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   const orgs = useQuery(orgsQuery);
   // «Отправить в Telegram» из меню новости: просьба забирается один раз, при открытии экрана.
   const [asked] = useState(peekCastRequest);
-  const options = useQuery(optionsQuery(asked));
+  // Новость кнопки из предложения ИИ может быть старше двадцати последних — она приходит в списке по номеру.
+  const [aiNews, setAiNews] = useState<string | null>(null);
+  const options = useQuery(optionsQuery(aiNews ?? asked));
   const templates = useQuery(pdictsTemplatesQuery);
   const fileInput = useRef<HTMLInputElement>(null);
   const [to, setTo] = useState('all');
@@ -177,6 +179,22 @@ export function TgAdmCast({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
   useEffect(() => {
     fillAsked();
   }, [options.data]);
+
+  // «Добавить картинку в «Рассылке»» из предложения ИИ: отправка отсюда его закроет.
+  const [proposal, setProposal] = useState<string | null>(null);
+  const fillFromAi = useEffectEvent((c: AiCast) => {
+    setTo(c.org ?? 'all');
+    setTitle(c.title);
+    setText(c.text);
+    setMore(moreValue(c.more));
+    setAiNews(c.more?.kind === 'news' ? c.more.id : null);
+    setVideo(c.video ?? '');
+    setImage(null);
+    setProposal(c.proposal);
+    setError(undefined);
+    toast(t('ai.cast.filled'), { icon: 'tg' });
+  });
+  useEffect(() => onCastFromAi((c) => fillFromAi(c)), []);
 
   // Адрес картинки для предпросмотра живёт, пока она выбрана.
   useEffect(() => (image ? () => URL.revokeObjectURL(image.src) : undefined), [image]);
@@ -253,6 +271,8 @@ export function TgAdmCast({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
       setTo('all');
       void client.invalidateQueries({ queryKey: orgsQuery.queryKey });
     }
+    // Предложение уже отправили или закрыли: следующее нажатие — обычная новая рассылка.
+    if (err.code === 'ai_proposal_over') setProposal(null);
     if (err.code === 'cast_image') setImage(null);
     if (err.code === 'cast_more' || err.code === 'cast_video') {
       void client.invalidateQueries({ queryKey: ['admin', 'tg-cast-options'] });
@@ -272,6 +292,7 @@ export function TgAdmCast({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
           image: image?.id ?? null,
           more: chosenMore,
           video: video || null,
+          proposal,
         },
       }),
     );
@@ -284,6 +305,7 @@ export function TgAdmCast({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     setImage(null);
     setMore('');
     setVideo('');
+    setProposal(null);
     void client.invalidateQueries({ queryKey: ['list', 'tg.log'] });
     void client.invalidateQueries({ queryKey: ['admin', 'tg-summary'] });
     toast(t(`tgadm.cast.done.${pluralForm(n)}`, { n }), { icon: 'tg' });

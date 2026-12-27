@@ -38,10 +38,19 @@ export async function contractorsOf(
   };
 }
 
+/**
+ * Невидимые знаки и знаки смены направления: в окне одобрения их не видно, поэтому и записывать их нельзя.
+ * Нулевой знак сюда не входит: на него — отказ.
+ */
+const HIDDEN =
+  // eslint-disable-next-line no-control-regex
+  /[\u0001-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u200B\u200E\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
+
 /** Текст от ИИ: нулевой знак PostgreSQL не хранит — отказ со схемой, а не ошибка базы. */
 export const aiText = (max: number) =>
   z
     .string()
+    .overwrite((s) => s.replace(HIDDEN, ''))
     .trim()
     .max(max)
     .refine((s) => !s.includes('\u0000'), 'Недопустимый знак в тексте');

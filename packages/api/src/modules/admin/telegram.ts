@@ -1,13 +1,12 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   adminSetTelegramBotRich,
-  adminTelegramBroadcast,
   adminTelegramOrgs,
   adminTelegramRetry,
   telegramBotRich,
   withUserContext,
 } from '@buhuchet/db';
-import { bellText, formatText, webhookState } from '@buhuchet/domain';
+import { webhookState } from '@buhuchet/domain';
 import {
   AdminTelegramBot,
   AdminTelegramBotView,
@@ -22,8 +21,10 @@ import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
+import { takeCastProposal } from '../ai/cast-site';
+import { callerOf } from '../ai/proposal-routes';
 import { serverTexts } from '../l10n/texts';
-import { castMessage } from './telegram-cast';
+import { sendCast } from './telegram-cast';
 
 /*
  * Админка → «Телеграм» (ТЗ «Админка» → «Модуль Телеграмм»; прототип admin/telegram.js; задача 2.41,
@@ -196,38 +197,20 @@ export const telegramBroadcastRoute = createRoute({
  * активному сотруднику действующей организации с привязанным Telegram; уходят обычной очередью.
  * Оформленная рассылка (поток Т, задача Т6) — с картинкой, заголовком и кнопками-ссылками на сайт.
  */
-/** Длина текста рассылки в строке колокольчика без заголовка (прототип v122: `slice(0,200)`). */
-const BELL_BROADCAST_MAX = 200;
-
 export function telegramBroadcastHandler(
   deps: ApiDeps,
 ): RouteHandler<typeof telegramBroadcastRoute, AppEnv> {
   return async (c) => {
     const body = c.req.valid('json');
     const t = await serverTexts(deps);
+    const caller = body.proposal ? await callerOf(deps, c) : null;
     const queued = await withUserContext(deps.db, c.get('session')!.userId, async (tx) => {
-      const cast = await castMessage(deps, tx, body);
-      return adminTelegramBroadcast(tx, {
-        orgId: body.org,
-        text: cast.text,
-        now: deps.clock.now(),
-        message: cast.message,
-        // Колокольчик (доработки 16.11.2026, блок 3; прототип v122 `admin/tg-cast.js`): заголовок,
-        // без него — начало текста. Рассылка с «Подробнее» на новость второй строки к строке этой
-        // новости не даёт (приёмка «Колокольчик против Telegram»; прототип v128).
-        bellText:
-          body.more?.kind === 'news'
-            ? null
-            : formatText(t('bell.line.broadcast'), {
-                text: body.title.trim() || bellText(body.text).slice(0, BELL_BROADCAST_MAX),
-              }),
-        cast: {
-          title: body.title,
-          image: body.image,
-          more: body.more ? `${body.more.kind}:${body.more.id}` : null,
-          video: body.video,
-        },
-      });
+      // Рассылку подготовил ИИ, картинку к ней добавили здесь: предложение закрывается вместе с отправкой.
+      const taken =
+        caller && body.proposal ? await takeCastProposal(deps, tx, caller, body.proposal) : null;
+      const n = await sendCast(deps, tx, body, t);
+      if (n !== null) await taken?.done(body, n);
+      return n;
     });
     if (queued === null) {
       return apiFail(409, 'broadcast_org', 'Организация не найдена или заблокирована');

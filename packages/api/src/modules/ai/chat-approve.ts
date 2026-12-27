@@ -21,10 +21,12 @@ import { isTestStand, serverTitle, siteOrigin } from './oauth';
 import { proposalKindOf as kindOf } from './proposal-kinds';
 import {
   acceptProposal,
+  contextOf,
   inCallerContext,
   lineRefusal,
   proposalView,
   rejectProposal,
+  requireProposal,
 } from './proposals';
 import { AI_CALLS, AI_REFUSAL_LOG, callerName, logAi, textsOf } from './run-tool';
 import type { AiTool, Tr } from './tool';
@@ -61,6 +63,8 @@ interface ChatState {
   id: string;
   tool: string;
   lines: string[];
+  /** Число получателей рассылки: сменилось до нажатия — окно показывают заново (П6). */
+  seal?: string;
 }
 
 interface ToolReply {
@@ -74,6 +78,8 @@ interface Decision {
   text: string;
   failed?: boolean;
   log?: boolean;
+  /** Пока окно было открыто, показанное изменилось: спросить ещё раз. */
+  window?: InputRequiredResult;
 }
 
 /** Программа умеет показать форму: сказано в самом запросе (протокол 2026-07-28). */
@@ -96,6 +102,15 @@ const clean = (s: string) =>
     .replace(/[\p{C}\s]+/gu, ' ')
     .replaceAll('·', ',')
     .replaceAll('→', '-')
+    .trim();
+
+/** Свой текст окна: абзацы остаются, внутри строки — та же чистка, что у ячеек. */
+const cleanText = (s: string) =>
+  s
+    .split(/\r?\n/)
+    .map((x) => x.replace(/[\p{C}\s]+/gu, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
     .trim();
 
 /** «ОсОО «Ак», Телефон: было → стало · Причина: …»; у нового — ячейки с названиями столбцов. */
@@ -152,7 +167,23 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     return t(caller.isPlatformAdmin ? 'ai.chat.site.off_admin' : 'ai.chat.site.off');
   }
 
-  async function windowOf(id: string, ctx: ServerContext, tool: AiTool): Promise<Asked> {
+  /** Своё окно вида: текст целиком и печать — на сейчас; `null` — окно обычное, строками. */
+  const ownText = async (id: string) => {
+    const t = await textsOf(deps);
+    return inCallerContext(deps, caller, async (tx) => {
+      const { p, kind } = await requireProposal(tx, id, kindOf);
+      const line = p.lines.find((l) => l.state === 'wait');
+      return line && kind.chatText ? kind.chatText(contextOf(deps, tx, caller, t), line) : null;
+    });
+  };
+
+  /** `again` — окно показывают второй раз: пока человек думал, показанное изменилось. */
+  async function windowOf(
+    id: string,
+    ctx: ServerContext,
+    tool: AiTool,
+    again = false,
+  ): Promise<Asked> {
     const t = await textsOf(deps);
     const { host, on } = await settings();
     const p = await proposalView(deps, caller, kindOf, id, undefined, { chat: true });
@@ -173,15 +204,19 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       const why = forms[0]?.need?.text ?? stale[0]?.why ?? '';
       return { why: t('ai.chat.site.lines', { что: why }) };
     }
-    const texts = shown.map((l) => chatLineText(p, l.cells));
+    const own = await ownText(id);
+    const texts = own ? [cleanText(own.text)] : shown.map((l) => chatLineText(p, l.cells));
     // Одну длинную строку (ответ на запрос, новость) показывает сам текст окна: у галочки — только название.
-    const long = texts.some((x) => x.length > LABEL_MAX);
+    const long = !!own || texts.some((x) => x.length > LABEL_MAX);
     const notes = [
       t(isTestStand(deps) ? 'ai.chat.head_test' : 'ai.chat.head', {
         сервер: serverTitle(deps),
         что: t(`ai.chat.do.${p.kind}`),
       }),
-      t('ai.chat.ask', { что: clean(p.title), n: shown.length }),
+      again ? t('ai.chat.changed') : '',
+      own
+        ? t('ai.chat.ask_one', { что: clean(p.title) })
+        : t('ai.chat.ask', { что: clean(p.title), n: shown.length }),
       // «Не вошло: …» человек видит до одобрения.
       clean(p.note),
       ...p.hints.map(clean),
@@ -204,7 +239,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const window = inputRequired({
       inputRequests: {
         [ASK]: inputRequired.elicit({
-          message: [...notes, ...(long ? texts : [])].join('\n'),
+          message: [...notes, ...(own ? [''] : []), ...(long ? texts : [])].join('\n'),
           requestedSchema: {
             type: 'object',
             properties: {
@@ -224,7 +259,10 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
           },
         }),
       },
-      requestState: await codec.mint({ id, tool: tool.name, lines }, ctx),
+      requestState: await codec.mint(
+        { id, tool: tool.name, lines, ...(own?.seal === undefined ? {} : { seal: own.seal }) },
+        ctx,
+      ),
     });
     return { window };
   }
@@ -275,7 +313,15 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     // Пока окно было открыто, владелец мог выключить одобрение в чате.
     const site = siteOnly((await view()).kind, (await settings()).on, t);
     if (site) return nothing(site);
-    const done = await acceptProposal(deps, caller, kindOf, state.id, lines, chat);
+    if (state.seal !== undefined && (await ownText(state.id))?.seal !== state.seal) {
+      const again = await windowOf(state.id, ctx, tool, true);
+      if (again && 'window' in again) return { text: '', window: again.window };
+      return nothing(again?.why ?? null);
+    }
+    const done = await acceptProposal(deps, caller, kindOf, state.id, lines, {
+      ...chat,
+      ...(state.seal === undefined ? {} : { seal: state.seal }),
+    });
     const left = done.left.length ? t('ai.prop.fast_left', { что: done.left.join('; ') }) : null;
     if (!done.written) return nothing(left ?? done.why);
     const after = await view();
@@ -303,7 +349,10 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     },
 
     /** Ответ на окно; `null` — это обычный вызов инструмента. */
-    async answer(ctx: ServerContext, tool: AiTool): Promise<ToolReply | null> {
+    async answer(
+      ctx: ServerContext,
+      tool: AiTool,
+    ): Promise<ToolReply | InputRequiredResult | null> {
       const state = ctx.mcpReq.requestState<ChatState>();
       if (state === undefined) return null;
       const t = await textsOf(deps);
@@ -314,6 +363,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         } catch (err) {
           out = { text: (await lineRefusal(err, t)).why, failed: true, log: true };
         }
+        if (out.window) return out.window;
         if (out.log) {
           await logAi(deps, caller, {
             userName: callerName(caller),

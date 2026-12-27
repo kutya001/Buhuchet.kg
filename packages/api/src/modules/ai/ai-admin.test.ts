@@ -351,7 +351,8 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect(rq!.status).toBe('new');
     // Запретного среди функций нет: пишущие только в разделах, где это разрешено.
     expect(AI_TOOLS.filter((x) => x.who === 'admin' && x.write).map((x) => x.section)).toSatisfy(
-      (l: string[]) => l.every((s) => ['leads', 'reqs', 'dicts', 'kb'].includes(s)),
+      (l: string[]) =>
+        l.every((s) => ['leads', 'reqs', 'dicts', 'kb', 'arts', 'dm', 'cast'].includes(s)),
     );
   });
 
@@ -480,6 +481,10 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect((await setting({ k: 'fast', v: true })).status).toBe(200);
     expect((await setting({ k: 'fast', v: false }, 1)).status).toBe(409);
     expect((await setting({ k: 'access', section: 'orgs', what: 'w', v: true })).status).toBe(400);
+    // У рассылки и правки статей «Читать» нет.
+    for (const section of ['arts', 'cast']) {
+      expect((await setting({ k: 'access', section, what: 'r', v: false })).status).toBe(400);
+    }
     const [row] = await f.t.admin.db
       .select()
       .from(schema.platformAuditLog)

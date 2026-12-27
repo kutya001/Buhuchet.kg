@@ -5,17 +5,24 @@ import type { AiProposal, AiProposalLine } from '@buhuchet/shared';
 import {
   buttonClass,
   CHECKBOX_CLASS,
+  ConfirmDialog,
   Hint,
+  Icon,
   MiniTable,
   miniWide,
   Modal,
   Note,
   StatusPill,
   useToast,
+  useWindow,
   type IconName,
 } from '@buhuchet/ui';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useT } from '../l10n/provider';
+import { KbArticlePreview } from '../kbadm/article-preview';
+import { tabHref } from '../shell/modules';
+import { requestCastFromAi } from '../tgadm/cast-store';
 import { AI_LINE_FORMS } from './line-forms';
 import { OpenAiRecord } from './open-record';
 import { parseAccepted, proposalCalls, useProposalAct } from './proposal-data';
@@ -264,6 +271,7 @@ export function ProposalDialog({
           </Note>
         ))}
         {p.note ? <Note icon="info">{p.note}</Note> : null}
+        <ProposalExtra p={p} act={act} />
       </div>
       {form && LineForm ? (
         <LineForm
@@ -275,5 +283,77 @@ export function ProposalDialog({
         />
       ) : null}
     </Modal>
+  );
+}
+
+/**
+ * Кнопки своих видов (версия 224, П6; прототип `extra`): «Готовый вид статьи», «Вернуть прежний текст» и
+ * «Добавить картинку в «Рассылке»».
+ */
+function ProposalExtra({ p, act }: { p: AiProposal; act: ReturnType<typeof useProposalAct> }) {
+  const t = useT();
+  const toast = useToast();
+  const router = useRouter();
+  const { leave } = useWindow();
+  const [preview, setPreview] = useState(false);
+  const [ask, setAsk] = useState(false);
+  const { cast } = p;
+  if (!p.preview && !p.restore && !cast) return null;
+  const restore = async () => {
+    setAsk(false);
+    if (await act.change(() => proposalCalls.restore(p.id))) toast(t('ai.art.back_done'));
+  };
+  return (
+    <div className="flex flex-wrap gap-2">
+      {p.preview ? (
+        <button
+          type="button"
+          data-ai-preview=""
+          className={buttonClass('default', 'sm')}
+          onClick={() => setPreview(true)}
+        >
+          <Icon name="eye" size="sm" />
+          {t('ai.art.preview')}
+        </button>
+      ) : null}
+      {p.restore ? (
+        <button
+          type="button"
+          data-ai-restore=""
+          className={buttonClass('default', 'sm')}
+          disabled={act.busy}
+          onClick={() => setAsk(true)}
+        >
+          <Icon name="history" size="sm" />
+          {t('ai.art.back')}
+        </button>
+      ) : null}
+      {cast ? (
+        <button
+          type="button"
+          data-ai-cast=""
+          className={buttonClass('default', 'sm')}
+          onClick={() => {
+            requestCastFromAi({ ...cast, proposal: p.id });
+            leave();
+            router.replace(tabHref('tg', 'cast'));
+          }}
+        >
+          <Icon name="edit" size="sm" />
+          {t('ai.cast.picture')}
+        </button>
+      ) : null}
+      {p.preview ? (
+        <KbArticlePreview article={p.preview} open={preview} onClose={() => setPreview(false)} />
+      ) : null}
+      <ConfirmDialog
+        open={ask}
+        title={t('ai.art.back_ask')}
+        text={t('ai.art.back_text')}
+        ok={t('ai.art.back_ok')}
+        onConfirm={() => void restore()}
+        onClose={() => setAsk(false)}
+      />
+    </div>
   );
 }

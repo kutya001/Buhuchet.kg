@@ -17,7 +17,13 @@ import { apiFail } from '../../errors';
 import { error } from '../org/profile';
 import { proposalKindOf as kindOf } from './proposal-kinds';
 import { acceptTexts, copyText, proposalMessages, sendTexts } from './proposal-message';
-import { acceptProposal, proposalView, rejectProposal, sessionCaller } from './proposals';
+import {
+  acceptProposal,
+  proposalView,
+  rejectProposal,
+  restoreProposal,
+  sessionCaller,
+} from './proposals';
 
 /*
  * Окно «Предложение от ИИ» (доработки 25.12.2026, П6, П11). Сотруднику и администратору платформы: видит и
@@ -109,6 +115,31 @@ export const rejectHandler =
     const { id } = c.req.valid('param');
     const caller = await callerOf(deps, c);
     await rejectProposal(deps, caller, kindOf, id);
+    return c.json(await view(deps, caller, id), 200);
+  };
+
+export const restoreRoute = createRoute({
+  method: 'post',
+  path: '/ai/proposals/{id}/restore',
+  tags,
+  summary: '«Вернуть прежний текст» статьи, которую поправили через ИИ; второй раз не возвращает',
+  request: { params: AiProposalParam },
+  responses: {
+    200: { description: 'Предложение', content: json(AiProposal) },
+    ...failures,
+    409: {
+      description: 'Уже возвращено, статью правили позже или возвращать нечего',
+      content: error,
+    },
+  },
+});
+
+export const restoreHandler =
+  (deps: ApiDeps): RouteHandler<typeof restoreRoute, AppEnv> =>
+  async (c) => {
+    const { id } = c.req.valid('param');
+    const caller = await callerOf(deps, c);
+    await restoreProposal(deps, caller, kindOf, id);
     return c.json(await view(deps, caller, id), 200);
   };
 

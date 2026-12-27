@@ -1,6 +1,8 @@
 import { AI_LINE_STATES } from '@buhuchet/domain';
 import { z } from 'zod';
+import { AdminTelegramCastMore } from './admin-telegram';
 import { Tyiyn, Uuid } from './common';
+import { KbArticle } from './kb';
 
 /*
  * Предложения изменений от ИИ и «Сообщение клиенту» в два шага (доработки 25.12.2026, П6, П11; прототип
@@ -96,6 +98,20 @@ export const AiProposal = z.object({
   head: z.array(z.string()),
   /** Третий и четвёртый столбцы — «Было» и «Станет». */
   diff: z.boolean(),
+  /** «Готовый вид статьи»: какой она станет или стала (версия 224, П6). */
+  preview: KbArticle.nullable(),
+  /** «Вернуть прежний текст» статьи ещё можно. */
+  restore: z.boolean(),
+  /** Рассылка, к которой добавляют картинку на экране «Рассылка». */
+  cast: z
+    .object({
+      org: Uuid.nullable(),
+      title: z.string(),
+      text: z.string(),
+      more: AdminTelegramCastMore.nullable(),
+      video: z.string().nullable(),
+    })
+    .nullable(),
   lines: z.array(AiProposalLine),
 });
 export type AiProposal = z.infer<typeof AiProposal>;

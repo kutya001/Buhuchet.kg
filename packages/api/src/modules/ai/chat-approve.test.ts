@@ -592,9 +592,10 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   });
 });
 
-it('у каждого вида предложения есть заголовок окна или причина решать на сайте', () => {
+it('у каждого вида предложения есть название и заголовок окна или причина решать на сайте', () => {
   const keys = new Set(Object.keys(UI_TEXTS));
   for (const kind of KINDS) {
     expect(keys, kind.code).toContain(kind.site ?? `ai.chat.do.${kind.code}`);
+    expect(keys, kind.code).toContain(`ai.prop.kind.${kind.code}`);
   }
 });

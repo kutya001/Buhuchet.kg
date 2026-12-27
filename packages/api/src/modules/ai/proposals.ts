@@ -59,7 +59,18 @@ export interface AiKindContext {
   caller: AiCaller;
   t: Tr;
   today: string;
+  /** Печать окна чата, в котором нажали «Одобрить» (`AiChatText.seal`). */
+  seal?: string;
 }
+
+/** Своё окно в чате: текст целиком, как он уйдёт, и то, при смене чего окно показывают заново. */
+export interface AiChatText {
+  text: string;
+  seal?: string;
+}
+
+/** Что показать в окне сайта сверх таблицы. */
+export type AiProposalExtra = Partial<Pick<AiProposal, 'preview' | 'restore' | 'cast'>>;
 
 export interface AiLineCheck {
   /** Почему строку сейчас записать нельзя — словами; `null` — можно. */
@@ -83,6 +94,8 @@ export interface AiApplied {
   /** Что было перед записью и что записано: без этого изменение не отменить (П16). */
   undo?: AiUndoData;
   queued?: readonly string[];
+  /** Ячейки записанного, если они точнее предложенных: сколько получателей на самом деле. */
+  cells?: string[];
 }
 
 /** Как вернуть изменение: проверки (кто, право, «Откат статусов», причина, отметка, журнал) делает `undo.ts`. */
@@ -141,6 +154,12 @@ export interface AiProposalKind {
   windowCells?(line: AiProposalLineRow): string[];
   /** Ячейки для окна в чате: прежние телефон и почта — словом, новые — как есть (версия 224, П1). */
   chatCells?(line: AiProposalLineRow, t: Tr): string[];
+  /** Окно в чате своим текстом с абзацами вместо строк таблицы: рассылка, запрос шаблона (версия 224, П6). */
+  chatText?(ctx: AiKindContext, line: AiProposalLineRow): Promise<AiChatText>;
+  /** Готовый вид, «Вернуть прежний текст», «Добавить картинку» — для окна сайта. */
+  extra?(ctx: AiKindContext, p: AiProposalRecord): Promise<AiProposalExtra>;
+  /** «Вернуть прежний текст» записанного предложения; отказ — исключением. */
+  restore?(ctx: AiKindContext, p: AiProposalRecord): Promise<void>;
   /** Одобряют только на сайте: нужна форма, второй шаг или готовый вид; ключ словаря — почему. */
   site?: string;
   /** Своими словами в ответе Claude: у нового контрагента открывается форма, а не «Было / Станет» (П15). */
@@ -359,7 +378,12 @@ async function applyLines(
     try {
       const saved = await ctx.tx.transaction((tx) => kind.apply({ ...ctx, tx }, line));
       out.queued.push(...(saved.queued ?? []));
-      out.done.push({ ...line, state: 'accepted', resultId: saved.resultId });
+      out.done.push({
+        ...line,
+        state: 'accepted',
+        resultId: saved.resultId,
+        cells: saved.cells ?? line.cells,
+      });
       marks.push({
         line,
         state: 'accepted',
@@ -434,6 +458,7 @@ const limitWhy = (caller: AiCaller, held: number, t: Tr) =>
 /** Решили окном в чате, а не кнопкой на сайте (версия 224, П1): какие строки человек там видел. */
 export interface AiChatDecision {
   shown: readonly string[];
+  seal?: string;
 }
 
 /** «Принять»: отмеченные строки. Второе нажатие ждёт первое и ничего не меняет. */
@@ -459,7 +484,10 @@ export async function acceptProposal(
         return { result: { written: 0, why: t('ai.prop.over'), left: [] }, queued: [] };
       }
       const applied = await applyLines(
-        contextOf(deps, tx, caller, t),
+        {
+          ...contextOf(deps, tx, caller, t),
+          ...(chat?.seal === undefined ? {} : { seal: chat.seal }),
+        },
         kind,
         p,
         new Set(lineIds),
@@ -587,6 +615,35 @@ export async function rejectProposal(
       open: { k: 'prop', id: p.id },
     });
     return true;
+  });
+}
+
+/** «Вернуть прежний текст»: записанное предложение своего ИИ возвращают один раз (версия 224, П6). */
+export async function restoreProposal(
+  deps: ApiDeps,
+  caller: AiCaller,
+  kindOf: (code: string) => AiProposalKind | undefined,
+  id: string,
+): Promise<void> {
+  const t = await textsOf(deps);
+  await inCallerContext(deps, caller, async (tx) => {
+    await markVia(tx, 'ai_undo');
+    const { p, kind } = await requireProposal(tx, id, kindOf, { lock: true });
+    if (!kind.restore) return apiFail(409, 'ai_no_restore', t('ai.undo.new'));
+    await kind.restore(contextOf(deps, tx, caller, t), p);
+    const n = p.lines.filter((l) => l.state === 'accepted').length;
+    await writeAiLog(tx, {
+      userName: callerName(caller),
+      connectionId: null,
+      aiName: '',
+      section: kind.section,
+      title: t('ai.undo.log.title', { что: p.title }),
+      args: t('ai.undo.log.own'),
+      result: 'undone',
+      rows: n,
+      answer: { t: t('ai.undo.log.answer', { n }) },
+      open: { k: 'prop', id: p.id },
+    });
   });
 }
 
@@ -771,6 +828,7 @@ export async function proposalView(
     const free = checks.filter((c) => !c.why).length;
     const needOf = new Map(open.map((l, i) => [l.id, checks[i]?.need ?? null]));
     const hints = waits && !stop && kind.hints ? await kind.hints(ctx, open) : [];
+    const extra = chat || stop ? {} : ((await kind.extra?.(ctx, p)) ?? {});
     const messages = kind.steps && messageOf ? await messageOf(ctx, p) : null;
     // Право сняли — чей Telegram подключён у клиента, больше не показываем и в прежних предложениях.
     const messageFor = (lineId: string) => {
@@ -797,6 +855,9 @@ export async function proposalView(
       hints,
       head: kind.head.map((h) => t(h)),
       diff: kind.diff ?? false,
+      preview: extra.preview ?? null,
+      restore: extra.restore ?? false,
+      cast: extra.cast ?? null,
       lines: p.lines.map((l) => ({
         id: l.id,
         // Телефон и почта (П15) — только у строки, которую человек сейчас может принять.
