@@ -175,10 +175,17 @@ describe.skipIf(!databaseAvailable())('Контрагент: перерегис�
       next: null,
       closingMonth: null,
     });
-    expect(await notes(fresh.id)).toContain(`Перерегистрация: раньше ${ip.name}, ИНН ${ip.inn}`);
+    expect(await notes(fresh.id)).toContain('Перерегистрация: карточка создана вместо старой');
     expect(await notes(ip.id)).toContain(
-      `Перерегистрация: теперь ${fresh.name}, ИНН ${fresh.inn}. Последний месяц обслуживания: декабрь 2026`,
+      'Перерегистрация: создана новая карточка. Последний месяц обслуживания: декабрь 2026',
     );
+    // Вторая карточка бывает вне области читающего: её названия и ИНН в истории нет, они — на плашке.
+    expect((await notes(ip.id)).join()).not.toContain(fresh.inn);
+    // Цепочка из ждущих архива карточек дала бы лишние места пакета.
+    expect(await refused(await create(renewed(fresh.id, '2027-02', '2027-01')))).toEqual({
+      status: 409,
+      code: 'rereg_waiting',
+    });
 
     // Чат: у старой закрыт, у новой подключён, ушло одно сообщение со ссылкой новой страницы.
     expect(await chatsOf(ip.id)).toEqual([{ chatId: 77001, status: 'off' }]);
@@ -218,7 +225,7 @@ describe.skipIf(!databaseAvailable())('Контрагент: перерегис�
     expect((await card(ip.id)).serviceStatus).toBe('archived');
     expect(await used()).toBe(before);
     expect(tg().sent.slice(sent)).toHaveLength(1);
-    expect(await notes(ip.id)).toContain(`Перерегистрация: ${fresh.name}`);
+    expect(await notes(ip.id)).toContain('Перерегистрация');
 
     // Возврат старой из архива — уже своё место.
     expect(await refused(await call('POST', `contractors/${ip.id}/unarchive`, owner, {}))).toEqual({
@@ -392,6 +399,27 @@ describe.skipIf(!databaseAvailable())('Контрагент: перерегис�
     const names = new Set(reports.map((r) => r.contractorName));
     expect(names.has(ip.name)).toBe(true);
     expect(names.has(plain.name)).toBe(false);
+  });
+
+  it('чаты переносит функция базы только внутри пары своей организации', async () => {
+    const ip = await old();
+    await chat(ip.id, 77009, 'Клиент');
+    const fresh = await rereg(ip.id, '2026-12', '2026-11', { rereg: { moveChat: false } });
+    const stranger = await old();
+    const move = (orgId: string, userId: string, from: string, to: string) =>
+      withOrgContext(f.deps.db, { orgId, userId }, (tx) =>
+        tx.execute(sql`select * from app.contractor_telegram_move(${from}::uuid, ${to}::uuid)`),
+      );
+    const denied = expect.objectContaining({ cause: expect.objectContaining({ code: '42501' }) });
+    await expect(move(f.b.orgId, f.b.ownerUserId, ip.id, fresh.id)).rejects.toEqual(denied);
+    await expect(move(f.a.orgId, f.a.ownerUserId, ip.id, stranger.id)).rejects.toEqual(denied);
+    await expect(
+      f.deps.db.execute(
+        sql`select * from app.contractor_telegram_move(${ip.id}::uuid, ${fresh.id}::uuid)`,
+      ),
+    ).rejects.toEqual(denied);
+    expect(await chatsOf(fresh.id)).toEqual([]);
+    expect(await chatsOf(ip.id)).toEqual([{ chatId: 77009, status: 'on' }]);
   });
 
   it('сообщение не ушло из-за Telegram — задача повторяет его один раз', async () => {

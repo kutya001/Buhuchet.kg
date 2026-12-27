@@ -71,6 +71,19 @@ export async function reregNextOf(
   return (await reregLinks(tx, id, undefined)).next;
 }
 
+/** Карточка сама создана перерегистрацией, и её прежняя ещё ждёт архива (второго места не занимает). */
+export async function reregPreviousWaits(tx: Tx, id: string): Promise<boolean> {
+  const old = alias(contractors, 'old');
+  const rows = await tx
+    .select({ id: old.id })
+    .from(contractors)
+    .innerJoin(old, eq(old.id, contractors.previousContractorId))
+    .where(
+      and(eq(contractors.id, id), isNotNull(old.closingMonth), ne(old.serviceStatus, 'archived')),
+    );
+  return rows.length > 0;
+}
+
 /** Ставка старой карточки — действующая, а без неё ближайшая будущая. */
 export async function reregTariff(tx: Tx, id: string, today: IsoDate) {
   const rows = await tx

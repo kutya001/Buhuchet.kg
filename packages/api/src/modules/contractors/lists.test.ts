@@ -258,6 +258,60 @@ describe.skipIf(!databaseAvailable())('Контакты и договоры ко
     expect(files).toEqual([{ state: 'ready' }]);
   });
 
+  it('договор меняют и делают действующим; устаревшая версия и чужая организация — отказ; последний день — своё напоминание, пока сотрудника замещают — заместителю', async () => {
+    const cp = await contractor('acc-a');
+    const { contracts } = await ok(
+      await call('POST', `${cp.id}/contracts`, acc, deal({ current: false })),
+    );
+    const x = contracts.find((y) => y.no === '45/26')!;
+    const put = (cookie: string, patch: object = {}) =>
+      call(
+        'PUT',
+        `${cp.id}/contracts/${x.id}`,
+        cookie,
+        deal({ no: '46/26', endsOn: '2026-10-18', version: x.version, ...patch }),
+      );
+    expect((await put(ownerB)).status).toBe(404);
+    expect((await put(senior)).status).toBe(403);
+    const now = (await ok(await put(acc))).contracts;
+    expect(now.map((y) => [y.no, y.endsOn, y.current])).toEqual([
+      ['46/26', '2026-10-18', true],
+      ['1/26', null, false],
+    ]);
+    expect(await record(cp.id)).toMatchObject({ contractNo: '46/26' });
+    expect(await refused(await put(acc))).toEqual({ status: 409, code: 'record_changed' });
+    expect(
+      (await call('DELETE', `${cp.id}/contracts/${x.id}?version=${now[0]!.version}`, ownerB))
+        .status,
+    ).toBe(404);
+
+    await f.t.admin.db.insert(schema.employeeSubstitutions).values({
+      orgId: f.a.orgId,
+      createdBy: f.a.ownerUserId,
+      assignedBy: f.a.ownerUserId,
+      absentEmployeeId: f.people['acc-a']!.employeeId,
+      substituteEmployeeId: f.people['senior-a']!.employeeId,
+      fromDate: '2026-10-18',
+      toDate: '2026-10-18',
+      status: 'active',
+    });
+    try {
+      await contractorNoticesJob.run(f.deps, f.deps.clock.now());
+    } finally {
+      await f.t.admin.db.delete(schema.employeeSubstitutions);
+    }
+    const bells = await f.t.admin.db
+      .select()
+      .from(schema.bellNotifications)
+      .where(
+        and(
+          eq(schema.bellNotifications.event, 'contract_end'),
+          eq(schema.bellNotifications.contractorId, cp.id),
+        ),
+      );
+    expect(bells.map((b) => b.userId)).toEqual([f.people['senior-a']!.userId]);
+  });
+
   it('права, область, архив и чужая организация', async () => {
     const cp = await contractor('hr-a');
     const { contacts } = await ok(await call('GET', `${cp.id}/lists`, owner));

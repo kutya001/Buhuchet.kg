@@ -6,7 +6,6 @@ import {
   contractorPlanFacts,
   decidePlanned,
   duePlanned,
-  employeeIdOf,
   employeeNamesByUser,
   flushInfoLog,
   getContractor,
@@ -64,6 +63,7 @@ import {
   sinceMode,
   sinceProblem,
   type AccessSubject,
+  type ContractorGkedConfirmation,
   type ContractorInfo,
   cpInfoFields,
   isInfoParam,
@@ -212,7 +212,7 @@ async function changeInfo(
     redue: boolean;
     bulk?: boolean;
     note?: string;
-    confirmedBy?: string;
+    confirmation?: ContractorGkedConfirmation;
   },
 ): Promise<void> {
   const { t, today } = who;
@@ -238,7 +238,7 @@ async function changeInfo(
     sf.dict,
     benefits,
   );
-  const confirmation = await gkedConfirmationFor(tx, { ...next, benefits }, before, o, today);
+  const confirmation = await gkedConfirmationFor(tx, { ...next, benefits }, before, o.confirmation);
   if (o.month) await setInfoMonth(tx, o.month);
   await updateContractor(
     tx,
@@ -264,21 +264,22 @@ async function changeInfo(
   await writeContractorNotes(tx, row.id, office.notes);
 }
 
-/** Право на режим подтвердили, когда планировали перемену: ответ сохраняется вместе с ней. */
+/**
+ * Право на режим подтвердили, когда планировали перемену, и сведения с тех пор те же. Не спрашивали или вид
+ * деятельности сменился — карточка остаётся без подтверждения и попросит его сама.
+ */
 async function gkedConfirmationFor(
   tx: Tx,
   next: ContractorFields,
   before: ContractorFields,
-  o: { confirmedBy?: string },
-  today: IsoDate,
+  planned: ContractorGkedConfirmation | undefined,
 ) {
-  if (!o.confirmedBy) return null;
+  if (!planned) return null;
   const { check, ok, sig } = await gkedCheckOf(tx, {
     ...next,
     gkedConfirmation: before.gkedConfirmation,
   });
-  const need = check.confirm[0];
-  return need && !ok ? { sig, employeeId: o.confirmedBy, at: today, ask: need.ask } : null;
+  return check.confirm.length && !ok && planned.sig === sig ? planned : null;
 }
 
 /** «Режим «…» выключен в справочнике». */
@@ -445,10 +446,21 @@ export async function planInfo(
   before: ContractorInfo,
   fields: ContractorInfoValues,
   month: YearMonth,
-  o: { edit: string | null; bulk?: boolean; t: Translate },
+  o: {
+    edit: string | null;
+    bulk?: boolean;
+    /** Право на режим подтверждено сейчас; массовое окно его не спрашивает. */
+    confirmation?: ContractorGkedConfirmation;
+    t: Translate;
+  },
 ): Promise<PlannedChangeRow> {
   const { t } = o;
-  const plan = await savePlanned(tx, id, { fields, month, edit: o.edit });
+  const plan = await savePlanned(tx, id, {
+    fields,
+    month,
+    edit: o.edit,
+    gkedConfirmation: o.confirmation ?? null,
+  });
   const names = await infoNames(tx, [before, fields]);
   const text = t(o.edit ? 'since.hist.replanned' : 'since.hist.planned', {
     month: monthLabelGen(month),
@@ -548,11 +560,10 @@ async function applyPlanned(
     return 'failed';
   }
   const names = await infoNames(tx, [infoOf(before), plan.fields]);
-  const author = plan.createdBy ? await employeeIdOf(tx, plan.createdBy) : null;
   await changeInfo(tx, who, row, plan.fields, {
     month,
     redue: true,
-    ...(author ? { confirmedBy: author } : {}),
+    ...(plan.gkedConfirmation ? { confirmation: plan.gkedConfirmation } : {}),
   });
   const parts = [infoChangeText(infoOf(before), plan.fields, names, t)];
   if (plan.reports && row.kind === 'regular') {

@@ -90,7 +90,7 @@ async function taxProblem(
       before: { id, fields: before },
       gkedConfirm: false,
       employeeId: subject.employeeId,
-      ownEmployeeId: ownEmployeeOf(subject),
+      subject,
       today,
       t: t as Translate,
     }),

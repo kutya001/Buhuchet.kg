@@ -97,6 +97,7 @@ export function SubstitutionBox({ person, own = false }: { person: Person; own?:
     const res = await callApi(() =>
       api.api.staff.substitutions[':id'][what].$post({
         param: { id: x.id },
+        query: { of: person.id },
         json: { version: x.version },
       }),
     );
@@ -295,6 +296,7 @@ export function SubstitutionDialog({
       row
         ? api.api.staff.substitutions[':id'].$put({
             param: { id: row.id },
+            query: { of: person.id },
             json: { from, to, note, version: row.version },
           })
         : api.api.staff[':id'].substitutions.$post({
@@ -461,6 +463,7 @@ function DeclineDialog({
     const res = await callApi(() =>
       api.api.staff.substitutions[':id'].decline.$post({
         param: { id: x.id },
+        query: { of },
         json: { version: x.version, reason: reason.trim() },
       }),
     );

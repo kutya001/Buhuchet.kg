@@ -75,7 +75,8 @@ test.describe('Версия 223: заместитель, «Действует с
     await expect(form.getByText('Выберите сотрудника')).toBeVisible();
     await form.locator('[data-dep-field="who"]').selectOption(stand.id);
     await form.locator('[data-dep-field="from"]').fill(today());
-    await form.locator('[data-dep-field="to"]').fill(today());
+    // Доступ считает база по своим часам: последний день с запасом на полночь Бишкека.
+    await form.locator('[data-dep-field="to"]').fill(`${monthAt(1)}-28`);
     await form.locator('[data-dep-ok]').click();
     await expect(form).toBeHidden();
     await expect(card.locator('[data-dep-row="now"]')).toBeVisible();
@@ -124,9 +125,8 @@ test.describe('Версия 223: заместитель, «Действует с
     await expect(edit).toBeHidden();
 
     // Подбор отчётов будущего месяца открывается сам.
-    const pick = page.getByRole('dialog').filter({ hasText: cp.name }).last();
-    await stillElement(pick);
-    await pick.getByRole('button', { name: /^(Применить|Сохранить|Выбрать)/ }).click();
+    const pick = await dialogOf(page, 'Подбор отчётов');
+    await pick.getByRole('button', { name: 'Применить', exact: true }).click();
     await expect(toast(page, 'Отчёты выбраны')).toBeVisible();
     const plan = card.locator('[data-plan]');
     await expect(plan).toContainText('Налог на основе патента');
@@ -346,6 +346,11 @@ test.describe('Версия 223: заместитель, «Действует с
     await expect(toast(page, 'Основной контакт изменён')).toBeVisible();
     const saved = await read<{ phone: string }>(page.request, `/api/contractors/${cp.id}`);
     expect(saved.phone).toBe(`+996700${tail}`);
+    // WhatsApp под названием карточки — новому основному контакту.
+    await expect(card.getByRole('link', { name: 'Написать в WhatsApp' }).first()).toHaveAttribute(
+      'href',
+      new RegExp(`996700${tail}`),
+    );
     const byPhone = async (phone: string) =>
       (
         await read<{ items: { id: string }[] }>(

@@ -1,4 +1,4 @@
-import { schema } from '@buhuchet/db';
+import { loadReminderData, schema, withOrgContext } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { addDays, bishkekDate } from '@buhuchet/domain';
 import {
@@ -10,7 +10,7 @@ import {
   Substitutions,
   TaskList,
 } from '@buhuchet/shared';
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 import { substitutionsJob } from './substitutions-job';
@@ -198,6 +198,102 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
     expect(await seen()).toBe(404);
   });
 
+  it('первый и последний день — видно, накануне и на следующий день — «не найден»', async () => {
+    const cp = await contractor('acc-a');
+    await assign('acc-a', 'senior-a');
+    // «Сегодня» доступа — день базы: двигаем срок, а не часы.
+    const today = bishkekDate(new Date());
+    const at = async (from: number, to: number) => {
+      await f.t.admin.db
+        .update(schema.employeeSubstitutions)
+        .set({ fromDate: addDays(today, from), toDate: addDays(today, to) });
+      return (await call('GET', `contractors/${cp.id}`, senior)).status;
+    };
+    expect(await at(1, 5)).toBe(404);
+    expect(await at(0, 5)).toBe(200);
+    expect(await at(-5, 0)).toBe(200);
+    expect(await at(-5, -1)).toBe(404);
+  });
+
+  it('действует роль заместителя: сумм без права не видно, проектов отсутствующего и клиентов третьего сотрудника — тоже', async () => {
+    const [cp, third] = [await contractor('acc-a'), await contractor('chief-a')];
+    await f.t.admin.db
+      .update(schema.orgSettings)
+      .set({
+        features: sql`${schema.orgSettings.features} || '{"fee":true,"projects":true}'::jsonb`,
+      })
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    await f.t.admin.db.insert(schema.contractorTariffs).values({
+      orgId: f.a.orgId,
+      contractorId: cp.id,
+      amount: 700_000,
+      period: 'M',
+      validFrom: '2026-01-01',
+    });
+    const [project] = await f.t.admin.db
+      .insert(schema.projects)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cp.id,
+        name: 'Проект отпуска',
+        startsOn: '2026-10-01',
+        endsOn: '2026-12-31',
+        leadEmployeeId: idOf('acc-a'),
+      })
+      .returning();
+    await f.t.admin.db.insert(schema.projectMembers).values({
+      orgId: f.a.orgId,
+      projectId: project!.id,
+      employeeId: idOf('acc-a'),
+    });
+    const hr = await signIn(f.app, 'hr-a', TEST_PASSWORD);
+    const status = async (path: string, cookie: string) => (await call('GET', path, cookie)).status;
+    const tariff = async (cookie: string) =>
+      ((await (await call('GET', `contractors/${cp.id}`, cookie)).json()) as { tariff: unknown })
+        .tariff;
+    expect(await status(`projects/${project!.id}`, acc)).toBe(200);
+
+    const row = await assign('acc-a', 'senior-a');
+    expect(await tariff(owner)).toMatchObject({ amount: 700_000 });
+    expect(await tariff(senior)).toBeNull();
+    expect(await status(`contractors/${third.id}`, senior)).toBe(404);
+    await ok(
+      await call('POST', `staff/substitutions/${row.id}/end`, owner, { version: row.version }),
+    );
+
+    // Право «Просматривать проекты» у заместителя есть, но проекты в замещение не входят.
+    await assign('acc-a', 'hr-a');
+    expect(await status(`contractors/${cp.id}`, hr)).toBe(200);
+    expect(await status(`projects/${project!.id}`, hr)).toBe(404);
+  });
+
+  it('напоминания об отчётах и задачах в дни замещения — заместителю, потом снова ответственному', async () => {
+    const cp = await contractor('acc-a');
+    const [task] = await f.t.admin.db
+      .insert(schema.tasks)
+      .values({
+        orgId: f.a.orgId,
+        title: 'Напомнить в отпуске',
+        categoryCode: (await f.t.admin.db.select().from(schema.taskCategories).limit(1))[0]!.code,
+        executorEmployeeId: idOf('acc-a'),
+        authorEmployeeId: idOf('hr-a'),
+        contractorId: cp.id,
+        term: 'day',
+        confirm: false,
+        dueDate: '2026-10-19',
+      })
+      .returning();
+    const doer = async (day: string) => {
+      const data = await withOrgContext(f.deps.db, { orgId: f.a.orgId, kind: 'job' }, (tx) =>
+        loadReminderData(tx, day),
+      );
+      return data.tasks.find((x) => x.id === task!.id)!.executorId;
+    };
+    await assign('acc-a', 'senior-a', { to: '2026-10-18' });
+    expect(await doer('2026-10-18')).toBe(idOf('senior-a'));
+    expect(await doer('2026-10-19')).toBe(idOf('acc-a'));
+  });
+
   it('задачи отсутствующего: заместитель видит их в «Моих» и отмечает выполненными', async () => {
     const [task] = await f.t.admin.db
       .insert(schema.tasks)
@@ -250,10 +346,9 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
       ).status,
     ).toBe(403);
 
-    const again = {
-      ...plan('senior-a', { from: addDays(TO, 1), to: addDays(TO, 2) }),
-      propose: true,
-    };
+    await f.t.admin.db.delete(schema.employeeSubstitutions);
+    // Дни накрывают сегодня: после отказа доступа всё равно нет.
+    const again = { ...plan('senior-a'), propose: true };
     const [second] = await ok(
       await call('POST', `staff/${idOf('acc-a')}/substitutions`, acc, again),
     );
@@ -264,13 +359,21 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
       }),
     );
     expect((await bells('acc-a')).join('\n')).toContain('он сам в отпуске');
+    expect((await call('GET', `contractors/${cp.id}`, senior)).status).toBe(404);
     const [third] = await ok(
       await call('POST', `staff/${idOf('acc-a')}/substitutions`, acc, again),
     );
-    const [recalled] = await ok(
-      await call('POST', `staff/substitutions/${third!.id}/end`, acc, { version: third!.version }),
+    // Без права — только свой блок: чужие замещения коллеги с примечаниями параметром не получить.
+    const other = await assign('hr-a', 'senior-a', { note: 'больничный' }).catch(() => null);
+    const end = await call(
+      'POST',
+      `staff/substitutions/${third!.id}/end?of=${idOf('senior-a')}`,
+      acc,
+      { version: third!.version },
     );
-    expect(recalled!.status).toBe('ended');
+    expect(await end.clone().text()).not.toContain('больничный');
+    expect((await ok(end))[0]!.status).toBe('ended');
+    expect(other).not.toBeNull();
   });
 
   it('один заместитель на дату, без цепочек; чужое без права — отказ; предлагать можно только на себя', async () => {
@@ -307,6 +410,22 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
       (await call('POST', `staff/substitutions/${row.id}/end`, ownerB, { version: row.version }))
         .status,
     ).toBe(404);
+    const body = { version: row.version, from: FROM, to: TO, note: '', reason: 'нет' };
+    for (const [method, tail] of [
+      ['PUT', ''],
+      ['POST', '/confirm'],
+      ['POST', '/decline'],
+    ] as const) {
+      const res = await call(method, `staff/substitutions/${row.id}${tail}`, ownerB, body);
+      expect(res.status, tail).toBe(404);
+    }
+  });
+
+  it('кого замещает сотрудник, роль приложения базу напрямую не спрашивает', async () => {
+    const [row] = await f.t.admin.db.execute<{ app: boolean; pub: boolean }>(sql`
+      select has_function_privilege('buhuchet_app', 'app.acting_for(uuid)', 'execute') as app,
+             has_function_privilege('public', 'app.acting_for(uuid)', 'execute') as pub`);
+    expect(row).toEqual({ app: false, pub: false });
   });
 
   it('заблокировали заместителя — замещение закончено, второй сотрудник узнал', async () => {

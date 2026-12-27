@@ -12,7 +12,10 @@ import {
   type EmployeeBalanceView,
   type EmployeeKbLevels,
   type EmployeeRecord,
-  type Tx, openSubstitutions, type SubstitutionRow } from '@buhuchet/db';
+  type Tx,
+  openSubstitutions,
+  type SubstitutionRow,
+} from '@buhuchet/db';
 import {
   hasPermission,
   RecordNotFoundError,

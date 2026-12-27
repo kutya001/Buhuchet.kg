@@ -18,6 +18,7 @@ import {
   reregChats,
   reregLinks,
   reregNextOf,
+  reregPreviousWaits,
   reregTariff,
   schema,
   servicePeriodsOf,
@@ -115,6 +116,8 @@ async function lockOld(tx: Tx, id: string, who: Who): Promise<Row> {
     const name = seen?.name ?? t('rereg.hist.new_card');
     apiFail(409, 'rereg_done', t('err.rereg_done', { name }), { name });
   }
+  // Пара занимает одно место пакета: цепочка из ждущих архива карточек дала бы лишние.
+  if (await reregPreviousWaits(tx, id)) apiFail(409, 'rereg_waiting', t('err.rereg_waiting'));
   return old;
 }
 
@@ -198,18 +201,14 @@ export async function finishRereg(
     closing: now ? null : till,
     oneSum: created.kind === 'regular' && old.oneSum,
   });
-  await writeContractorNotes(tx, created.id, [
-    t('rereg.hist.new', { name: old.name, inn: old.inn }),
-  ]);
-  await writeContractorNotes(tx, old.id, [
-    t('rereg.hist.old', { name: created.name, inn: created.inn, month: monthLabel(till) }),
-  ]);
+  await writeContractorNotes(tx, created.id, [t('rereg.hist.new')]);
+  await writeContractorNotes(tx, old.id, [t('rereg.hist.old', { month: monthLabel(till) })]);
   const messages = request.moveChat ? await moveChats(deps, tx, old, created, who) : [];
   if (now) {
     const action = {
       kind: 'archive' as const,
       ...(old.kind === 'oneoff' ? {} : { end: till }),
-      reason: reason || t('rereg.hist.reason', { name: created.name }),
+      reason: reason || t('rereg.hist.reason'),
     };
     checkPast(action, subject, today, action.reason);
     try {
@@ -498,7 +497,7 @@ export const reregJob: Job = {
               {
                 kind: 'archive',
                 ...(row.kind === 'oneoff' ? {} : { end: card.closing }),
-                reason: t('rereg.hist.reason', { name: card.next ?? t('rereg.hist.new_card') }),
+                reason: t('rereg.hist.reason'),
               },
               { today, scope: undefined, version: null, texts },
             );

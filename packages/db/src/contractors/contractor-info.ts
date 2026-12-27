@@ -6,6 +6,7 @@ import {
   pickInfo,
   RecordNotFoundError,
   type BizSize,
+  type ContractorGkedConfirmation,
   type ContractorInfo,
   type ContractorInfoValues,
   type HistoryChange,
@@ -168,7 +169,12 @@ export async function decidePlanned(
 export async function savePlanned(
   tx: Tx,
   contractorId: string,
-  input: { fields: ContractorInfoValues; month: YearMonth; edit: string | null },
+  input: {
+    fields: ContractorInfoValues;
+    month: YearMonth;
+    edit: string | null;
+    gkedConfirmation: ContractorGkedConfirmation | null;
+  },
 ): Promise<PlannedChangeRow> {
   const month: IsoDate = `${input.month}-01`;
   const kinds = infoKindsOf(input.fields);
@@ -200,7 +206,13 @@ export async function savePlanned(
   if (same) {
     const [row] = await tx
       .update(contractorPlannedChanges)
-      .set({ ...touch, fields: { ...same.fields, ...input.fields }, reports: null, reason: '' })
+      .set({
+        ...touch,
+        fields: { ...same.fields, ...input.fields },
+        reports: null,
+        reason: '',
+        gkedConfirmation: input.gkedConfirmation,
+      })
       .where(eq(contractorPlannedChanges.id, same.id))
       .returning();
     return planOf(row!);
@@ -216,6 +228,7 @@ export async function savePlanned(
       month,
       fields: input.fields,
       reports,
+      gkedConfirmation: input.gkedConfirmation,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,
     })

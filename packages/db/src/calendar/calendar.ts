@@ -212,7 +212,7 @@ export async function calendarSeriesRows(
         o.employeeId
           ? or(
               eq(taskSeries.authorEmployeeId, o.employeeId),
-              eq(taskSeries.executorEmployeeId, o.employeeId),
+              mineSql(taskSeries.executorEmployeeId, o.employeeId),
             )
           : undefined,
       ),

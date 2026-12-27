@@ -133,10 +133,10 @@ const dupWhy = (d: { name: string; archived: boolean; seen: boolean }, t: Tr) =>
     : t(d.archived ? 'ai.cps.why.inn_archived' : 'ai.cps.why.inn', { кто: d.name });
 
 /** Тот же ИНН завели в ту же секунду: отказ словами, как у `POST /contractors`, а не сбой базы. */
-async function innTaken(tx: Tx, err: unknown, inn: string, own: string | null): Promise<void> {
+async function innTaken(tx: Tx, err: unknown, inn: string, subject: AccessSubject): Promise<void> {
   if (uniqueViolation(err) !== 'contractors_org_inn_key') return;
   const found = await findContractorByInn(tx, inn);
-  if (found) duplicateFail(found, 'create', own);
+  if (found) duplicateFail(found, 'create', subject);
 }
 
 /** Ячейки строки после формы: что сохранили, а не что предлагал ИИ. */
@@ -226,7 +226,6 @@ export const cpNewKind: AiProposalKind = {
   async apply({ deps, tx, caller, t, today }, line) {
     const { draft, request } = lineOf(line);
     const { subject } = caller.access!;
-    const own = ownEmployeeOf(subject);
     const who = await contractorWriter(deps, {
       orgId: caller.orgId!,
       userId: caller.userId,
@@ -241,7 +240,7 @@ export const cpNewKind: AiProposalKind = {
         // Точка сохранения: после отказа базы по ИНН транзакция работает дальше.
         created = await tx.transaction((inner) => createContractorIn(inner, who, body));
       } catch (err) {
-        await innTaken(tx, err, body.inn, own);
+        await innTaken(tx, err, body.inn, subject);
         throw err;
       }
     });
@@ -283,7 +282,7 @@ export async function keepNewLine(
     });
   } catch (err) {
     if (!(err instanceof DryRun)) {
-      await innTaken(tx, err, body.inn, ownEmployeeOf(subject));
+      await innTaken(tx, err, body.inn, subject);
       throw err;
     }
   }

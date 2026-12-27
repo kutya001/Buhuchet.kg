@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 284; с повышенными правами (SECURITY DEFINER): 257, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 122 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 175 (их проверяют тесты методов API, которые функцию используют).
+Функций: 284; с повышенными правами (SECURITY DEFINER): 257, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 122 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 173 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -144,7 +144,7 @@
 | `app.contractor_telegram_issue` | contractor-page | 0124_contractor_telegram_guards | definer | нет | нет |
 | `app.contractor_telegram_message` | contractor-page | 0128_contractor_telegram_pay_guards | definer | нет | нет |
 | `app.contractor_telegram_message_guard` | contractor-page | 0128_contractor_telegram_pay_guards | invoker | — | нет |
-| `app.contractor_telegram_move` | contractor-page | 0218_acting_for | definer | да | нет |
+| `app.contractor_telegram_move` | contractor-page | 0218_acting_for | definer | да | `packages/api/src/modules/contractors/rereg.test.ts` |
 | `app.contractor_telegram_no_debt_guard` | contractor-page | 0130_contractor_telegram_debt_guards | invoker | — | нет |
 | `app.contractor_telegram_on` | contractor-page | 0124_contractor_telegram_guards | definer | нет | `packages/db/src/contractor-page/contractor-telegram.test.ts` |
 | `app.contractor_telegram_pay_day_default` | contractor-page | 0151_contractor_telegram_notices | invoker | — | нет |
@@ -251,7 +251,7 @@
 | `app.site_review_notice` | site | 0207_site_stage1 | definer | да | `packages/db/src/site/site-functions.test.ts` |
 | `app.site_spam_phone` | site | 0208_site_stage2 | definer | да | нет |
 | `app.site_view_add` | site | 0208_site_stage2 | definer | нет — просмотр сайта без входа: только видимый сайт, предел по адресу | нет |
-| `app.acting_for` | staff | 0218_acting_for | definer | нет | нет |
+| `app.acting_for` | staff | 0218_acting_for | definer | нет | `packages/api/src/modules/staff/substitutions.test.ts` |
 | `app.employee_substitutions_overlap` | staff | 0217_everyday_changes | definer | нет | `packages/db/src/package-2612.test.ts` |
 | `app.task_series_job_guard` | tasks | 0179_tasks_series_requests_guards | invoker | — | нет |
 | `app.bell_cleanup` | telegram | 0157_package_1611 | definer | да | `packages/api/src/jobs/repeat-slots.test.ts`, `packages/db/src/package-1611.test.ts` |

@@ -307,7 +307,7 @@ export async function checkContractor(
     gkedConfirm: boolean;
     employeeId: string;
     /** Область «Свои контрагенты»: сотрудник, иначе null — вся организация. */
-    ownEmployeeId: string | null;
+    subject: AccessSubject;
     today: string;
     t: Translate;
   },
@@ -372,7 +372,7 @@ export async function checkContractor(
   }
 
   const duplicate = await findContractorByInn(tx, fields.inn, before?.id);
-  if (duplicate) duplicateFail(duplicate, before ? 'edit' : 'create', options.ownEmployeeId);
+  if (duplicate) duplicateFail(duplicate, before ? 'edit' : 'create', options.subject);
 
   const dicts = await contractorGkedDicts(tx, codes);
   const subject = subjectFor(
@@ -414,9 +414,9 @@ export async function checkContractor(
 export function duplicateFail(
   found: { id: string; name: string; archived: boolean; responsibleEmployeeId: string | null },
   mode: 'create' | 'edit',
-  ownEmployeeId: string | null,
+  viewer: AccessSubject,
 ): never {
-  const visible = ownEmployeeId === null || found.responsibleEmployeeId === ownEmployeeId;
+  const visible = ownsContractor(viewer, found.responsibleEmployeeId);
   apiFail(409, 'inn_duplicate', innDuplicateMessage(found, mode), {
     field: 'inn',
     ...(visible ? { id: found.id } : {}),

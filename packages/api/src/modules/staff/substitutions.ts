@@ -54,6 +54,8 @@ import { error } from './employees';
  */
 
 const params = z.object({ id: Uuid });
+/** Чья карточка открыта: в ответ — её блок «Замещение». */
+const query = z.object({ of: Uuid.optional() });
 const answer = {
   description: 'Замещения сотрудника и кого можно выбрать',
   content: { 'application/json': { schema: Substitutions } },
@@ -104,7 +106,7 @@ export const changeSubstitutionRoute = createRoute({
   tags: ['staff'],
   summary: 'Изменить срок назначенного замещения',
   middleware: [requirePermission('staff')] as const,
-  request: { params, body: jsonBody(ChangeSubstitutionRequest) },
+  request: { params, query, body: jsonBody(ChangeSubstitutionRequest) },
   responses: { 200: answer, ...denied, ...refused },
 });
 
@@ -114,7 +116,7 @@ export const confirmSubstitutionRoute = createRoute({
   tags: ['staff'],
   summary: 'Подтвердить предложенное замещение',
   middleware: [requirePermission('staff')] as const,
-  request: { params, body: jsonBody(SubstitutionVersionRequest) },
+  request: { params, query, body: jsonBody(SubstitutionVersionRequest) },
   responses: { 200: answer, ...denied, ...refused },
 });
 
@@ -124,7 +126,7 @@ export const declineSubstitutionRoute = createRoute({
   tags: ['staff'],
   summary: 'Отклонить предложенное замещение с причиной',
   middleware: [requirePermission('staff')] as const,
-  request: { params, body: jsonBody(DeclineSubstitutionRequest) },
+  request: { params, query, body: jsonBody(DeclineSubstitutionRequest) },
   responses: { 200: answer, ...denied, ...refused },
 });
 
@@ -133,7 +135,7 @@ export const endSubstitutionRoute = createRoute({
   path: '/staff/substitutions/{id}/end',
   tags: ['staff'],
   summary: 'Завершить раньше срока; своё предложение — отозвать',
-  request: { params, body: jsonBody(SubstitutionVersionRequest) },
+  request: { params, query, body: jsonBody(SubstitutionVersionRequest) },
   responses: { 200: answer, ...denied, ...refused },
 });
 
@@ -214,7 +216,8 @@ async function checked(
       variant: 'who',
     });
   }
-  if (!absent.active) apiFail(400, 'substitution', 'Сотрудник заблокирован', {
+  if (!absent.active)
+    apiFail(400, 'substitution', 'Сотрудник заблокирован', {
       field: 'from',
       variant: 'blocked',
     });
@@ -305,9 +308,12 @@ export function createSubstitutionHandler(
   };
 }
 
-/** Чью карточку отдать после действия: открыта могла быть карточка любого из двоих. */
-const viewOf = (c: Context<AppEnv>, tx: Tx, x: SubstitutionRow) =>
-  view(tx, c.req.query('of') === x.substitute.id ? x.substitute.id : x.absent.id);
+/**
+ * Чью карточку отдать после действия: открыта могла быть карточка любого из двоих. Карточка заместителя —
+ * только с правом «Сотрудники и роли»: у него бывают и другие замещения, с примечаниями.
+ */
+const viewOf = (c: Context<AppEnv>, tx: Tx, x: SubstitutionRow, of: string | undefined) =>
+  view(tx, of === x.substitute.id && canManage(c) ? x.substitute.id : x.absent.id);
 
 export function changeSubstitutionHandler(
   deps: ApiDeps,
@@ -335,7 +341,7 @@ export function changeSubstitutionHandler(
         to: [p.substitute.userId, p.absent.userId],
         me: userId!,
       });
-      return viewOf(c, tx, was);
+      return viewOf(c, tx, was, c.req.valid('query').of);
     });
     return c.json(body, 200);
   };
@@ -362,7 +368,7 @@ export function confirmSubstitutionHandler(
         to: [p.substitute.userId, p.absent.userId],
         me: userId!,
       });
-      return viewOf(c, tx, x);
+      return viewOf(c, tx, x, c.req.valid('query').of);
     });
     return c.json(body, 200);
   };
@@ -388,7 +394,7 @@ export function declineSubstitutionHandler(
         me: userId!,
         reason,
       });
-      return viewOf(c, tx, x);
+      return viewOf(c, tx, x, c.req.valid('query').of);
     });
     return c.json(body, 200);
   };
@@ -427,7 +433,7 @@ export function endSubstitutionHandler(
           reason,
         });
       }
-      return viewOf(c, tx, x);
+      return viewOf(c, tx, x, c.req.valid('query').of);
     });
     return c.json(body, 200);
   };

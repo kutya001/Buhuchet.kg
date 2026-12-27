@@ -1,13 +1,15 @@
--- Версия 223, П4: заместитель на время отпуска; П5: журнал льгот; П6: чаты новой карточки. Только функции: таблицы и данные не меняются, блокировок нет.
+-- Версия 223, П4: заместитель на время отпуска; П5: журнал льгот; П6: чаты новой карточки. Функции и один необязательный столбец без значения по умолчанию: данные не меняются, таблица не переписывается.
 -- Общий слой API узнаёт, кого сотрудник замещает сегодня, тем же одним обращением к базе: в ответе
 -- app.request_access и app.ai_access к областям роли добавлен ключ "acting" — сотрудники, чьи дела он ведёт
 -- сегодня. Состав столбцов прежний: прежний код незнакомый ключ пропускает, новый код без него считает, что
--- никого, — порядок «миграция или выкладка сайта» не важен.
+-- никого, — для замещений порядок «миграция или выкладка сайта» не важен. Перерегистрации и плановым переменам
+-- нового кода миграция нужна раньше сайта: так и идёт выпуск.
 -- Откат — новой миграцией: тела app.request_access из 0195, app.ai_access из 0214 и
--- app.contractor_info_log_benefits из 0217, DROP FUNCTION app.acting_for и app.contractor_telegram_move.
+-- app.contractor_info_log_benefits из 0217, DROP FUNCTION app.acting_for и app.contractor_telegram_move, DROP COLUMN gked_confirmation.
 --
 -- Кого замещает сотрудник сегодня по Бишкеку. Роль приложения её не зовёт: права на вызов нет ни у кого,
--- кроме владельца (её зовут только две функции ниже).
+-- кроме владельца (её зовут только две функции ниже). С контекстом сверять нечего: обе функции работают до
+-- выбора организации, а сотрудника берут из проверенного сеанса или подключения.
 CREATE FUNCTION app.acting_for(p_employee uuid) RETURNS jsonb
   LANGUAGE sql STABLE SECURITY DEFINER
   SET search_path = pg_catalog, pg_temp
@@ -18,7 +20,7 @@ CREATE FUNCTION app.acting_for(p_employee uuid) RETURNS jsonb
     WHERE d.substitute_employee_id = p_employee AND d.status = 'active'
       AND (now() AT TIME ZONE 'Asia/Bishkek')::date BETWEEN d.from_date AND d.to_date
   $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION app.acting_for(uuid) FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION app.acting_for(uuid) FROM PUBLIC, buhuchet_app;--> statement-breakpoint
 -- Тело — из 0195, добавлен ключ "acting".
 CREATE OR REPLACE FUNCTION app.request_access(
     p_token_hash text, p_ttl_days integer, p_touch_minutes integer, p_max_hours integer, p_today date)
@@ -208,4 +210,7 @@ CREATE FUNCTION app.contractor_telegram_move(p_old uuid, p_new uuid)
   END
   $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION app.contractor_telegram_move(uuid, uuid) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.contractor_telegram_move(uuid, uuid) TO buhuchet_app;
+GRANT EXECUTE ON FUNCTION app.contractor_telegram_move(uuid, uuid) TO buhuchet_app;--> statement-breakpoint
+-- Подтверждение права на режим, данное при планировании: задача переносит его в карточку, если сведения те же.
+ALTER TABLE "contractor_planned_changes" ADD COLUMN "gked_confirmation" jsonb;--> statement-breakpoint
+GRANT UPDATE (gked_confirmation) ON TABLE public.contractor_planned_changes TO buhuchet_app;

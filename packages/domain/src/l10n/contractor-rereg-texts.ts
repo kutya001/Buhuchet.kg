@@ -72,17 +72,21 @@ export const CONTRACTOR_REREG_TEXTS = {
   'rereg.kept': { ru: 'Карточка останется в работе', section: C },
   'rereg.unarchived': { ru: 'Новая карточка этого контрагента: {name}', section: C },
   // ── История ──
-  'rereg.hist.new': { ru: 'Перерегистрация: раньше {name}, ИНН {inn}', section: H },
+  'rereg.hist.new': { ru: 'Перерегистрация: карточка создана вместо старой', section: H },
   'rereg.hist.old': {
-    ru: 'Перерегистрация: теперь {name}, ИНН {inn}. Последний месяц обслуживания: {month}',
+    ru: 'Перерегистрация: создана новая карточка. Последний месяц обслуживания: {month}',
     section: H,
   },
-  'rereg.hist.reason': { ru: 'Перерегистрация: {name}', section: H },
+  'rereg.hist.reason': { ru: 'Перерегистрация', section: H },
   'rereg.hist.kept': { ru: 'Перерегистрация: уход в архив отменён', section: H },
   'rereg.hist.chat_old': { ru: 'Чат Telegram перенесён на новую карточку: {names}', section: H },
   'rereg.hist.chat_new': { ru: 'Чат Telegram перенесён со старой карточки: {names}', section: H },
   'rereg.hist.new_card': { ru: 'новая карточка', section: H },
   // ── Отказы ──
+  'err.rereg_waiting': {
+    ru: 'Эту карточку саму создали перерегистрацией, и прежняя ещё не в архиве. Дождитесь её архива или отправьте её в архив',
+    section: E,
+  },
   'err.rereg_from_before': {
     ru: 'Не раньше начала обслуживания старой карточки: {month}',
     section: E,

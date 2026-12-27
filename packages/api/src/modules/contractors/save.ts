@@ -365,7 +365,7 @@ export async function createContractorIn(
     before: null,
     gkedConfirm: body.gkedConfirm ?? false,
     employeeId: subject.employeeId,
-    ownEmployeeId: ownEmployeeOf(subject),
+    subject,
     today,
     t,
   });
@@ -492,7 +492,7 @@ async function innRace(
   const found = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
     findContractorByInn(tx, inn, exceptId ?? undefined),
   );
-  if (found) duplicateFail(found, exceptId ? 'edit' : 'create', ownEmployeeOf(subjectOf(c)));
+  if (found) duplicateFail(found, exceptId ? 'edit' : 'create', subjectOf(c));
 }
 
 /** Льготы без повторов: у одной льготы — один срок (последний переданный). */
@@ -637,11 +637,11 @@ export async function updateContractorIn(
   }
   if (mode === 'plan' && changed) {
     // Сведения будущего месяца проверяются сразу, как у формы; право на режим подтверждают тоже сейчас.
-    await checkContractor(tx, next, {
+    const confirmation = await checkContractor(tx, next, {
       before: { id, fields: before },
       gkedConfirm: gkedConfirm ?? false,
       employeeId: subject.employeeId,
-      ownEmployeeId: ownEmployeeOf(subject),
+      subject,
       today,
       t,
     });
@@ -654,7 +654,11 @@ export async function updateContractorIn(
       ),
     ) as UpdateContractorRequest;
     const saved = await updateContractorIn(tx, who, id, rest);
-    const plan = await planInfo(tx, id, infoOf(before), info, since!, { edit: planId ?? null, t });
+    const plan = await planInfo(tx, id, infoOf(before), info, since!, {
+      edit: planId ?? null,
+      ...(confirmation ? { confirmation } : {}),
+      t,
+    });
     return {
       ...saved,
       since: await sinceSaved(tx, id, subject, {
@@ -678,7 +682,7 @@ export async function updateContractorIn(
     before: { id, fields: before },
     gkedConfirm: gkedConfirm ?? false,
     employeeId: subject.employeeId,
-    ownEmployeeId: ownEmployeeOf(subject),
+    subject,
     today,
     t,
   });

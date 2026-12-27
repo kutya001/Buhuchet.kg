@@ -496,7 +496,7 @@ export function toRegularHandler(deps: ApiDeps): RouteHandler<typeof toRegularRo
         before: { id, fields: before },
         gkedConfirm: body.gkedConfirm ?? false,
         employeeId: subject.employeeId,
-        ownEmployeeId: ownEmployeeOf(subject),
+        subject,
         today: todayOf(deps),
         t,
       });

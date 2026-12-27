@@ -198,7 +198,11 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     expect((await bells(cp.id))[0]).toContain('январь 2027');
 
     // 1 января по Бишкеку.
-    expect(await job('2026-12-31T18:03:00Z', plannedChangesJob)).toBe(1);
+    // Два запуска сразу и повтор: применяет один.
+    const runs = await Promise.all(
+      [1, 2].map(() => job('2026-12-31T18:03:00Z', plannedChangesJob)),
+    );
+    expect(runs.sort()).toEqual([0, 1]);
     expect(await job('2026-12-31T18:03:00Z', plannedChangesJob)).toBe(0);
     const [row] = await f.t.admin.db
       .select({ regime: schema.contractors.regimeCode })
@@ -329,6 +333,22 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
       expect((await save(cp.id, { ...body, since: '2027-01' }, cookie)).status).toBe(status);
     }
     expect((await call('GET', `contractors/${cp.id}/info`, acc)).status).toBe(200);
+    const plan = (await saved(cp.id, { ...body, since: '2027-01' })).since!.planId!;
+    const { plans } = await info(cp.id);
+    const reports = { assigned: [], codes: ['nds'], version: plans[0]!.version };
+    for (const cookie of [ownerB, senior]) {
+      const status = cookie === ownerB ? 404 : 403;
+      const calls = [
+        call('POST', `contractors/${cp.id}/since`, cookie, {
+          month: '2027-01',
+          fields: { bizSize: 'medium' },
+        }),
+        call('PUT', `contractors/${cp.id}/planned-changes/${plan}/reports`, cookie, reports),
+      ];
+      expect((await Promise.all(calls)).map((r) => r.status)).toEqual([status, status]);
+    }
+    expect((await info(cp.id)).plans[0]).toMatchObject({ id: plan, reports: null });
+    await f.t.admin.db.delete(schema.contractorPlannedChanges);
   });
 
   it('значение выключили в справочнике — не применилось с причиной и сообщением один раз; включили — применилось', async () => {
@@ -454,5 +474,35 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     ).skipped;
     expect(blocked).toMatchObject({ param: 'regime', reason: 'blocked' });
     expect(blocked!.text).not.toBe('');
+  });
+
+  it('право на режим: подтвердили при планировании — переносится в карточку; массовая перемена и смена ГКЭД — без подтверждения', async () => {
+    const stored = async (id: string) =>
+      (
+        await f.t.admin.db
+          .select({ x: schema.contractors.gkedConfirmation })
+          .from(schema.contractors)
+          .where(eq(schema.contractors.id, id))
+      )[0]!.x;
+    const plan = { regimeCode: 'РЕЖ-02', since: '2027-01' };
+    const asked = await created({ gked: '46.34.0' });
+    const bare = await save(asked.id, { version: asked.version, gkedConfirm: false, ...plan });
+    expect(await refused(bare)).toEqual({ status: 400, code: 'gked_confirm_required' });
+    await saved(asked.id, { version: asked.version, ...plan });
+    const moved = await created({ gked: '46.34.0' });
+    const m = await saved(moved.id, { version: moved.version, ...plan });
+    await saved(moved.id, { version: m.version, gked: '47.11.0' });
+    const mass = await created({ gked: '46.34.0' });
+    const res = await call('POST', 'contractors/bulk-params', owner, {
+      ids: [mass.id],
+      values: { regime: 'РЕЖ-02' },
+      since: '2027-01',
+      apply: true,
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    await job('2027-01-01T00:03:00Z', plannedChangesJob);
+    expect(await stored(asked.id)).toMatchObject({ employeeId: f.a.ownerEmployeeId });
+    expect(await stored(moved.id)).toBeNull();
+    expect(await stored(mass.id)).toBeNull();
   });
 });
