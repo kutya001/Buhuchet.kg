@@ -24,6 +24,9 @@ export const AiConnectParam = z
   .max(2700)
   .regex(/^[A-Za-z0-9_-]+$/);
 
+/** Тестовый стенд (версия 224, П2): сервер называет себя «Buhuchet.kg ТЕСТ», у адреса — жёлтая метка. */
+export const AiTestStand = z.boolean();
+
 /** Окно «Разрешить … доступ?»: кому, от чьего имени и можно ли. */
 export const AiConsent = z.object({
   person: z.string(),
@@ -38,6 +41,7 @@ export const AiConsent = z.object({
   stop: z.string().nullable(),
   /** Что владелец открыл ИИ этого сотрудника (П13); у администратора платформы — пусто. */
   acts: z.array(z.enum(AI_ACTIONS)),
+  test: AiTestStand,
 });
 export type AiConsent = z.infer<typeof AiConsent>;
 
@@ -62,6 +66,7 @@ export type AiConnection = z.infer<typeof AiConnection>;
 /** Действующие подключения и адрес, который вставляют в Claude (свой у стенда и у рабочего сайта). */
 export const AiConnections = z.object({
   url: z.string(),
+  test: AiTestStand,
   platformOn: z.boolean(),
   items: z.array(AiConnection),
 });
@@ -73,6 +78,7 @@ export type AiConnections = z.infer<typeof AiConnections>;
  */
 export const AiMine = z.object({
   url: z.string(),
+  test: AiTestStand,
   /** Почему подключение не отвечает целиком; пусто — отвечает. */
   stop: z.string().nullable(),
   fast: z.boolean(),

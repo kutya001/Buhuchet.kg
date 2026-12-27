@@ -25,6 +25,14 @@ function tgCastMsg(c,at){const r=[],[k,id]=String(c.more||'').split(':'),more=tg
 function tgCastFromNews(n){const c=TG_CAST,v=n.link&&n.link.k==='video'?vidById(n.link.id):null;
   c.h=tgClip(n.t,TG_CAST_H);c.t=tgClip(newsShort(n),TG_CAST_T);c.more='news:'+n.id;c.video=v&&vidLive(v)&&v.aud!=='adm'&&v.aud!=='client'?v.id:''}
 const tgCastCount=to=>to==='all'?allUsers().length-1:to==='o1'?EMP.filter(e=>e.tg).length:ORGS.find(o=>o.id===to).staff();
+// Отправка рассылки: и кнопкой на этом экране, и одобрением предложения ИИ (via='ai'). Возвращает число получателей
+function tgCastSend(c,via){const n=tgCastCount(c.to),whom=c.to==='all'?'всем пользователям платформы':`организации «${orgName(c.to)}»`;if(!n)return 0;
+  for(let i=0;i<Math.min(n,6);i++)TG_LOG.unshift({id:TG_LOG.length+1,at:TODAY+' '+bishkekNow().hm,to:'получатель '+(i+1),org:c.to==='all'?'Все':orgName(c.to),kind:'Объявление',st:'Ожидает',tries:0,err:''});
+  log('tg','cast',`Рассылка${c.h?` «${c.h}»`:''}: ${whom}, получателей — ${n}${c.img?', с картинкой':''}${via?', через ИИ':''}`);
+  // Колокольчик (пакет 16.11.2026, блок 3): в макете — сотрудникам демо-организации, если рассылка им; и тем, у кого Telegram не привязан.
+  // Рассылка с «Подробнее» на новость второй строки к строке этой новости не даёт (приёмка «Колокольчик против Telegram»)
+  if((c.to==='all'||orgName(c.to)===ORG.name)&&!String(c.more||'').startsWith('news:')){const k=bellOnce('broadcast');EMP.filter(e=>e.active!==false).forEach(e=>bellPut(e.id,{kind:'other',ev:'broadcast',text:`Сообщение платформы: ${c.h||c.t.replace(/\s+/g,' ').slice(0,200)}`,key:k}))}
+  setTimeout(()=>{TG_LOG.forEach(x=>{if(x.kind==='Объявление'&&x.st==='Ожидает'){x.st='Отправлено';x.tries=1}})},2500);return n}
 function renderTgCast(body){const c=TG_CAST,news=tgCastNews(),chat={who:'Buhuchet.kg',list:[],plain:c.plain};
   if(c.to!=='all'&&!ORGS.some(o=>o.id===c.to&&o.active))c.to='all';
   body.innerHTML=`<div class="cols2"><div class="box"><h3>Сообщение</h3>
@@ -50,11 +58,8 @@ function renderTgCast(body){const c=TG_CAST,news=tgCastNews(),chat={who:'Buhuche
   $('#bc-go',body).onclick=()=>{c.h=c.h.trim();c.t=c.t.trim();if(!setErr(body,'bc-t',c.t?'':'Введите текст'))return;
     const n=tgCastCount(c.to),whom=c.to==='all'?'всем пользователям платформы':`организации «${orgName(c.to)}»`;if(!n)return toast('Некому отправлять: ни у кого из получателей не привязан Telegram','alert',true);
     confirmDlg({title:'Поставить рассылку в очередь?',text:`Сообщение${c.h?` «${esc(c.h)}»`:''} получат ${n} ${plural(n,'пользователь','пользователя','пользователей')} — ${esc(whom)}. Отправленное сообщение отозвать нельзя.`,ok:'Поставить в очередь',run:()=>{
-      for(let i=0;i<Math.min(n,6);i++)TG_LOG.unshift({id:TG_LOG.length+1,at:TODAY+' '+bishkekNow().hm,to:'получатель '+(i+1),org:c.to==='all'?'Все':orgName(c.to),kind:'Объявление',st:'Ожидает',tries:0,err:''});
-      log('tg','cast',`Рассылка${c.h?` «${c.h}»`:''}: ${whom}, получателей — ${n}${c.img?', с картинкой':''}`);
-      // Колокольчик (пакет 16.11.2026, блок 3): в макете — сотрудникам демо-организации, если рассылка им; и тем, у кого Telegram не привязан.
-      // Рассылка с «Подробнее» на новость второй строки к строке этой новости не даёт (приёмка «Колокольчик против Telegram»)
-      if((c.to==='all'||orgName(c.to)===ORG.name)&&!String(c.more||'').startsWith('news:')){const k=bellOnce('broadcast');EMP.filter(e=>e.active!==false).forEach(e=>bellPut(e.id,{kind:'other',ev:'broadcast',text:`Сообщение платформы: ${c.h||c.t.replace(/\s+/g,' ').slice(0,200)}`,key:k}))}
-      Object.assign(c,{h:'',t:'',more:'',video:'',img:null});renderTgCast(body);toast(`В очереди: ${n} ${plural(n,'сообщение','сообщения','сообщений')}`,'tg');
-      setTimeout(()=>{TG_LOG.forEach(x=>{if(x.kind==='Объявление'&&x.st==='Ожидает'){x.st='Отправлено';x.tries=1}})},2500)}})};
+      const ap=c.ai&&AI_PROPS.find(x=>x.id===c.ai);delete c.ai;if(ap&&aiPropSt(ap)!=='wait')return toast('Это предложение ИИ уже отправлено или закрыто. Нужна новая рассылка — нажмите ещё раз','info',true);tgCastSend(c);
+      // Предложение ИИ, которое дополнили картинкой здесь, закрывается вместе с отправкой
+      if(ap&&aiPropSt(ap)==='wait'){Object.assign(ap.rows[0],{to:c.to,h:c.h,t:c.t,n,ok:1,at:nowStamp()});aiPropDone(ap);aiWrite({sec:'cast',q:`Предложение: ${ap.title}`,args:'Отправлено из «Рассылки»',rows:n,res:'Принято на сайте',ans:{t:`${c.h}\n${c.t}`},open:{k:'prop',id:ap.id}})}
+      Object.assign(c,{h:'',t:'',more:'',video:'',img:null});renderTgCast(body);toast(`В очереди: ${n} ${plural(n,'сообщение','сообщения','сообщений')}`,'tg');}})};
 }

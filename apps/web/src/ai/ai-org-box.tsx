@@ -26,6 +26,8 @@ import { tabHref } from '../shell/modules';
 import { AiCan } from './ai-can';
 import { aiConnectionsQuery } from './ai-data';
 import { DayLimit, type AiPolicySave } from './ai-acts';
+import { AiTestTag } from './ai-test';
+import { AiVideoLinks } from './ai-video';
 
 /**
  * «Моя организация» → «Настройки» → «Подключение ИИ» (доработки 25.12.2026, П1; прототип v221 `aiOrgBox`,
@@ -83,9 +85,10 @@ export function AiOrgBox({
         {info.data && !info.data.platformOn ? (
           <Note tone="warn">{t('ai.org.platform_off')}</Note>
         ) : null}
+        <AiVideoLinks />
         {own && policy.aiEnabled && info.data ? (
           <>
-            <AiAddress url={info.data.url} />
+            <AiAddress url={info.data.url} test={info.data.test} />
             <AiOrgSettings policy={policy} busy={busy} save={saveAccess} />
             <div data-ai-cns="" className="flex flex-col gap-2 border-t border-line pt-3">
               <b className="text-[13px]">{t('ai.org.conns')}</b>
@@ -127,7 +130,7 @@ export function AiOrgBox({
 
 /**
  * Общее для всей организации (версия 222, П1; прототип v222 `aiSetHtml`): что ИИ может читать и менять, задают
- * в правах роли; здесь — ссылка туда, режим «Делать сразу» и предел в день.
+ * в правах роли; здесь — ссылка туда, режим «Делать сразу», одобрение в чате (версия 224, П1) и предел в день.
  */
 function AiOrgSettings({
   policy,
@@ -164,6 +167,17 @@ function AiOrgSettings({
       >
         <Hint>{t('ai.acc.fast_hint')}</Hint>
       </CheckRow>
+      <CheckRow
+        data-ai-org-chat=""
+        checked={policy.aiChat}
+        disabled={busy}
+        onChange={(on) =>
+          void save({ aiChat: on }, t(on ? 'ai.chat.switch_on' : 'ai.chat.switch_off'))
+        }
+        label={t('ai.chat.switch')}
+      >
+        <Hint>{t('ai.chat.switch_x')}</Hint>
+      </CheckRow>
       <DayLimit key={policy.aiDayLimit} value={policy.aiDayLimit} busy={busy} save={save} />
     </div>
   );
@@ -172,10 +186,13 @@ function AiOrgSettings({
 /** Адрес, который вставляют в Claude, с кнопкой «Скопировать адрес» (прототип `.ai-url`). */
 export function AiAddress({
   url,
+  test,
   hint = true,
   admin = false,
 }: {
   url: string;
+  /** Тестовый стенд: жёлтая метка у адреса. */
+  test: boolean;
   hint?: boolean;
   /** Администратору платформы — только Claude (docs/deviations.md п. О-242). */
   admin?: boolean;
@@ -192,6 +209,7 @@ export function AiAddress({
         <span data-ai-url="" className="min-w-0 grow font-mono text-[13.5px] wrap-anywhere">
           {url}
         </span>
+        {test ? <AiTestTag /> : null}
         <button
           type="button"
           className={buttonClass('default', 'sm')}

@@ -9,7 +9,7 @@ import { apiError } from '../../errors';
 import { subscriptionToday } from '../../subscription-access';
 import type { AppFetch } from './dispatch';
 import { chatApproval } from './chat-approve';
-import { mcpResource, resourceMetadataUrl, siteOrigin } from './oauth';
+import { isTestStand, mcpResource, resourceMetadataUrl, serverTitle, siteOrigin } from './oauth';
 import { registerAiPrompts } from './prompts';
 import { runAiTool, textsOf } from './run-tool';
 import { AI_TOOLS } from './tools';
@@ -57,9 +57,15 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
       const t = await textsOf(deps);
       const chat = chatApproval(deps, caller);
       const server = new McpServer(
-        { name: 'buhuchet', title: 'Buhuchet.kg', version: deps.config.APP_VERSION },
+        { name: 'buhuchet', title: serverTitle(deps), version: deps.config.APP_VERSION },
         {
-          instructions: t(caller.isPlatformAdmin ? 'ai.mcp.about_admin' : 'ai.mcp.about'),
+          instructions: [
+            isTestStand(deps) ? t('ai.mcp.test') : '',
+            t(caller.isPlatformAdmin ? 'ai.mcp.about_admin' : 'ai.mcp.about'),
+            t('ai.mcp.approve'),
+          ]
+            .filter(Boolean)
+            .join(' '),
           // Об изменении списков не сообщаем: иначе Claude держит открытым поток ожидания (LISTEN ниже).
           capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
           // Состояние окна одобрения: подпись, срок, тот же человек и подключение (версия 224, П1).
@@ -75,7 +81,7 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             description: tool.description,
             inputSchema: openInput(tool.input),
             annotations: {
-              readOnlyHint: !(tool.write || tool.act),
+              readOnlyHint: !(tool.write || tool.act || tool.shows),
               destructiveHint: false,
               openWorldHint: false,
             },
@@ -84,9 +90,12 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             const answered = await chat.answer(ctx, tool);
             if (answered) return answered;
             const { text, failed, waits } = await runAiTool(deps, fetchApp, caller, tool, args);
-            const window = waits ? await chat.ask(waits, ctx, tool) : null;
-            if (window) return window;
-            return { content: [{ type: 'text' as const, text }], isError: failed };
+            const asked = waits ? await chat.ask(waits, ctx, tool) : null;
+            if (asked && 'window' in asked) return asked.window;
+            const full = asked
+              ? `${text}\n\n${t('ai.chat.no_window', { почему: asked.why })}`
+              : text;
+            return { content: [{ type: 'text' as const, text: full }], isError: failed };
           },
         );
       }

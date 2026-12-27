@@ -181,13 +181,12 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
   const tx: Texts = await dictionary(page.request);
-  // Пока ИИ выключен, блока в профиле нет.
-  const seen = page.waitForResponse((r) => r.url().endsWith('/api/ai/mine'));
+  // Пока ИИ выключен, в профиле — причина и статья вместо кнопки (версия 224, П3).
   await page.goto('/app/home/today?profile=1');
-  await seen;
   const profile = page.getByRole('dialog', { name: tx['profile.title']! });
   await expect(profile.locator('[data-profile-telegram]')).toBeVisible();
-  await expect(profile.locator('[data-profile-ai]')).toHaveCount(0);
+  await expect(profile.locator('[data-profile-ai="off"] [data-ai-article]')).toBeVisible();
+  await expect(profile.locator('[data-profile-ai-open]')).toHaveCount(0);
 
   await setPolicy(page.request, origin, {
     aiEnabled: true,
@@ -248,7 +247,7 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
   }
 });
 
-test('(доработки 25.12.2026, сценарий 1) право «Подключать свой ИИ»: у сотрудника без права блока «Мой ИИ» нет, владелец дал право роли — блок появился', async ({
+test('(доработки 25.12.2026, сценарий 1) право «Подключать свой ИИ»: у сотрудника без права в «Мой ИИ» причина вместо кнопки, владелец дал право роли — кнопка появилась', async ({
   page,
   baseURL,
   playwright,
@@ -284,7 +283,8 @@ test('(доработки 25.12.2026, сценарий 1) право «Подк�
       await expect(profile.locator('[data-profile-telegram]')).toBeVisible();
     };
     await open();
-    await expect(profile.locator('[data-profile-ai]')).toHaveCount(0);
+    await expect(profile.locator('[data-profile-ai="off"]')).toBeVisible();
+    await expect(profile.locator('[data-profile-ai-open]')).toHaveCount(0);
 
     const role = (await (await owner.get(`/api/roles/${roleId}`, { maxRetries: 2 })).json()) as {
       version: number;

@@ -7,7 +7,7 @@ import { useId, useState } from 'react';
 import { useT } from '../l10n/provider';
 
 export type AiPolicySave = (
-  patch: Pick<UpdateOrgPolicyRequest, 'aiFast' | 'aiDayLimit'>,
+  patch: Pick<UpdateOrgPolicyRequest, 'aiFast' | 'aiChat' | 'aiDayLimit'>,
   done: string,
 ) => Promise<void>;
 

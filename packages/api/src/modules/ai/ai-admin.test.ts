@@ -485,6 +485,12 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
       .limit(1);
     expect(row!.changes).toEqual([{ field: 'fast', from: false, to: true }]);
     expect((await summary()).fast).toBe(true);
+    // Одобрение в чате: свой выключатель администраторов, сначала включён.
+    expect((await summary()).chat).toBe(true);
+    expect((await setting({ k: 'chat', v: false }, undefined, owner)).status).toBe(403);
+    const off = await setting({ k: 'chat', v: false });
+    expect(AiAdminSummary.parse(await off.json())).toMatchObject({ chat: false, fast: true });
+    expect((await setting({ k: 'chat', v: true })).status).toBe(200);
   });
 
   it('главный выключатель останавливает всех и возвращает прежние подключения', async () => {

@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
 import { AiCan } from './ai-can';
+import { AiTestTag } from './ai-test';
 
 /** Почему окна нет: просьба не от Claude и не от ChatGPT, слишком часто — или причина словами из API. */
 export type ConnectProblem = 'client' | 'busy' | 'sub';
@@ -112,6 +113,11 @@ function Consent({ req, consent }: { req: string; consent: AiConsent }) {
           <Hint>{consent.orgName ?? t('ai.consent.admin')}</Hint>
         </div>
       </div>
+      {consent.test ? (
+        <Note tone="warn">
+          <AiTestTag /> {t('ai.test.consent', ai)}
+        </Note>
+      ) : null}
       {consent.stop ? (
         <Note tone="bad" alert>
           {consent.stop}

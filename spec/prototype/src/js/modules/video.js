@@ -171,7 +171,8 @@ function vidRoute(){const x=/^#video\/([\w-]+)$/.exec(location.hash);if(!x)retur
   if(S.loggedIn===false){VID.pend=id;return false}setTimeout(()=>vidOpen(id),60);return false}
 function vidPendGo(){if(!VID.pend||S.loggedIn===false)return;const id=VID.pend;VID.pend=null;setTimeout(()=>{go('kb','video');setTimeout(()=>vidOpen(id),80)},120)}
 // Кнопка «▶ <название> · 3:25» в тексте статьи и новости
-function vidMdBtn(id,lab){const v=vidById(id);return `<button type="button" class="md-vid" data-vopen="${esc(id)}">${ic('pl','sm')}<span>${v?esc(v.t):lab||'Видео'}${v&&v.dur?' · '+vidT(v.dur):''}</span></button>`}
+// Видео, которого нет или которое человеку закрыто, в статье и новости не показывается: кнопка без видео только сбивает
+function vidMdBtn(id,lab){const v=vidById(id);if(!v||S.loggedIn!==false&&!isAdmin()&&!vidOk(v))return '';return `<button type="button" class="md-vid" data-vopen="${esc(id)}">${ic('pl','sm')}<span>${v?esc(v.t):lab||'Видео'}${v&&v.dur?' · '+vidT(v.dur):''}</span></button>`}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-vopen],[data-vall]');if(!b)return;e.preventDefault();
   if(b.dataset.vopen){const t=b.dataset.vat;vidOpen(b.dataset.vopen,t==null||t===''?{}:{start:+t});return}
   const mod=b.dataset.vall;MODALS.slice().forEach(m=>m.close());VID.vf=mod;go('kb','video',{mod:{type:'enum',vals:[kbModT(mod)]}})});

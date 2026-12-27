@@ -199,6 +199,7 @@ export interface AiPlatformPatch {
   enabled?: boolean;
   access?: AiAdminAccess;
   fast?: boolean;
+  chat?: boolean;
 }
 
 /**
@@ -208,7 +209,7 @@ export interface AiPlatformPatch {
 export async function updateAiPlatform(
   tx: Tx,
   version: number,
-  patchOf: (now: { enabled: boolean; access: AiAdminAccess; fast: boolean }) => {
+  patchOf: (now: { enabled: boolean; access: AiAdminAccess; fast: boolean; chat: boolean }) => {
     patch: AiPlatformPatch;
     changes: HistoryChange[];
   },

@@ -139,6 +139,10 @@ export interface AiProposalKind {
   undo?: AiKindUndo;
   /** Ячейки для окна, если в ответ Claude и в журнал уходят скрытые: прежние телефон и почта (П15). */
   windowCells?(line: AiProposalLineRow): string[];
+  /** Ячейки для окна в чате: прежние телефон и почта — словом, новые — как есть (версия 224, П1). */
+  chatCells?(line: AiProposalLineRow, t: Tr): string[];
+  /** Одобряют только на сайте: нужна форма, второй шаг или готовый вид; ключ словаря — почему. */
+  site?: string;
   /** Своими словами в ответе Claude: у нового контрагента открывается форма, а не «Было / Станет» (П15). */
   made?(draft: ProposalDraft, t: Tr): { text: string; link: string };
   /** Что открывает записанная строка. */
@@ -317,6 +321,8 @@ async function applyLines(
   kind: AiProposalKind,
   p: AiProposalRecord,
   ids: ReadonlySet<string>,
+  /** Что человек видел в окне чата: не показанная там строка ждёт дальше, а не отклоняется. */
+  shown?: ReadonlySet<string>,
 ): Promise<Applied> {
   const now = ctx.deps.clock.now();
   const waiting = p.lines.filter((l) => l.state === 'wait');
@@ -333,7 +339,8 @@ async function applyLines(
   const wanted = rows.filter((r) => ids.has(r.line.id) && !r.check.why && !r.check.need);
   const room = wanted.length ? await dayRoom(ctx, { lock: true }) : 0;
   const held = new Set(wanted.slice(room).map((r) => r.line));
-  const byForm = rows.some((r) => r.check.need && !r.check.why);
+  const unseen = (r: (typeof rows)[number]) => !!shown && !shown.has(r.line.id) && !r.check.why;
+  const later = rows.some((r) => (r.check.need && !r.check.why) || unseen(r));
   out.held = held.size;
   const order = rows.sort((a, b) => (a.line.entityId ?? '').localeCompare(b.line.entityId ?? ''));
   for (const { line, check } of order) {
@@ -344,7 +351,7 @@ async function applyLines(
       marks.push({ line, state: check.changed ? 'changed' : 'failed', note: check.why });
       continue;
     }
-    if (check.need) continue;
+    if (check.need || unseen({ line, check })) continue;
     if (!picked) {
       marks.push({ line, state: 'rejected' });
       continue;
@@ -376,7 +383,7 @@ async function applyLines(
       undo: m.undo ?? null,
     });
   }
-  await (held.size || byForm
+  await (held.size || later
     ? setAiProposal(ctx.tx, p.id, 'wait', now, { direct: false })
     : setAiProposal(ctx.tx, p.id, 'done', now));
   const ord = new Map(p.lines.map((l, i) => [l.id, i]));
@@ -424,8 +431,10 @@ export async function requireProposal(
 const limitWhy = (caller: AiCaller, held: number, t: Tr) =>
   t('ai.prop.limit_wait', { n: caller.dayLimit, ждут: held });
 
-/** Где решили: кнопкой на сайте или окном в чате (версия 224, П1). */
-export type AiDecisionPlace = 'site' | 'chat';
+/** Решили окном в чате, а не кнопкой на сайте (версия 224, П1): какие строки человек там видел. */
+export interface AiChatDecision {
+  shown: readonly string[];
+}
 
 /** «Принять»: отмеченные строки. Второе нажатие ждёт первое и ничего не меняет. */
 export async function acceptProposal(
@@ -434,7 +443,7 @@ export async function acceptProposal(
   kindOf: (code: string) => AiProposalKind | undefined,
   id: string,
   lineIds: readonly string[],
-  where: AiDecisionPlace = 'site',
+  chat?: AiChatDecision,
 ): Promise<{ written: number; why: string | null; left: string[] }> {
   const t = await textsOf(deps);
   const { kind } = await inCallerContext(deps, caller, (tx) => requireProposal(tx, id, kindOf));
@@ -449,7 +458,13 @@ export async function acceptProposal(
       if (aiProposalOver(p, deps.clock.now())) {
         return { result: { written: 0, why: t('ai.prop.over'), left: [] }, queued: [] };
       }
-      const applied = await applyLines(contextOf(deps, tx, caller, t), kind, p, new Set(lineIds));
+      const applied = await applyLines(
+        contextOf(deps, tx, caller, t),
+        kind,
+        p,
+        new Set(lineIds),
+        chat && new Set(chat.shown),
+      );
       // Отмеченные, но не записанные — с причиной: в чате таблицы с причинами нет.
       const left = applied.left.map((l) => `${l.line.cells[0] ?? ''} — ${l.why}`);
       if (!applied.done.length) {
@@ -460,8 +475,8 @@ export async function acceptProposal(
       }
       await logDecision(tx, caller, p, kind, {
         title: t('ai.prop.log.title', { что: p.title }),
-        args: t(where === 'chat' ? 'ai.prop.log.accept_chat' : 'ai.prop.log.accept'),
-        result: 'accepted',
+        args: t(chat ? 'ai.prop.log.accept_chat' : 'ai.prop.log.accept'),
+        result: chat ? 'accepted_chat' : 'accepted',
         rows: applied.done.length,
         answer: appliedAnswer(kind, p, applied.done, t),
         open: appliedOpen(kind, p, applied.done),
@@ -541,7 +556,7 @@ export async function rejectProposal(
   caller: AiCaller,
   kindOf: (code: string) => AiProposalKind | undefined,
   id: string,
-  where: AiDecisionPlace = 'site',
+  chat?: AiChatDecision,
 ): Promise<boolean> {
   const t = await textsOf(deps);
   return inCallerContext(deps, caller, async (tx) => {
@@ -557,11 +572,7 @@ export async function rejectProposal(
     await logDecision(tx, caller, p, kind, {
       title: t('ai.prop.log.title', { что: p.title }),
       args: t(
-        where === 'chat'
-          ? 'ai.prop.log.reject_chat'
-          : some
-            ? 'ai.prop.log.reject_rest'
-            : 'ai.prop.log.reject',
+        chat ? 'ai.prop.log.reject_chat' : some ? 'ai.prop.log.reject_rest' : 'ai.prop.log.reject',
       ),
       result: 'rejected',
       answer: {
@@ -659,6 +670,7 @@ export async function propose(
       rows: n,
       links: link(id, own?.link ?? (kind.steps ? 'ai.prop.link_msg' : 'ai.prop.link')),
       open: { k: 'prop', id },
+      waits: id,
       result: 'proposal',
     };
   }
@@ -696,6 +708,7 @@ export async function propose(
       rows: 0,
       links: link(id, 'ai.prop.link'),
       open: { k: 'prop', id },
+      waits: id,
       result: 'proposal',
     };
   }
@@ -733,6 +746,8 @@ export async function proposalView(
     ctx: AiKindContext,
     p: AiProposalRecord,
   ) => Promise<Map<string, NonNullable<AiProposal['lines'][number]['message']>>>,
+  /** Ячейки для окна в чате: туда прежние телефон и почта не уходят. */
+  { chat = false }: { chat?: boolean } = {},
 ): Promise<AiProposal> {
   const t = await textsOf(deps);
   const now = deps.clock.now();
@@ -758,8 +773,11 @@ export async function proposalView(
       const m = messages?.get(lineId);
       return m ? (closed ? { ...m, recipients: [] } : m) : null;
     };
+    const cellsOf = (l: AiProposalLineRow) =>
+      (chat ? kind.chatCells?.(l, t) : kind.windowCells?.(l)) ?? l.cells;
     return {
       id: p.id,
+      no: p.no,
       kind: p.kind,
       steps: kind.steps ?? false,
       title: p.title,
@@ -778,7 +796,7 @@ export async function proposalView(
       lines: p.lines.map((l) => ({
         id: l.id,
         // Телефон и почта (П15) — только у строки, которую человек сейчас может принять.
-        cells: (whyOf.get(l.id) === null && waits && !stop && kind.windowCells?.(l)) || l.cells,
+        cells: whyOf.get(l.id) === null && waits && !stop ? cellsOf(l) : l.cells,
         state: l.state,
         why: whyOf.has(l.id) && waits ? whyOf.get(l.id)! : l.note,
         need: whyOf.get(l.id) ? null : (needOf.get(l.id) ?? null),

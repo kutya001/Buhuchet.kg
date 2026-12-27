@@ -190,6 +190,8 @@ export const OrgPolicy = z.object({
   aiFast: z.boolean(),
   aiActs: AiActsSchema,
   aiDayLimit: z.number().int(),
+  /** «Одобрять изменения прямо в чате» (версия 224, П1): сначала включено, меняет только владелец. */
+  aiChat: z.boolean(),
   /**
    * «Час напоминаний», ЧЧ:ММ по Бишкеку: в этот час каждый день уходят напоминания о сроках, недельная
    * сводка (в свой день) и сводка дня в общий чат (блок «Telegram-уведомления», прототип v111).
@@ -287,6 +289,7 @@ export const UpdateOrgPolicyRequest = z.object({
   /** «Что ИИ может менять» целиком и предел записанных строк на сотрудника в сутки. */
   aiActs: AiActsSchema.optional(),
   aiDayLimit: AiDayLimitSchema.optional(),
+  aiChat: z.boolean().optional(),
   digestTime: NoticeTime.optional(),
   /** День недельной сводки, 1–7 (понедельник … воскресенье). */
   weekDay: z.number().int().min(1).max(7).optional(),

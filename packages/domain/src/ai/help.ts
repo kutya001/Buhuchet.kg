@@ -98,7 +98,7 @@ export const HELP_PLACES: readonly HelpPlace[] = [
   {
     id: 'org_ai',
     words:
-      'подключение ии выключить включить запретить предел изменений делать сразу владелец claude',
+      'подключение ии выключить включить запретить предел изменений делать сразу одобрять в чате окно владелец claude',
     module: 'org',
     tab: 'settings',
     article: 'a_ai',

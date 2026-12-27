@@ -32,7 +32,7 @@ import { apiFail } from '../../errors';
 import { orgContextOf, requireEmployee } from '../../middleware/access';
 import { error } from '../org/profile';
 import { connectionOf } from './connections';
-import { mcpResource } from './oauth';
+import { isTestStand, mcpResource } from './oauth';
 import { aiDayStart } from './proposals';
 import { permissionNames, textsOf } from './run-tool';
 import { AI_STOP_KEYS, sectionStopText } from './tool';
@@ -109,6 +109,7 @@ export const mineHandler =
     return c.json(
       {
         url: mcpResource(deps),
+        test: isTestStand(deps),
         stop: stop && t(AI_STOP_KEYS[stop]),
         fast: (policy?.aiFast ?? false) && mode.fast,
         fastAllowed: policy?.aiFast ?? false,

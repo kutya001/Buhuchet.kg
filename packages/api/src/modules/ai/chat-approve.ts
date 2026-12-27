@@ -1,6 +1,13 @@
-import { aiConnectionHost, queryTimedOut, takeRateLimit, type AiCaller } from '@buhuchet/db';
-import { AI_RATE_PER_MINUTE } from '@buhuchet/domain';
-import { AiProposalAccept } from '@buhuchet/shared';
+import {
+  aiConnectionHost,
+  aiPlatformSettings,
+  getOrgPolicy,
+  queryTimedOut,
+  takeRateLimit,
+  type AiCaller,
+} from '@buhuchet/db';
+import { AI_RATE_PER_MINUTE, formatDateRu } from '@buhuchet/domain';
+import { AiProposalAccept, type AiProposal } from '@buhuchet/shared';
 import { hkdfSync } from 'node:crypto';
 import {
   createRequestStateCodec,
@@ -10,6 +17,7 @@ import {
   type ServerContext,
 } from '@modelcontextprotocol/server';
 import type { ApiDeps } from '../../deps';
+import { isTestStand, serverTitle, siteOrigin } from './oauth';
 import { proposalKindOf as kindOf } from './proposal-kinds';
 import {
   acceptProposal,
@@ -19,28 +27,26 @@ import {
   rejectProposal,
 } from './proposals';
 import { AI_CALLS, AI_REFUSAL_LOG, callerName, logAi, textsOf } from './run-tool';
-import type { AiTool } from './tool';
+import type { AiTool, Tr } from './tool';
 
 /*
- * Одобрение предложения окном в чате (версия 224, П1; этап 0 — проба на стенде): сервер отвечает на вызов
+ * Одобрение предложения окном в чате (версия 224, П1; прототип `modules/ai-approve.js`): сервер отвечает на вызов
  * инструмента «нужен ответ человека», программа Claude показывает строки с галочками и присылает нажатие. Ответ
  * приходит от программы, а не от модели, и пишется тем же `acceptProposal`, что «Принять» на сайте: права,
  * доступы, версии и предел дня проверяются заново. Слово «окей» сюда не попадает.
  */
 
-/** Среды пробы: на рабочем сайте её нет. */
-const PROBE_ENVS: ReadonlySet<string> = new Set(['local', 'test', 'staging']);
-/** Проба: только задачи. ОТКЛОНЕНИЕ: docs/deviations.md#И4-1 */
-const PROBE_KINDS: ReadonlySet<string> = new Set(['tasks']);
-/** Больше строк или длиннее текст в окне не прочитать — такое принимают на сайте. */
+/** Больше строк или длиннее текст в окне не прочитать — такое принимают на сайте (прототип `AIW_ROWS`, `AIW_TEXT`). */
 const LINES_MAX = 20;
+const TEXT_MAX = 1500;
 const LABEL_MAX = 300;
-const MESSAGE_MAX = 1000;
+/** Заголовок, число строк, подсказки и что не вошло — без текста самих строк. */
+const NOTES_MAX = 1000;
 /** Claude ждёт ответа около полутора минут; запас — на медленную сеть. */
 const TTL_SECONDS = 600;
 /**
  * Узел, куда вернулся вход: подключения на свой компьютер (Claude Code) окна не получают — ответить может и сама
- * программа. Кто нажал, сервер доказать не может: важное этим окном не открывать без проверки на стенде.
+ * программа. Кто нажал, сервер доказать не может. ОТКЛОНЕНИЕ: docs/deviations.md#И4-1
  */
 const CHAT_HOSTS: ReadonlySet<string> = new Set(['claude.ai', 'claude.com', 'chatgpt.com']);
 const CLAUDE_CODE = /claude[-_ ]?code/i;
@@ -84,15 +90,33 @@ function canShowForm(ctx: ServerContext): boolean {
   return !!e && (!!e.form || !e.url);
 }
 
-/** Текст строки — данные: без невидимых знаков и разделителя столбцов, иначе строку прочтут неверно. */
+/** Текст строки — данные: без невидимых знаков и наших разделителей, иначе строку прочтут неверно. */
 const clean = (s: string) =>
   s
     .replace(/[\p{C}\s]+/gu, ' ')
     .replaceAll('·', ',')
+    .replaceAll('→', '-')
     .trim();
 
+/** «ОсОО «Ак», Телефон: было → стало · Причина: …»; у нового — ячейки с названиями столбцов. */
+export function chatLineText(
+  p: Pick<AiProposal, 'head' | 'diff'>,
+  given: readonly string[],
+): string {
+  const cells = given.map(clean);
+  const named = (from: number) =>
+    cells.slice(from).map((c, i) => `${p.head[from + i] ?? ''}: ${c}`);
+  return (
+    p.diff
+      ? [`${cells.slice(0, 2).join(', ')}: ${cells[2]} → ${cells[3]}`, ...named(4)]
+      : [cells[0], ...named(1)]
+  ).join(' · ');
+}
+
+/** Окно вместо ответа инструмента или почему его нет; `null` — сказать нечего (сбой). */
+type Asked = { window: InputRequiredResult } | { why: string } | null;
+
 export function chatApproval(deps: ApiDeps, caller: AiCaller) {
-  const on = PROBE_ENVS.has(deps.config.APP_ENV) && !caller.isPlatformAdmin;
   const codec = createRequestStateCodec<ChatState>({
     key: new Uint8Array(
       hkdfSync('sha256', deps.config.CRON_SECRET, 'buhuchet:ai-chat', 'approve', 32),
@@ -109,48 +133,90 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     await deps.errors?.capture(err, { method: 'AI', path: tool.name, requestId: '' });
   }
 
-  async function windowOf(id: string, ctx: ServerContext, tool: AiTool) {
-    if (!on || !canShowForm(ctx)) return null;
-    const host = await inCallerContext(deps, caller, (tx) =>
-      aiConnectionHost(tx, caller.connectionId),
-    );
-    if (!host || !CHAT_HOSTS.has(host)) return null;
-    const p = await proposalView(deps, caller, kindOf, id);
-    const plain = p.lines.every((l) => l.state === 'wait' && !l.why && !l.need);
-    if (!PROBE_KINDS.has(p.kind) || p.steps || p.stop || p.limit || p.hints.length || !plain) {
-      return null;
-    }
-    const options = p.lines.map((l) => ({
-      const: l.id,
-      title: l.cells.map((c, i) => (i ? `${p.head[i] ?? ''}: ${clean(c)}` : clean(c))).join(' · '),
+  const linkOf = (id: string) => `${siteOrigin(deps)}/app?ai=${id}`;
+
+  /** Узел подключения и переключатель «Одобрять изменения прямо в чате» — на сейчас. */
+  const settings = () =>
+    inCallerContext(deps, caller, async (tx) => ({
+      host: await aiConnectionHost(tx, caller.connectionId),
+      on: caller.orgId
+        ? ((await getOrgPolicy(tx, caller.orgId))?.aiChat ?? false)
+        : (await aiPlatformSettings(tx)).chat,
     }));
+
+  /** Почему этот вид одобряют на сайте: и до показа окна, и когда на него ответили. */
+  function siteOnly(kind: string, on: boolean, t: Tr): string | null {
+    const site = kindOf(kind)?.site;
+    if (site) return t(site);
+    if (on) return null;
+    return t(caller.isPlatformAdmin ? 'ai.chat.site.off_admin' : 'ai.chat.site.off');
+  }
+
+  async function windowOf(id: string, ctx: ServerContext, tool: AiTool): Promise<Asked> {
     const t = await textsOf(deps);
-    // «Не вошло: …» человек видит до одобрения.
-    const message = [
-      t('ai.chat.ask', { что: clean(p.title), n: options.length }),
-      clean(p.note ?? ''),
-    ]
-      .filter(Boolean)
-      .join(' ');
-    if (
-      options.length > LINES_MAX ||
-      message.length > MESSAGE_MAX ||
-      options.some((o) => o.title.length > LABEL_MAX)
-    ) {
-      return null;
+    const { host, on } = await settings();
+    const p = await proposalView(deps, caller, kindOf, id, undefined, { chat: true });
+    if (p.state !== 'wait' && p.state !== 'text') return { why: t('ai.prop.over') };
+    if (p.stop) return { why: p.stop };
+    const site = siteOnly(p.kind, on, t);
+    if (site) return { why: site };
+    if (!canShowForm(ctx) || !host || !CHAT_HOSTS.has(host)) {
+      return { why: t('ai.chat.site.program') };
     }
-    const lines = options.map((o) => o.const);
-    return inputRequired({
+    const waiting = p.lines.filter((l) => l.state === 'wait');
+    if (waiting.length > LINES_MAX) return { why: t('ai.chat.site.many', { n: LINES_MAX }) };
+    if (p.limit && !p.limit.left) return { why: t('ai.prop.limit_out', { max: p.limit.max }) };
+    const shown = waiting.filter((l) => !l.why && !l.need);
+    const forms = waiting.filter((l) => l.need);
+    const stale = waiting.filter((l) => l.why);
+    if (!shown.length) {
+      const why = forms[0]?.need?.text ?? stale[0]?.why ?? '';
+      return { why: t('ai.chat.site.lines', { что: why }) };
+    }
+    const texts = shown.map((l) => chatLineText(p, l.cells));
+    // Одну длинную строку (ответ на запрос, новость) показывает сам текст окна: у галочки — только название.
+    const long = texts.some((x) => x.length > LABEL_MAX);
+    const notes = [
+      t(isTestStand(deps) ? 'ai.chat.head_test' : 'ai.chat.head', {
+        сервер: serverTitle(deps),
+        что: t(`ai.chat.do.${p.kind}`),
+      }),
+      t('ai.chat.ask', { что: clean(p.title), n: shown.length }),
+      // «Не вошло: …» человек видит до одобрения.
+      clean(p.note),
+      ...p.hints.map(clean),
+      p.limit ? t('ai.prop.limit_left', p.limit) : '',
+      forms.length ? t('ai.chat.forms', { n: forms.length }) : '',
+      stale.length
+        ? t('ai.prop.fast_left', {
+            что: stale.map((l) => `${clean(l.cells[0] ?? '')} — ${l.why}`).join('; '),
+          })
+        : '',
+    ].filter(Boolean);
+    if (
+      texts.join('').length > TEXT_MAX ||
+      notes.join('').length > NOTES_MAX ||
+      (long && shown.length > 1)
+    ) {
+      return { why: t('ai.chat.site.long') };
+    }
+    const lines = shown.map((l) => l.id);
+    const window = inputRequired({
       inputRequests: {
         [ASK]: inputRequired.elicit({
-          message,
+          message: [...notes, ...(long ? texts : [])].join('\n'),
           requestedSchema: {
             type: 'object',
             properties: {
               [FIELD]: {
                 type: 'array',
                 title: t('ai.chat.lines'),
-                items: { anyOf: options },
+                items: {
+                  anyOf: shown.map((l, i) => ({
+                    const: l.id,
+                    title: long ? clean(l.cells[0] ?? '').slice(0, LABEL_MAX) : texts[i]!,
+                  })),
+                },
                 default: lines,
               },
             },
@@ -160,6 +226,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       },
       requestState: await codec.mint({ id, tool: tool.name, lines }, ctx),
     });
+    return { window };
   }
 
   async function decide(state: ChatState, ctx: ServerContext, tool: AiTool): Promise<Decision> {
@@ -168,42 +235,57 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       const { ok } = await takeRateLimit(deps.db, AI_REFUSAL_LOG, caller.userId);
       return { text: t('ai.stop.rate', { n: AI_RATE_PER_MINUTE }), failed: true, log: ok };
     }
-    const link = `${new URL(deps.config.APP_BASE_URL).origin}/app?ai=${state.id}`;
+    const link = linkOf(state.id);
+    const nothing = (why: string | null): Decision => ({
+      text: [t('ai.prop.log.nothing'), why, link].filter(Boolean).join('\n'),
+      failed: true,
+      log: true,
+    });
+    const view = () => proposalView(deps, caller, kindOf, state.id);
     const waits = async (): Promise<Decision> => {
-      const p = await proposalView(deps, caller, kindOf, state.id);
-      return { text: p.state === 'wait' ? t('ai.chat.waits', { адрес: link }) : t('ai.prop.over') };
+      const p = await view();
+      return {
+        text:
+          p.state === 'wait'
+            ? t('ai.chat.waits', { no: p.no, дата: formatDateRu(p.till), адрес: link })
+            : t('ai.prop.over'),
+      };
     };
     const given = inputResponse(ctx.mcpReq.inputResponses, ASK);
-    if (!on || state.tool !== tool.name || given.kind !== 'elicit' || given.action === 'cancel') {
+    if (state.tool !== tool.name || given.kind !== 'elicit' || given.action === 'cancel') {
       return waits();
     }
+    const chat = { shown: state.lines };
     if (given.action === 'decline') {
-      const done = await rejectProposal(deps, caller, kindOf, state.id, 'chat');
-      return { text: t(done ? 'ai.chat.rejected' : 'ai.prop.over') };
+      const done = await rejectProposal(deps, caller, kindOf, state.id, chat);
+      return done
+        ? { text: t('ai.chat.rejected', { no: (await view()).no }) }
+        : { text: t('ai.prop.over') };
     }
     const picked = AiProposalAccept.safeParse({ lines: given.content?.[FIELD] });
     const lines = picked.success ? picked.data.lines.filter((x) => state.lines.includes(x)) : [];
     if (!lines.length) return waits();
-    const done = await acceptProposal(deps, caller, kindOf, state.id, lines, 'chat');
+    // Пока окно было открыто, владелец мог выключить одобрение в чате.
+    const site = siteOnly((await view()).kind, (await settings()).on, t);
+    if (site) return nothing(site);
+    const done = await acceptProposal(deps, caller, kindOf, state.id, lines, chat);
     const left = done.left.length ? t('ai.prop.fast_left', { что: done.left.join('; ') }) : null;
-    if (!done.written) {
-      const text = [t('ai.prop.log.nothing'), left ?? done.why, link].filter(Boolean).join('\n');
-      return { text, failed: true, log: true };
-    }
-    const { note } = await proposalView(deps, caller, kindOf, state.id);
-    const written = t('ai.chat.written', {
-      n: done.written,
-      из: state.lines.length,
-      адрес: link,
-    });
-    return { text: [written, left, done.why, note].filter(Boolean).join('\n') };
+    if (!done.written) return nothing(left ?? done.why);
+    const after = await view();
+    const forms = after.lines.filter((l) => l.state === 'wait' && l.need).length;
+    const written = t('ai.chat.written', { n: done.written, из: state.lines.length, адрес: link });
+    return {
+      text: [written, left, done.why, forms ? t('ai.chat.forms', { n: forms }) : '', after.note]
+        .filter(Boolean)
+        .join('\n'),
+    };
   }
 
   return {
     verify: codec.verify,
 
-    /** Окно с кнопкой к новому предложению; `null` — показать негде или нельзя, остаётся ссылка на сайт. */
-    async ask(id: string, ctx: ServerContext, tool: AiTool): Promise<InputRequiredResult | null> {
+    /** Окно с кнопкой к предложению; иначе — почему решают на сайте, ссылка туда уже в ответе. */
+    async ask(id: string, ctx: ServerContext, tool: AiTool): Promise<Asked> {
       try {
         return await windowOf(id, ctx, tool);
       } catch (err) {

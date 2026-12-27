@@ -7,7 +7,13 @@ import { dash, describeList, listQuery, moment, page, searchArg, table } from '.
 const day = z.iso.date().optional();
 
 /** Строки решений названы по предложению: в названии бывает текст задачи или имя клиента организации. */
-const DECISIONS: ReadonlySet<AiLogResult> = new Set(['accepted', 'rejected', 'direct', 'sent']);
+const DECISIONS: ReadonlySet<AiLogResult> = new Set([
+  'accepted',
+  'accepted_chat',
+  'rejected',
+  'direct',
+  'sent',
+]);
 
 /**
  * «Журнал ИИ» администратора (П12, решение заказчика 25.12.2026): ИИ получает только строки — кто, когда, что

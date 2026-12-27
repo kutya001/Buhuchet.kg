@@ -72,6 +72,8 @@ export type AiProposalLine = z.infer<typeof AiProposalLine>;
 
 export const AiProposal = z.object({
   id: Uuid,
+  /** «№ 12»: по номеру предложение просят показать снова в чате (версия 224, П1). */
+  no: z.number().int(),
   kind: z.string(),
   /** Решают по шагам: сообщение клиенту. */
   steps: z.boolean(),

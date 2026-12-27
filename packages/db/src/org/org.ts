@@ -77,6 +77,8 @@ export interface OrgPolicyRecord extends OrgPolicy {
   aiFast: boolean;
   aiActs: AiActs;
   aiDayLimit: number;
+  /** «Одобрять изменения прямо в чате» (версия 224, П1). */
+  aiChat: boolean;
   /** Роль по умолчанию для новых сотрудников; null — не выбрана. */
   defaultRoleId: string | null;
   defaultRoleName: string | null;
@@ -201,6 +203,7 @@ export async function getOrgPolicy(tx: Tx, orgId: string): Promise<OrgPolicyReco
     aiFast: s.aiFast,
     aiActs: s.aiActs,
     aiDayLimit: s.aiDayLimit,
+    aiChat: s.aiChat,
     // В базе — time «09:00:00», в интерфейсе — «09:00».
     digestTime: s.digestTime.slice(0, 5),
     weekDay: weekDayOf(r.weekDay),

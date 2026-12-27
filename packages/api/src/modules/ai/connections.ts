@@ -13,7 +13,7 @@ import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
 import { orgContextOf, requireEmployee } from '../../middleware/access';
 import { error } from '../org/profile';
-import { mcpResource } from './oauth';
+import { isTestStand, mcpResource } from './oauth';
 
 /*
  * Подключения (доработки 25.12.2026, П1 и П3): сотрудник видит и отключает свои, владелец — всей
@@ -64,6 +64,7 @@ export const connectionsHandler =
     return c.json(
       {
         url: mcpResource(deps),
+        test: isTestStand(deps),
         platformOn: platform.enabled,
         items: rows.map((r) => connectionOf(r, userId)),
       },

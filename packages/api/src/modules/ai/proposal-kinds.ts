@@ -18,7 +18,7 @@ import { sumsKind } from './tools/propose-sums';
 import { tasksKind } from './tools/propose-tasks';
 
 /** Все виды предложений: новый вид — своя строка здесь, описание — рядом со своим инструментом. */
-const KINDS: readonly AiProposalKind[] = [
+export const KINDS: readonly AiProposalKind[] = [
   sumsKind,
   reportWorkKind,
   reportDoneKind,

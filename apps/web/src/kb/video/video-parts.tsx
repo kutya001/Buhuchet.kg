@@ -147,15 +147,11 @@ export function ItemProgress({ video }: { video: VideoItem }) {
 /** Кнопка «▶ <название> · 3:25» в тексте статьи и новости (прототип `vidMdBtn`). */
 export function VideoMdButton({
   video,
-  label,
   onOpen,
 }: {
-  video: Pick<VideoItem, 'title' | 'duration'> | null;
-  label?: string;
+  video: Pick<VideoItem, 'title' | 'duration'>;
   onOpen: () => void;
 }) {
-  const t = useT();
-  const title = video ? video.title : label || t('video.step_btn');
   return (
     <button
       type="button"
@@ -167,8 +163,8 @@ export function VideoMdButton({
     >
       <Icon name="pl" size="sm" />
       <span>
-        {title}
-        {video?.duration ? ` · ${videoTime(video.duration)}` : ''}
+        {video.title}
+        {video.duration ? ` · ${videoTime(video.duration)}` : ''}
       </span>
     </button>
   );

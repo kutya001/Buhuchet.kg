@@ -110,6 +110,7 @@ const articleInput = (a: { section: string; title: string; html: string }): KbAr
 
 export const articleKind: AiProposalKind = {
   code: 'article',
+  site: 'ai.chat.site.article',
   who: 'admin',
   section: 'kb',
   bell: 'other',
@@ -224,6 +225,7 @@ async function write(
 
 export const dictKind: AiProposalKind = {
   code: 'dict',
+  site: 'ai.chat.site.dict',
   who: 'admin',
   section: 'dicts',
   bell: 'other',

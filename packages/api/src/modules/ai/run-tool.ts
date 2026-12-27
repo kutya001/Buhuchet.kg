@@ -232,7 +232,5 @@ export async function runAiTool(
     lineIds: out.lineIds,
   });
   // Предложение ждёт решения: его можно показать окном в чате (`chat-approve.ts`).
-  return out.result === 'proposal' && out.open?.k === 'prop'
-    ? { ...done, waits: out.open.id }
-    : done;
+  return out.waits ? { ...done, waits: out.waits } : done;
 }

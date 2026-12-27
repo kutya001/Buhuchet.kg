@@ -12,6 +12,7 @@ import type { AiAdminSummary } from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
+  CheckRow,
   ConfirmDialog,
   Hint,
   Icon,
@@ -153,7 +154,7 @@ function MyClaude({ s }: { s: AiAdminSummary }) {
       ) : (
         <Hint>{t('ai.adm.my_none', { n: AI_IDLE_DAYS_ADMIN })}</Hint>
       )}
-      <AiAddress url={s.url} admin />
+      <AiAddress url={s.url} test={s.test} admin />
       <ConfirmDialog
         open={ask !== null}
         onClose={() => setAsk(null)}
@@ -283,6 +284,17 @@ function Mode({ s }: { s: AiAdminSummary }) {
           );
         })}
       </div>
+      <CheckRow
+        data-ai-adm-chat=""
+        checked={s.chat}
+        disabled={busy}
+        onChange={(v) =>
+          void save(s.version, { k: 'chat', v }, v ? 'ai.chat.switch_on' : 'ai.chat.switch_off')
+        }
+        label={t('ai.chat.switch')}
+      >
+        <Hint>{t('ai.chat.switch_adm_x')}</Hint>
+      </CheckRow>
     </Box>
   );
 }

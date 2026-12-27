@@ -108,6 +108,7 @@ const scopeCtx = ({ caller, today }: AiKindContext) => ({
 
 export const cpFeeKind: AiProposalKind = {
   code: 'cp_fee',
+  site: 'ai.chat.site.fee',
   who: 'staff',
   act: 'cp_fee',
   section: 'fee',

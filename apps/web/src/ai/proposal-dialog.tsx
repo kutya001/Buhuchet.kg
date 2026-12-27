@@ -125,6 +125,7 @@ export function ProposalDialog({
       size="mid"
       title={t('ai.prop.window')}
       sub={t('ai.prop.sub', {
+        no: p.no,
         что: p.title,
         ии: p.aiName,
         когда: formatMomentRu(new Date(p.createdAt)),

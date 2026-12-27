@@ -131,7 +131,7 @@ export const AI_MINE_TEXTS = {
   'ai.my.s2': { ru: '«Customize» → «Connectors»', section: S },
   'ai.my.s2_x': { ru: 'Нажмите «Add custom connector».', section: S },
   'ai.my.s3': { ru: 'Вставьте адрес и нажмите «Add»', section: S },
-  'ai.my.s3_x': { ru: 'Название — Buhuchet.kg, адрес — из строки выше.', section: S },
+  'ai.my.s3_x': { ru: 'Название — {сервер}, адрес — из строки выше.', section: S },
   'ai.my.s4': { ru: 'Нажмите «Разрешить»', section: S },
   'ai.my.s4_x': {
     ru: 'Откроется Buhuchet.kg. После «Разрешить» здесь появится строка подключения.',
@@ -147,12 +147,12 @@ export const AI_MINE_TEXTS = {
   'ai.my.g2_x': { ru: 'Выберите «Add custom MCP server».', section: S },
   'ai.my.g3': { ru: 'Вставьте адрес, вход — «OAuth»', section: S },
   'ai.my.g3_x': {
-    ru: 'Название — Buhuchet.kg. Отметьте «I understand and want to continue», нажмите «Create as a plugin» и установите плагин.',
+    ru: 'Название — {сервер}. Отметьте «I understand and want to continue», нажмите «Create as a plugin» и установите плагин.',
     section: S,
   },
   'ai.my.g4': { ru: 'Нажмите «Разрешить»', section: S },
   'ai.my.g4_x': {
-    ru: 'Откроется Buhuchet.kg. Потом в новом чате наберите @ и выберите Buhuchet.kg.',
+    ru: 'Откроется Buhuchet.kg. Потом в новом чате наберите @ и выберите {сервер}.',
     section: S,
   },
   'ai.my.privacy_gpt': {
@@ -184,7 +184,7 @@ export const AI_MINE_TEXTS = {
   'ai.my.mode': { ru: 'Режим изменений', section: S },
   'ai.my.mode_ask': { ru: 'Просить подтверждение', section: S },
   'ai.my.mode_ask_x': {
-    ru: 'ИИ присылает «Было / Станет», записываете вы кнопкой «Принять»',
+    ru: 'ИИ показывает, что изменится. Записываете вы: кнопкой в окне чата или «Принять» на сайте',
     section: S,
   },
   'ai.my.mode_fast': { ru: 'Делать сразу', section: S },
