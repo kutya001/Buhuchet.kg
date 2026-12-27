@@ -118,7 +118,7 @@ export async function refuseDemo(deps: ApiDeps, c: Context<AppEnv>) {
 async function flushAdmins(deps: ApiDeps, queued: number) {
   if (!queued || !deps.telegram) return;
   try {
-    await sendPlatformOutbox(deps, { maxBatches: 1 });
+    await sendPlatformOutbox(deps, { maxBatches: 1, chatGapMs: 0 });
   } catch (err) {
     deps.logger.error({ err }, 'requests: сообщение администраторам не отправлено');
   }
