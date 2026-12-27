@@ -183,8 +183,12 @@ export function CalendarTab() {
   const edit = (data: Partial<DayEdit>) => setEditing(openSlot(data));
   useCalendarAddRequest((actionId) => {
     if (actionId === 'calendar_file') setLoading(openSlot(null));
-    // Календарь мог ещё не загрузиться: окно откроется, как только он придёт.
-    if (actionId === 'calendar_day') edit(day ? { date: day } : {});
+    // Календарь мог ещё не загрузиться: окно откроется, как только он придёт. День прошлого года
+    // править нельзя — тогда, как в прототипе (pdAdd), сегодня.
+    if (actionId === 'calendar_day') {
+      const picked = state && day && day.slice(0, 4) >= state.today.slice(0, 4);
+      edit(picked ? { date: day } : {});
+    }
     if (actionId === 'calendar_copy') setCopying(openSlot(null));
     if (actionId === 'io_export') openIo('export');
     if (actionId === 'io_import') openIo('import');
