@@ -72,6 +72,29 @@ test.describe('Админка: «Производственный календа
     }
   });
 
+  test('(П2) «Добавить» → «Особый день», нажатый до загрузки календаря, открывает окно, как только он загрузился', async ({
+    page,
+    baseURL,
+  }) => {
+    await platformAdmin(page.request, new URL(baseURL!).origin);
+    // Ответ с календарём придерживается, пока человек не нажал «Особый день».
+    let release = () => {};
+    const pressed = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/production-calendar/state', async (route) => {
+      await pressed;
+      await route.continue();
+    });
+    await page.goto('/app/pdicts/calendar');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Особый день' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Особый день' })).toBeHidden();
+    const dialog = page.getByRole('dialog', { name: 'Изменить день календаря' });
+    await expect(dialog).toBeHidden();
+    release();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByLabel('Дата')).not.toHaveValue('');
+  });
+
   test('(П2) «Загрузить файл года»: не приказ — понятный отказ; PDF приказа — сравнение с календарём и загрузка; откат в «Загрузках» возвращает правку дня', async ({
     page,
     baseURL,
