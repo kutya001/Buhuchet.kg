@@ -266,7 +266,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(text(done)).toContain('записано строк: 1 из 2');
     expect(await titles()).toEqual(['Дело 2']);
     expect(await lastLog()).toMatchObject({
-      args: 'Кнопка в окне чата',
+      args: 'Кнопка в чате',
       result: 'accepted_chat',
       rows: 1,
     });
@@ -282,7 +282,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     const no = await shown();
     expect(text(await answer(no.state, { action: 'decline' }))).toContain('ничего не записано');
     expect((await proposals())[0]!.state).toBe('rejected');
-    expect(await lastLog()).toMatchObject({ args: 'Отказ в окне чата', result: 'rejected' });
+    expect(await lastLog()).toMatchObject({ args: 'Отказ в чате', result: 'rejected' });
 
     const late = await shown();
     expect(text(await answer(late.state, { action: 'cancel' }))).toContain('/app?ai=');
@@ -326,7 +326,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
       const res = await answer(state, yes(lines.default));
       expect(res.result!.isError).toBe(true);
       expect(text(res)).toMatch(/выключ|не включ/);
-      expect(await lastLog()).toMatchObject({ args: 'Ответ в окне чата', result: 'refused' });
+      expect(await lastLog()).toMatchObject({ args: 'Ответ в чате', result: 'refused' });
     } finally {
       await admin().update(schema.orgSettings).set({ aiEnabled: was!.aiEnabled }).where(where);
     }
@@ -453,7 +453,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     const seen = () =>
       info.mock.calls.filter((c) => String(c[1]).includes('программа не умеет')).map((c) => c[0]);
     try {
-      await onSite('не умеет показывать окно', { caps: {}, name: 'claude-code' });
+      await onSite('не умеет показывать кнопки', { caps: {}, name: 'claude-code' });
       expect(seen()).toEqual([
         {
           tool: 'propose_tasks',
@@ -583,7 +583,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     try {
       const res = await old('tools/call', { name: 'propose_tasks', arguments: args(1) });
       expect(cardOf(res)).toMatchObject({ kind: 'info' });
-      expect(text({ result: res })).toContain('не умеет показывать окно');
+      expect(text({ result: res })).toContain('не умеет показывать кнопки');
     } finally {
       await hosts('claude.ai');
     }
@@ -613,7 +613,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
   });
 
   it('окна нет — ссылка на сайт с причиной: программа без формы, свой компьютер, много строк', async () => {
-    const program = 'не умеет показывать окно';
+    const program = 'не умеет показывать кнопки';
     await onSite(program, { caps: {} });
     await onSite(program, { caps: { elicitation: { url: {} } } });
     await onSite('Больше 20 строк', { tasks: 21 });
