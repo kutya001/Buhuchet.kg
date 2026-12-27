@@ -481,6 +481,10 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     expect((await setting({ k: 'fast', v: true })).status).toBe(200);
     expect((await setting({ k: 'fast', v: false }, 1)).status).toBe(409);
     expect((await setting({ k: 'access', section: 'orgs', what: 'w', v: true })).status).toBe(400);
+    // У рассылки и правки статей «Читать» нет.
+    for (const section of ['arts', 'cast']) {
+      expect((await setting({ k: 'access', section, what: 'r', v: false })).status).toBe(400);
+    }
     const [row] = await f.t.admin.db
       .select()
       .from(schema.platformAuditLog)

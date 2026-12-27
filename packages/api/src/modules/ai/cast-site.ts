@@ -1,10 +1,24 @@
-import { setAiLine, setAiProposal, type AiCaller, type Tx } from '@buhuchet/db';
+import {
+  aiCastsSince,
+  aiOrgName,
+  setAiLine,
+  setAiProposal,
+  type AiCaller,
+  type Tx,
+} from '@buhuchet/db';
 import type { ApiDeps } from '../../deps';
 import { apiFail } from '../../errors';
 import type { CastInput } from '../admin/telegram-cast';
-import { aiProposalOver, logDecision, proposalStop, requireProposal } from './proposals';
+import { bishkekDate } from '@buhuchet/domain';
+import {
+  aiDayStart,
+  aiProposalOver,
+  logDecision,
+  proposalStop,
+  requireProposal,
+} from './proposals';
 import { textsOf } from './run-tool';
-import { mailingCells, mailingKind, mailingOf } from './tools/admin-cast';
+import { buttonsOf, mailingCells, mailingKind, mailingOf } from './tools/admin-cast';
 
 /**
  * «Добавить картинку в «Рассылке»» (версия 224, П6; прототип `TG_CAST.ai`): рассылку, которую подготовил ИИ, человек
@@ -24,17 +38,18 @@ export async function takeCastProposal(
   if (!line || aiProposalOver(p, now)) return apiFail(409, 'ai_proposal_over', t('ai.prop.over'));
   const stop = await proposalStop(deps, caller, mailingKind, t, tx);
   if (stop) return apiFail(403, 'ai_proposal_stop', stop);
+  // С экрана рассылку отправляет человек: предел её не останавливает, но в счёт она идёт, поэтому — та же очередь.
+  await aiCastsSince(tx, aiDayStart(bishkekDate(now)), { lock: true });
   return {
     async done(sent, count) {
       const was = mailingOf(line);
-      const same = sent.org === was.org;
       const cells = mailingCells(
         {
           ...was,
           title: sent.title,
           text: sent.text,
-          to: same ? was.to : t(sent.org ? 'ai.args.org_one' : 'ai.cast.all'),
-          buttons: sent.more?.id === was.more?.id && sent.video === was.video ? was.buttons : [],
+          to: (sent.org && (await aiOrgName(tx, sent.org))) || t('ai.cast.all'),
+          buttons: (await buttonsOf(deps, tx, sent, t)).buttons,
         },
         count,
         t,

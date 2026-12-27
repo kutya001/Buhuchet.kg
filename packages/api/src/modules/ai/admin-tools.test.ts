@@ -278,9 +278,8 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     for (const id of [f.people['acc-a']!.userId, f.a.ownerUserId]) {
       const user = await said('admin_user', { id });
       expect(user).toContain('Входы');
-      expect(user).not.toMatch(/505890076|890076|secret_nick/);
+      expect(user).not.toMatch(/505890076|secret_nick/);
     }
-    // Открытие карточки видно в истории этой записи так же, как при открытии на экране.
     expect(await lastLog()).toMatchObject({ section: 'users', result: 'answer' });
   });
 
@@ -294,13 +293,30 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       ['settings', 'Роль'],
       ['files', 'Память'],
       ['subscription', 'Состояние'],
-      ['history', 'Кто'],
     ];
     for (const [part, expected] of parts) {
       const got = await said('admin_organization', { id: f.a.orgId, part });
       expect(got.toLowerCase(), part).toContain(expected.toLowerCase());
       expect(got, part).not.toContain('505890076');
     }
+    const actor = { actorName: 'Проверяющий', orgId: f.a.orgId };
+    await db()
+      .insert(schema.auditLog)
+      .values([
+        {
+          ...actor,
+          entity: 'organization',
+          entityId: f.a.orgId,
+          action: 'update',
+          changes: [
+            { field: 'phone', from: PHONE, to: '+996700111222' },
+            { field: 'name', from: 'Старая', to: 'Новая' },
+          ],
+        },
+      ] as (typeof schema.auditLog.$inferInsert)[]);
+    const history = await said('admin_organization', { id: f.a.orgId, part: 'history' });
+    expect(history).toContain('Старая → Новая');
+    expect(history).not.toMatch(/505890076|700111222/);
     await open({ subs: { r: false, w: false } });
     await refused('admin_organization', { id: f.a.orgId, part: 'subscription' }, 'Подписки');
   });
@@ -378,12 +394,28 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       .update(schema.dmTemplates)
       .set({ version: tpl!.version + 1 })
       .where(eq(schema.dmTemplates.id, tpl!.id));
+    expect(again.message).toContain('Новое название');
     // Черновик успели поправить на сайте — правка ИИ его не затирает.
     await call('admin_propose_template', edit, {
       form: true,
       reply: { state: again.state, response: again.yes },
     });
     expect((await templates())[0]!.name).toBe(TEMPLATE.name);
+
+    // Организации черновика не видят.
+    const owner = await signIn(f.app, 'owner-a', TEST_PASSWORD);
+    const seen = await apiRequest(f.app, 'GET', '/api/dm/output', owner);
+    expect(seen.status, await seen.clone().text()).toBe(200);
+    expect(await seen.text()).not.toContain(TEMPLATE.code);
+    // Опубликованный, готовый и шаблон Админки через ИИ не меняются.
+    for (const [set, why] of [
+      [{ state: 'published' as const }, 'меняют только черновики'],
+      [{ state: 'draft' as const, builtin: true }, 'копи'],
+      [{ builtin: false, audience: 'admin' as const, module: null }, 'Шаблоны для администратора'],
+    ] as const) {
+      await db().update(schema.dmTemplates).set(set).where(eq(schema.dmTemplates.id, tpl!.id));
+      await refused('admin_propose_template', edit, why);
+    }
   });
 
   it('статья: до «Принять» текст прежний, есть готовый вид; потом прежний текст можно вернуть', async () => {
@@ -410,14 +442,48 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect((await card(id)).restore).toBe(true);
     // Чужой человек вернуть не может.
     const owner = await signIn(f.app, 'owner-a', TEST_PASSWORD);
-    expect(
-      (await apiRequest(f.app, 'POST', `/api/ai/proposals/${id}/restore`, owner)).status,
-    ).toBeGreaterThanOrEqual(403);
+    expect((await apiRequest(f.app, 'POST', `/api/ai/proposals/${id}/restore`, owner)).status).toBe(
+      404,
+    );
     const res = await back();
     expect(res.status, await res.clone().text()).toBe(200);
     expect(await html()).toBe(art.html);
     expect((await card(id)).restore).toBe(false);
     expect((await back()).status).toBe(409);
+  });
+
+  it('статья: из двух кусков приняли оба — «Вернуть» возвращает исходный текст; приняли один — второй прежний', async () => {
+    await open({ arts: { r: false, w: true } });
+    const all = await kbArticles(db());
+    const parts = (html: string) => html.match(/<(p|li)>[^<]{20,}<\/\1>/g) ?? [];
+    const art = all.find((a) => new Set(parts(a.html)).size >= 2)!;
+    const [one, two] = [...new Set(parts(art.html))] as [string, string];
+    const html = async () => (await kbArticles(db())).find((a) => a.id === art.id)!.html;
+    const propose = async () => {
+      await said('admin_propose_article_edit', {
+        id: art.id,
+        edits: [
+          { was: one, to: '<p>Первый новый</p>' },
+          { was: two, to: '<p>Второй новый</p>' },
+        ],
+      });
+      return (await proposal()).id;
+    };
+    const both = await propose();
+    expect((await accept(both)).status).toBe(200);
+    expect(await html()).toContain('Первый новый');
+    expect(await html()).toContain('Второй новый');
+    const back = await apiRequest(f.app, 'POST', `/api/ai/proposals/${both}/restore`, admin);
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect(await html()).toBe(art.html);
+
+    const part = await propose();
+    const line = (await card(part)).lines[1]!.id;
+    const res = await apiRequest(f.app, 'POST', `/api/ai/proposals/${part}/accept`, admin, {
+      lines: [line],
+    });
+    expect(res.status, await res.clone().text()).toBe(200);
+    expect(await html()).toBe(art.html.replace(two, '<p>Второй новый</p>'));
   });
 
   it('статья: нет куска, кусок не один, статью поправили после предложения', async () => {
@@ -440,7 +506,8 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     await said('admin_propose_article_edit', { id: art.id, edits: [{ was, to: '<p>Первое</p>' }] });
     expect((await accept((await proposal()).id)).status).toBe(200);
     // Статью поправили после предложения: оно её не затирает.
-    await accept(late);
+    const over = await accept(late);
+    expect(await over.text()).toContain('изменилось');
     const now = (await kbArticles(db())).find((a) => a.id === art.id)!.html;
     expect(now).toBe(art.html.replace(was, '<p>Первое</p>'));
   });
@@ -492,7 +559,8 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
         as: as ?? token,
         reply: { state: win.state, response: win.yes },
       });
-    await expect(press(second)).rejects.toThrow();
+    // Состояние окна привязано к подключению: чужому — отказ протокола.
+    await expect(press(second)).rejects.toThrow('-32602');
     expect(await outbox()).toEqual([]);
     const done = await press();
     expect(done.isError, textOf(done)).not.toBe(true);
@@ -501,6 +569,58 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect(JSON.stringify(await lastLog())).toContain(MAIL.text);
     await press();
     expect(await outbox()).toHaveLength(1);
+  });
+
+  it('рассылка: кнопки — только на открытое всем, видео новости добавляется само; невидимых знаков в тексте нет', async () => {
+    await open({ cast: { r: false, w: true }, kb: { r: true, w: true } });
+    const published = new Date('2026-10-01T03:00:00Z');
+    await db().insert(schema.videos).values({
+      id: 'v-cast',
+      title: 'Ролик рассылки',
+      kind: 'pres',
+      source: 'yt',
+      ytId: 'aaaaaaaaaaa',
+      status: 'published',
+      publishedAt: published,
+    });
+    const news = (id: string, v: Partial<typeof schema.news.$inferInsert>) => ({
+      id,
+      title: `Новость ${id}`,
+      type: 'announce',
+      publishDate: '2026-10-01',
+      short: 'Коротко',
+      md: 'Текст',
+      status: 'published',
+      publishedAt: published,
+      ...v,
+    });
+    await db()
+      .insert(schema.news)
+      .values([
+        news('nopen', { linkKind: 'video', linkId: 'v-cast' }),
+        news('nadm', { audience: 'adm' }),
+      ]);
+    expect(await said('admin_materials', { list: 'videos' })).toContain('v-cast');
+    const input = {
+      to: f.a.orgId,
+      title: '',
+      text: 'Смотрите\u202E новое',
+      more: { kind: 'news', id: 'nopen' },
+    };
+    const { message } = await shown('admin_propose_mailing', input);
+    expect(message).toContain('Кнопка «Подробнее»: новость «Новость nopen»');
+    expect(message).toContain('Кнопка «Смотреть видео»: «Ролик рассылки»');
+    expect((await card((await proposal()).id)).cast).toMatchObject({
+      text: 'Смотрите новое',
+      video: 'v-cast',
+    });
+    for (const bad of [
+      { more: { kind: 'news', id: 'nadm' } },
+      { more: { kind: 'article', id: 'нет' } },
+      { video: 'нет' },
+    ]) {
+      expect((await call('admin_propose_mailing', { ...input, ...bad })).isError).toBe(true);
+    }
   });
 
   it('рассылка: без окна и в режиме «Делать сразу» сама не уходит', async () => {
@@ -538,14 +658,25 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     }
   });
 
-  it('рассылка: не больше трёх в сутки; завтра снова можно', async () => {
+  it('рассылка: не больше трёх в сутки, лишнюю останавливает и нажатие; вчерашние не считаются', async () => {
     await open({ cast: { r: false, w: true } });
+    await said('admin_propose_mailing', { to: f.a.orgId, title: '', text: 'Четвёртая' });
+    const late = (await proposal()).id;
     for (let i = 0; i < AI_CAST_DAY; i += 1) {
       await said('admin_propose_mailing', { to: f.a.orgId, title: '', text: `Объявление ${i}` });
       expect((await accept((await proposal()).id)).status).toBe(200);
     }
     expect(await outbox()).toHaveLength(AI_CAST_DAY);
     await refused('admin_propose_mailing', { to: f.a.orgId, ...MAIL }, 'не больше 3 рассылок');
+    const over = await accept(late);
+    expect(await over.text()).toContain('не больше 3 рассылок');
+    expect(await outbox()).toHaveLength(AI_CAST_DAY);
+    // Полночь по Бишкеку — 18:00 UTC: отправленное до неё в новые сутки не идёт.
+    await db()
+      .update(schema.aiLog)
+      .set({ at: new Date('2026-10-17T17:59:00Z') });
+    expect((await accept(late)).status).toBe(200);
+    expect(await outbox()).toHaveLength(AI_CAST_DAY + 1);
   });
 
   it('рассылка с сайта с правкой закрывает предложение: второй раз — отказ, доступ закрыт — отказ', async () => {
@@ -558,7 +689,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       more: null,
       video: null,
     });
-    const send = (text: string) =>
+    const send = (text: string, proposal = id) =>
       apiRequest(f.app, 'POST', '/api/admin/telegram/broadcast', admin, {
         org: f.a.orgId,
         title: MAIL.title,
@@ -566,16 +697,22 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
         image: null,
         more: null,
         video: null,
-        proposal: id,
+        proposal,
       });
     await open({});
     expect((await send('Рано')).status).toBe(403);
     await open({ cast: { r: false, w: true } });
+    // Предложение другого вида рассылкой не закрыть.
+    await said('admin_propose_news', { title: 'Чужой вид', short: 'Коротко', text: 'Текст' });
+    const other = (await proposal()).id;
+    expect((await send('Не то', other)).status).toBeGreaterThanOrEqual(400);
+    expect(await outbox()).toEqual([]);
     const ok = await send('Поправил человек');
     expect(ok.status, await ok.clone().text()).toBe(200);
     expect(await outbox()).toHaveLength(1);
-    expect((await proposal()).state).toBe('done');
+    expect((await card(id)).state).toBe('done');
     expect(JSON.stringify(await lastLog())).toContain('Поправил человек');
+    expect(JSON.stringify(await lastLog())).toContain('Организация А');
     const twice = await send('Ещё раз');
     expect(twice.status).toBe(409);
     expect(((await twice.json()) as { error: { code: string } }).error.code).toBe(

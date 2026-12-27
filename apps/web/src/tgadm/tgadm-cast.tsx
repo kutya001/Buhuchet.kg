@@ -189,6 +189,7 @@ export function TgAdmCast({ textRef }: { textRef: RefObject<HTMLTextAreaElement 
     setMore(moreValue(c.more));
     setAiNews(c.more?.kind === 'news' ? c.more.id : null);
     setVideo(c.video ?? '');
+    setImage(null);
     setProposal(c.proposal);
     setError(undefined);
     toast(t('ai.cast.filled'), { icon: 'tg' });

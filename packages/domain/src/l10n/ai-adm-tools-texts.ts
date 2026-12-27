@@ -167,7 +167,7 @@ export const AI_ADM_TOOLS_TEXTS = {
   'ai.cast.count_now': { ru: 'Сейчас получателей: {n}.', section: S },
   'ai.cast.count_changed': { ru: 'Число получателей изменилось: посмотрите ещё раз', section: S },
   'ai.cast.no_way_back': {
-    ru: 'После вашего «да» сообщение уйдёт в Telegram: отозвать его нельзя.',
+    ru: 'После нажатия кнопки сообщение уйдёт в Telegram: отозвать его нельзя.',
     section: S,
   },
   'ai.cast.limit': {

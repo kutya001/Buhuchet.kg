@@ -120,9 +120,18 @@ export const adminTelegramBotTool = defineAiTool({
     const { t } = ctx;
     const bot = await ctx.get(AdminTelegramBot, '/admin/telegram/bot');
     const s = await ctx.get(AdminTelegramSummary, '/admin/telegram/log/summary');
-    const error = bot.problem
-      ? [t(`tgadm.bot.problem.${bot.problem}`), bot.lastError].filter(Boolean).join(' ')
-      : '—';
+    let error = '—';
+    if (bot.problem) {
+      error = [t(`tgadm.bot.problem.${bot.problem}`), bot.lastError].filter(Boolean).join(' ');
+    } else if (s.errors) {
+      // Бот работает — последняя ошибка отправки из журнала, как в прототипе (`tgbot`).
+      const { items } = await ctx.get(AdminTelegramLogList, '/admin/telegram/log', {
+        ...listQuery({ page: 1, filters: { st: { type: 'enum', vals: ['error'] } } }),
+        dir: 'out',
+        days: DAYS.at(-1),
+      });
+      if (items[0]) error = `${moment(items[0].at)}, ${errorOf(items[0].error, t)}`;
+    }
     return {
       answer: {
         t: t(bot.ok ? 'ai.adm.bot_ok' : 'ai.adm.bot_bad'),

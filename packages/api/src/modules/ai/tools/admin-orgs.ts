@@ -1,5 +1,6 @@
 import { aiOrgName, aiReportMonths, listAiOrgs, withUserContext } from '@buhuchet/db';
 import {
+  aiHideContacts,
   addMonths,
   AI_PAGE_SIZE,
   aiAdminAccessOf,
@@ -298,7 +299,12 @@ export const adminOrgTool = defineAiTool({
     const card = await ctx.get(AdminOrgCard, `${base}/card`);
     const title = `${card.org.name}. ${t(`ai.args.org_${a.part}`)}.`;
     if (a.part === 'history') {
-      const rows = card.history.slice(0, HISTORY_ROWS).map((h) => historyRow(h, t));
+      // Раздел «Подписки» закрыт — перемены подписки не читаются и здесь.
+      const subs = aiAdminAccessOf(ctx.caller.platformAccess, 'subs').read;
+      const rows = card.history
+        .filter((h) => subs || h.entity !== 'subscription')
+        .slice(0, HISTORY_ROWS)
+        .map((h) => historyRow(h, t));
       return {
         answer: {
           t: title,
@@ -449,7 +455,7 @@ export const adminReportTool = defineAiTool({
           [
             `${h.from ? `${t(`status.report.${h.from}`)} → ` : ''}${t(`status.report.${h.to}`)}`,
             h.actor,
-            h.reason,
+            h.reason && aiHideContacts(h.reason, t('ai.hidden')),
           ]
             .filter(Boolean)
             .join(', '),

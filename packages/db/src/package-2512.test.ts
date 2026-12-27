@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { aiUndoRows, markAiUndone } from './ai/ai-undo';
 import type { Tx } from './client';
 import { withOrgContext } from './context';
+import { withUserContext } from './auth/auth';
 import { createOrganization, type CreatedOrganization } from './organizations';
 import { aiProposalLines, aiProposals, users } from './schema';
 import {
@@ -29,13 +30,13 @@ describe.skipIf(!databaseAvailable())('Миграция 0214: отмена из�
   const proposal = async (
     userId: string,
     line: { state: 'wait' | 'accepted'; after: Record<string, unknown> },
-    p: { kind?: string; expiresAt?: Date } = {},
+    p: { kind?: string; expiresAt?: Date; org?: null } = {},
   ) => {
     const id = randomUUID();
     const lineId = randomUUID();
     await db.admin.db.insert(aiProposals).values({
       id,
-      orgId: a.orgId,
+      orgId: p.org === null ? null : a.orgId,
       userId,
       kind: p.kind ?? 'sums',
       title: 'Проверка',
@@ -45,7 +46,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0214: отмена из�
     await db.admin.db.insert(aiProposalLines).values({
       id: lineId,
       proposalId: id,
-      orgId: a.orgId,
+      orgId: p.org === null ? null : a.orgId,
       userId,
       ord: 1,
       entity: 'report',
@@ -95,6 +96,29 @@ describe.skipIf(!databaseAvailable())('Миграция 0214: отмена из�
     expect(await as(a.orgId, a.ownerUserId, (tx) => aiUndoRows(tx, id))).toHaveLength(1);
     expect(await as(a.orgId, a.ownerUserId, (tx) => markAiUndone(tx, lineId))).toBe(true);
     expect(await as(a.orgId, a.ownerUserId, (tx) => markAiUndone(tx, lineId))).toBe(false);
+  });
+
+  it('предложение администратора платформы (без организации): отменяет только он сам и не в организации', async () => {
+    const made = await db.admin.db
+      .insert(users)
+      .values([
+        { login: 'pkg224-admin', passwordHash: 'x', isPlatformAdmin: true },
+        { login: 'pkg224-second', passwordHash: 'x', isPlatformAdmin: true },
+      ])
+      .returning({ id: users.id });
+    const [author, second] = [made[0]!.id, made[1]!.id];
+    const { id, lineId } = await proposal(
+      author,
+      { state: 'accepted', after: { cells: ['x'] } },
+      { org: null },
+    );
+    const mark = (user: string) =>
+      withUserContext(db.app.db, user, (tx) => markAiUndone(tx, lineId));
+    expect(await mark(second)).toBe(false);
+    expect(await as(a.orgId, author, (tx) => markAiUndone(tx, lineId))).toBe(false);
+    expect(await withUserContext(db.app.db, second, (tx) => aiUndoRows(tx, id))).toEqual([]);
+    expect(await mark(author)).toBe(true);
+    expect(await mark(author)).toBe(false);
   });
 
   it('внутренняя проверка «автор или владелец» приложению закрыта', async () => {

@@ -130,7 +130,7 @@ export const mailingKind: AiProposalKind = {
 };
 
 /** Подписи кнопок «Подробнее» и «Смотреть видео»: только на то, что можно отправить всем. */
-async function buttonsOf(
+export async function buttonsOf(
   deps: ApiDeps,
   tx: Tx,
   a: { more: AdminTelegramCastMore | null; video: string | null },

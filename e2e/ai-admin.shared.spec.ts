@@ -14,6 +14,8 @@ import {
 // ИИ администратора платформы (версия 224, П6, приёмка 11–15). Доступы ИИ общие на платформу, поэтому файл —
 // *.shared: «Правку статей», «Витрину данных» и «Рассылку» тест открывает и закрывает за собой. Статья, шаблон,
 // организация и чат — свои. Рассылка — только своей организации: «всем» дошла бы до чатов других тестов.
+// Через ИИ — не больше трёх рассылок в сутки на платформу: ПК и телефон тратят две, поэтому в чате и на сайте
+// отправка не повторяется (окно чата проверяет `admin-tools.test.ts`).
 
 const CRON_SECRET = process.env.CRON_SECRET ?? 'local-cron-secret-change-me';
 const POLL = { timeout: 120_000, intervals: [2_000, 5_000, 10_000] };
@@ -51,8 +53,8 @@ test('(версия 224, П6) доступы ИИ администратора: 
   test.slow(); // свой администратор и вход Claude
   const origin = new URL(baseURL!).origin;
   const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  await platformAdmin(page.request, origin);
   try {
-    await platformAdmin(page.request, origin);
     const tx = await dictionary(page.request);
     const claude = await connectClaude(page.request, outside, origin);
     const code = uniqueLogin('ai')
@@ -230,9 +232,10 @@ test('(версия 224, П6) рассылка от ИИ: «Добавить к�
       return (await botMessages(page.request, chat)).filter((m) => m === text);
     };
     await expect.poll(delivered, POLL).toHaveLength(1);
+    expect(await delivered()).toHaveLength(1);
 
     // Журнал Telegram глазами ИИ: текст сообщения виден.
-    const log = await claude.ask('admin_telegram_log', { org, days: '1' });
+    const log = await claude.ask('admin_telegram_log', { org, days: '7' });
     expect(log).toContain(text);
   } finally {
     await access(page.request, origin, 'cast', false);
