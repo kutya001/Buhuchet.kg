@@ -451,10 +451,13 @@ export function sendOrgOutbox(
   return sendSource(ctx, orgSource(ctx, orgId, o.ids), o.ids ? { ...o, chatGapMs: 0 } : o);
 }
 
-/** Разобрать строки без организации — сообщения администраторам платформы (`platformSource`). */
+/**
+ * Разобрать строки без организации — сообщения администраторам платформы (`platformSource`). `chatGapMs: 0` —
+ * сразу после действия человека: он не ждёт по секунде за каждое сообщение, накопленное одному чату.
+ */
 export function sendPlatformOutbox(
   ctx: JobContext,
-  o: { pause?: Pause; maxBatches?: number } = {},
+  o: { pause?: Pause; maxBatches?: number; chatGapMs?: number } = {},
 ): Promise<number> {
   return sendSource(ctx, platformSource(ctx), o);
 }
