@@ -224,7 +224,7 @@ export const AI_ADM_TOOLS_TEXTS = {
   'ai.chat.do.dm': { ru: 'сохранить черновик шаблона', section: S },
   'ai.chat.do.cast': { ru: 'отправить рассылку', section: S },
   'ai.chat.changed': {
-    ru: 'Пока окно было открыто, данные изменились: посмотрите ещё раз.',
+    ru: 'Пока вы смотрели, данные изменились: посмотрите ещё раз.',
     section: S,
   },
   'ai.chat.ask_one': { ru: '{что}. Прочитайте целиком и подтвердите.', section: S },
