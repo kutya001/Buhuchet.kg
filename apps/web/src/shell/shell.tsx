@@ -942,7 +942,8 @@ function ShellPage({
             open={profileOpen}
             onClose={() => setProfileOpen(false)}
             me={me}
-            onAi={canAi ? () => openAi('conn') : undefined}
+            // Без права блок остаётся: в нём причина и видео вместо кнопки (версия 224, П3).
+            onAi={me.employee ? () => openAi('conn') : undefined}
           />
           {canAi && me.employee && me.organization ? (
             <AiMineDialog
