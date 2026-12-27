@@ -230,13 +230,21 @@ export async function cleanupDmConsoleLog(db: Db): Promise<number> {
 
 /**
  * Код и текст ошибки базы (блок 3, «Проверить»: «ошибка запроса показывается текстом базы» — только
- * администратору платформы; организации — «Шаблон временно не работает»). Не ошибка базы — null.
+ * администратору платформы; организации — «Шаблон временно не работает»). Не ошибка базы — null. `ofQuery` — ошибка в самом тексте
+ * запроса (класс 42 с местом в тексте; запускает функция базы, поэтому место «внутреннее»): значений из строк в её сообщении нет, у остальных они бывают
+ * («invalid input syntax for type integer: "ОсОО …"»).
  */
-export function dmErrorOf(error: unknown): { code: string; message: string } | null {
+export function dmErrorOf(
+  error: unknown,
+): { code: string; message: string; ofQuery: boolean } | null {
   for (let e: unknown = error; e && typeof e === 'object'; e = (e as { cause?: unknown }).cause) {
-    const pg = e as { code?: unknown; message?: unknown; severity?: unknown };
+    const pg = e as Record<'code' | 'message' | 'severity' | 'internal_position', unknown>;
     if (typeof pg.code === 'string' && /^[0-9A-Z]{5}$/.test(pg.code) && pg.severity !== undefined) {
-      return { code: pg.code, message: typeof pg.message === 'string' ? pg.message : '' };
+      return {
+        code: pg.code,
+        message: typeof pg.message === 'string' ? pg.message : '',
+        ofQuery: pg.code.startsWith('42') && !!pg.internal_position,
+      };
     }
   }
   return null;

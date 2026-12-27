@@ -514,22 +514,17 @@ export function dashAxis(lo: number, hi: number): { lo: number; top: number; t: 
  * браузер получает только эти столбцы (блок 8, пункт 6).
  */
 export function dashUsedFields(dash: Dash): Set<string> {
-  const out = new Set<string>();
-  const add = (f: string | null | undefined) => {
-    if (f) out.add(f);
-  };
-  for (const pg of dash.pages) {
-    for (const it of pg.items) {
-      add(it.ax);
-      add(it.ax2);
-      add(it.lg);
-      add(it.f);
-      for (const r of it.rows ?? []) add(r);
-      for (const x of it.v ?? []) if (x.a !== 'count') add(x.f);
-    }
-  }
-  for (const f of dash.flt ?? []) add(f.f);
-  return out;
+  const items = dash.pages.flatMap((pg) => pg.items);
+  const filters = (dash.flt ?? []).flatMap((f) => (f.f ? [f.f] : []));
+  return new Set([...items.flatMap(dashItemFields), ...filters]);
+}
+
+/** Поля одного элемента: ось, легенда, строки таблицы, срез, значения. */
+export function dashItemFields(it: DashItem): string[] {
+  const values = (it.v ?? []).filter((x) => x.a !== 'count').map((x) => x.f);
+  return [it.ax, it.ax2, it.lg, it.f, ...(it.rows ?? []), ...values].filter(
+    (f): f is string => !!f,
+  );
 }
 
 /** Число элементов дашборда на всех страницах. */

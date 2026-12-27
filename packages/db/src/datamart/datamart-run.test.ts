@@ -482,7 +482,13 @@ describe.skipIf(!databaseAvailable())('витрина данных: роли б�
       expect(dmErrorOf(e)).toEqual({
         code: '42P01',
         message: expect.stringContaining('no_such_table'),
+        ofQuery: true,
       });
+      // Значение в сообщении: к типу приводят строку данных, а не текст запроса.
+      const data = await inA(q("SELECT cast(v as int) AS n FROM (VALUES ('Тайна')) t(v)")).catch(
+        (x) => x,
+      );
+      expect(dmErrorOf(data)).toMatchObject({ code: '22P02', ofQuery: false });
       expect(dmErrorOf(new Error('x'))).toBeNull();
     });
   });

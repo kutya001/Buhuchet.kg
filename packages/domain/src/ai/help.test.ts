@@ -72,7 +72,7 @@ describe('Доступы ИИ администратора (прототип aia
   });
 
   it('правка статей, шаблоны Витрины и рассылка сначала закрыты, открываются своим доступом', () => {
-    for (const s of ['arts', 'dm', 'cast'] as const) {
+    for (const s of ['arts', 'dm', 'dash', 'cast'] as const) {
       expect(aiAdminAccessOf({}, s).write, s).toBe(false);
       expect(aiAdminAccessOf({ [s]: { r: true, w: true } }, s).write, s).toBe(true);
     }

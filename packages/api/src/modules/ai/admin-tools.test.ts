@@ -142,6 +142,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     const r = await call(name, input);
     expect(r.isError, textOf(r)).toBe(true);
     expect(textOf(r)).toContain(why);
+    return textOf(r);
   }
   async function shown(name: string, input: object) {
     const r = await call(name, input, { form: true });
@@ -470,7 +471,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
   const templates = () =>
     db().select().from(schema.dmTemplates).where(eq(schema.dmTemplates.code, TEMPLATE.code));
 
-  it('шаблон Витрины: проверен на демо, в окне весь запрос, записан черновиком; правка — только черновика', async () => {
+  it('шаблон Витрины: проверен на демо, в окне весь запрос, записан черновиком; правка черновика не затирает чужую', async () => {
     await open({ dm: { r: true, w: true } });
     await refused(
       'admin_propose_template',
@@ -512,15 +513,446 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     const seen = await apiRequest(f.app, 'GET', '/api/dm/output', owner);
     expect(seen.status, await seen.clone().text()).toBe(200);
     expect(await seen.text()).not.toContain(TEMPLATE.code);
-    // Опубликованный, готовый и шаблон Админки через ИИ не меняются.
-    for (const [set, why] of [
-      [{ state: 'published' as const }, 'меняют только черновики'],
-      [{ state: 'draft' as const, builtin: true }, 'копи'],
-      [{ builtin: false, audience: 'admin' as const, module: null }, 'Шаблоны для администратора'],
+  });
+
+  /** Нажать «Одобрить» в окне чата. */
+  async function approve(name: string, input: object) {
+    const win = await shown(name, input);
+    const done = await call(name, input, {
+      form: true,
+      reply: { state: win.state, response: win.yes },
+    });
+    expect(done.isError, textOf(done)).not.toBe(true);
+    return win.message;
+  }
+  const template = async (id: string) =>
+    (await db().select().from(schema.dmTemplates).where(eq(schema.dmTemplates.id, id)))[0]!;
+  const querySaved = async (id: string) =>
+    (
+      await db().select().from(schema.dmTemplateSql).where(eq(schema.dmTemplateSql.templateId, id))
+    )[0]!.query;
+  /** Свой шаблон, записанный мимо ИИ. */
+  async function ownTemplate(code: string, over: Partial<typeof schema.dmTemplates.$inferInsert>) {
+    const [tpl] = await db()
+      .insert(schema.dmTemplates)
+      .values({
+        code,
+        name: `Свой ${code}`,
+        audience: 'org',
+        module: 'cps',
+        state: 'published',
+        columns: [
+          { code: 'contractor_id', name: 'Код', type: 'cp', total: false, contractor: true },
+          { code: 'cp', name: 'Контрагент', type: 'text', total: false, contractor: false },
+          { code: 'n', name: 'Сколько', type: 'num', total: true, contractor: false },
+        ],
+        ...over,
+      } as typeof schema.dmTemplates.$inferInsert)
+      .returning();
+    await db().insert(schema.dmTemplateSql).values({
+      templateId: tpl!.id,
+      query: 'select c.id as contractor_id, c.name as cp, 1 as n from contractors c',
+      checkedAt: new Date(),
+    });
+    return tpl!;
+  }
+  const restore = (id: string) =>
+    apiRequest(f.app, 'POST', `/api/ai/proposals/${id}/restore`, admin);
+
+  it('опубликованный шаблон: «Делать сразу» не действует, действует сразу после «Одобрить», прежний возвращается', async () => {
+    await open({ dm: { r: true, w: true } });
+    await db().update(schema.aiPlatform).set({ fast: true });
+    const tpl = await ownTemplate('live-a', { needPermission: 'fee' });
+    const query =
+      "select c.id as contractor_id, c.name as cp from contractors c where :m::text <> ''";
+    const input = {
+      id: tpl.id,
+      query,
+      params: [{ code: 'm', name: 'Месяц', type: 'month', required: true }],
+    };
+    const told = await said('admin_propose_template', input);
+    // Кого заденет: пользуются, пропал столбец, появился обязательный параметр.
+    expect(told).toContain('Организаций пользуется: 0');
+    expect(told).toContain('пропадёт столбец «Сколько»');
+    expect(told).toContain('новый обязательный параметр: «Месяц»');
+    expect(told).toContain('важное действие');
+    expect((await template(tpl.id)).version).toBe(tpl.version);
+    const { id } = await proposal();
+    expect((await card(id)).lines[0]!.cells[2]).toContain('Сколько');
+
+    expect((await accept(id)).status).toBe(200);
+    // О чём ИИ не сказал, осталось: право, название, доступ, состояние.
+    expect(await template(tpl.id)).toMatchObject({
+      state: 'published',
+      name: tpl.name,
+      needPermission: 'fee',
+      access: 'all',
+    });
+    expect(await querySaved(tpl.id)).toBe(query);
+    const done = await card(id);
+    expect(done.restore).toBe(true);
+    expect(done.lines[0]!.open).toEqual({ k: 'nav', id: `dm/tpl?tpl=${tpl.id}` });
+
+    const back = await restore(id);
+    expect(back.status, await back.clone().text()).toBe(200);
+    expect(await querySaved(tpl.id)).toContain('1 as n');
+    expect((await template(tpl.id)).columns).toEqual(tpl.columns);
+    expect((await restore(id)).status).toBe(409);
+    expect((await card(id)).restore).toBe(false);
+  });
+
+  it('правка опубликованного: о чём ИИ не сказал — прежнее; без перемен предложения нет', async () => {
+    await open({ dm: { r: true, w: true } });
+    const params = [{ code: 'm', name: 'Месяц', type: 'month', required: true, default: 'month' }];
+    const tpl = await ownTemplate('live-d', {
+      params: params as never,
+      access: 'selected',
+    });
+    await db().insert(schema.dmTemplateOrgs).values({ templateId: tpl.id, orgId: f.a.orgId });
+    const query =
+      "select c.id as contractor_id, c.name as cp, 1 as n from contractors c where :m::text <> ''";
+    await db()
+      .update(schema.dmTemplateSql)
+      .set({ query })
+      .where(eq(schema.dmTemplateSql.templateId, tpl.id));
+    expect(await said('admin_propose_template', { id: tpl.id })).toContain('Предлагать нечего');
+    const seen = await said('admin_template', { id: tpl.id });
+    expect(seen).toContain('n (Сколько, num, итог)');
+    expect(seen).toContain('обязательный, по умолчанию month');
+
+    const text = await approve('admin_propose_template', {
+      id: tpl.id,
+      columns: [{ code: 'n', name: 'Число', type: 'num' }],
+      params: [{ code: 'm', name: 'За месяц', type: 'month' }],
+    });
+    expect(text).toContain('Число (Число, итог)');
+    const orgs = () =>
+      db()
+        .select({ id: schema.dmTemplateOrgs.orgId })
+        .from(schema.dmTemplateOrgs)
+        .where(eq(schema.dmTemplateOrgs.templateId, tpl.id));
+    const now = await template(tpl.id);
+    expect(now.params).toEqual([{ ...params[0], name: 'За месяц' }]);
+    expect(now.columns).toContainEqual(
+      expect.objectContaining({ code: 'n', name: 'Число', total: true }),
+    );
+    expect(now.access).toBe('selected');
+    expect(await orgs()).toEqual([{ id: f.a.orgId }]);
+    expect((await restore((await proposal()).id)).status).toBe(200);
+    expect(await template(tpl.id)).toMatchObject({ params, access: 'selected' });
+    expect(await orgs()).toEqual([{ id: f.a.orgId }]);
+
+    // Умолчание убрали — прежние подключения без параметра не сработают.
+    expect(
+      await said('admin_propose_template', {
+        id: tpl.id,
+        params: [{ code: 'm', name: 'Месяц', type: 'month', default: null }],
+      }),
+    ).toContain('новый обязательный параметр: «Месяц»');
+  });
+
+  it('правка опубликованного: предупреждает о круге видящих, подключениях, параметре и дашборде', async () => {
+    await open({ dm: { r: true, w: true }, dash: { r: true, w: true } });
+    const tpl = await ownTemplate('live-e', { needPermission: 'fee' });
+    await db()
+      .update(schema.orgSettings)
+      .set({ extApi: true })
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    await db()
+      .insert(schema.dmTokens)
+      .values({
+        orgId: f.a.orgId,
+        templateId: tpl.id,
+        name: 'Excel',
+        tokenHash: 'a'.repeat(64),
+        prefix: 'bk_test1',
+        createdBy: (await db().select().from(schema.users).limit(1))[0]!.id,
+        expiresAt: new Date(Date.now() + 5e9),
+      } as never);
+    await approve('admin_propose_dashboard', {
+      id: tpl.id,
+      add: [{ kind: 'card', title: 'Всего' }],
+    });
+    await approve('admin_propose_dashboard_publish', { id: tpl.id });
+    const pub = (await proposal()).id;
+    await approve('admin_propose_dashboard', { id: tpl.id, add: [{ kind: 'card' }] });
+    await approve('admin_propose_dashboard_publish', { id: tpl.id });
+    const second = (await proposal()).id;
+    // Дашборд опубликовали ещё раз — прежнюю публикацию уже не возвращают.
+    expect((await restore(pub)).status).toBe(409);
+    await approve('admin_propose_dashboard', {
+      id: tpl.id,
+      pages: [{ was: 'Страница 1', to: 'Сводка' }],
+    });
+
+    const text = await approve('admin_propose_template', {
+      id: tpl.id,
+      module: 'staff',
+      fee: false,
+      query: 'select c.name as cp from contractors c',
+    });
+    expect(text).toContain('Организаций пользуется: 1, подключений Excel и других программ: 1');
+    expect(text).toContain('пропадёт столбец «Сколько»');
+    expect(text).not.toContain('столбец «Код»');
+    expect(text).toContain('открыты все контрагенты');
+    expect(text).toContain('у кого нет права «Видеть плату');
+    expect(text).toContain('с «Контрагенты» на «Сотрудники»');
+    expect(text).toContain('Элементы дашборда без этого столбца: «Всего»');
+
+    // Столбца больше нет: черновик не публикуется, пока элемент не убрали, прежний вид не возвращается.
+    await refused('admin_propose_dashboard_publish', { id: tpl.id }, 'Дашборд не');
+    await refused(
+      'admin_propose_dashboard',
+      { id: tpl.id, pages: [{ was: 'Сводка', to: 'Итоги' }] },
+      'которых в шаблоне уже нет',
+    );
+    expect((await restore(second)).status).toBe(409);
+  });
+
+  it('отключённый шаблон остаётся отключённым; пропавший параметр назван', async () => {
+    await open({ dm: { r: true, w: true } });
+    const tpl = await ownTemplate('off-a', {
+      state: 'off',
+      params: [
+        { code: 'm', name: 'Месяц', type: 'month', required: false, default: null },
+      ] as never,
+    });
+    const text = await approve('admin_propose_template', { id: tpl.id, name: 'Другое имя' });
+    expect(text).toContain('останется отключённым');
+    expect(text).toContain('параметр «Месяц»');
+    expect(text).not.toContain('увидят сразу');
+    expect(await template(tpl.id)).toMatchObject({ state: 'off', name: 'Другое имя' });
+    expect((await card((await proposal()).id)).restore).toBe(true);
+  });
+
+  it('вид черновика с выбранными организациями не меняется; «Кто увидит» называет их число', async () => {
+    await open({ dm: { r: true, w: true } });
+    const tpl = await ownTemplate('pub-c', { state: 'draft', access: 'selected' });
+    await db().insert(schema.dmTemplateOrgs).values({ templateId: tpl.id, orgId: f.a.orgId });
+    await refused(
+      'admin_propose_template',
+      { id: tpl.id, audience: 'admin' },
+      'открыт выбранным организациям',
+    );
+    expect(await approve('admin_propose_template_publish', { id: tpl.id })).toContain(
+      'Кто увидит: выбранные организации: 1',
+    );
+  });
+
+  it('программа с именем Claude Code: публикация и правка опубликованного — только на сайте, черновик — окном', async () => {
+    await open({ dm: { r: true, w: true } });
+    const live = await ownTemplate('code-a', {});
+    const draft = await ownTemplate('code-b', { state: 'draft' });
+    const code = { form: true, name: 'claude-code' };
+    for (const [tool, input] of [
+      ['admin_propose_template', { id: live.id, name: 'Другое' }],
+      ['admin_propose_template_publish', { id: draft.id }],
     ] as const) {
-      await db().update(schema.dmTemplates).set(set).where(eq(schema.dmTemplates.id, tpl!.id));
-      await refused('admin_propose_template', edit, why);
+      const res = await call(tool, input, code);
+      expect(res).not.toHaveProperty('inputRequests');
+      expect(textOf(res)).toContain('одобряют на сайте');
     }
+    const res = await call('admin_propose_template', { id: draft.id, name: 'Другое' }, code);
+    expect(res).toHaveProperty('inputRequests');
+  });
+
+  it('опубликованный шаблон: код и вид не меняются, поправленный на сайте не затирается и не возвращается', async () => {
+    await open({ dm: { r: true, w: true } });
+    const tpl = await ownTemplate('live-b', {});
+    await refused('admin_propose_template', { id: tpl.id, code: 'live-c' }, 'код не меняется');
+    await refused('admin_propose_template', { id: tpl.id, audience: 'admin' }, 'вид не меняется');
+    await refused('admin_propose_template', { name: 'Без остального' }, 'code, query, module');
+    await said('admin_propose_template', { id: tpl.id, name: 'Первое' });
+    const late = (await proposal()).id;
+    await approve('admin_propose_template', { id: tpl.id, name: 'Второе' });
+    const done = (await proposal()).id;
+    expect(await (await accept(late)).text()).toContain('изменилось');
+    expect((await template(tpl.id)).name).toBe('Второе');
+    await db()
+      .update(schema.dmTemplates)
+      .set({ name: 'С сайта' })
+      .where(eq(schema.dmTemplates.id, tpl.id));
+    expect((await card(done)).restore).toBe(false);
+    expect((await restore(done)).status).toBe(409);
+    expect((await template(tpl.id)).name).toBe('С сайта');
+  });
+
+  it('неработающий шаблон после проверенной правки снова открыт; возвращать не к чему', async () => {
+    await open({ dm: { r: true, w: true } });
+    const tpl = await ownTemplate('broken-a', { state: 'broken' });
+    const text = await approve('admin_propose_template', { id: tpl.id, name: 'Починен' });
+    expect(text).toContain('не работает');
+    expect((await template(tpl.id)).state).toBe('published');
+    expect((await card((await proposal()).id)).restore).toBe(false);
+  });
+
+  it('готовый шаблон остаётся прежним: правка ложится в копию со своим кодом', async () => {
+    await open({ dm: { r: true, w: true } });
+    const src = await ownTemplate('ready-a', { builtin: true });
+    const text = await approve('admin_propose_template', { id: src.id, description: 'Моя копия' });
+    expect(text).toContain('не меняется');
+    expect(await template(src.id)).toMatchObject({ version: src.version, description: null });
+    const [copy] = await db()
+      .select()
+      .from(schema.dmTemplates)
+      .where(eq(schema.dmTemplates.copiedFrom, src.id));
+    expect(copy).toMatchObject({ state: 'draft', builtin: false, description: 'Моя копия' });
+    expect(copy!.code).not.toBe(src.code);
+    expect(copy!.name).toContain('(копия)');
+  });
+
+  it('шаблон для администратора: по всем организациям, без модуля; строк ИИ не получает', async () => {
+    await open({ dm: { r: true, w: true } });
+    const text = await approve('admin_propose_template', {
+      name: 'Все фирмы',
+      code: 'all-orgs',
+      audience: 'admin',
+      query: 'select name as org from organizations',
+    });
+    expect(text).toContain('Для администратора');
+    for (const x of ['Организация А', 'Организация Б', 'строк ']) expect(text).not.toContain(x);
+    // Ошибка из-за значения в строке цитирует его: ИИ получает только код, ошибка текста — словами.
+    const leak = { name: 'Имена', code: 'leak', audience: 'admin' };
+    const query = "select cast(string_agg(name, ';') as int) as n from organizations";
+    const told = await refused('admin_propose_template', { ...leak, query }, 'ошибка базы 22P02');
+    expect(told).not.toContain('Организация');
+    expect(JSON.stringify(await lastLog())).not.toContain('Организация А');
+    const cast = { ...leak, query: 'select name::regclass::text as n from organizations' };
+    expect(await refused('admin_propose_template', cast, 'ошибка базы 42')).not.toContain('Органи');
+    await refused(
+      'admin_propose_template',
+      { ...leak, query: 'select нет from organizations' },
+      'нет',
+    );
+    const [tpl] = await db()
+      .select()
+      .from(schema.dmTemplates)
+      .where(eq(schema.dmTemplates.code, 'all-orgs'));
+    expect(tpl).toMatchObject({ audience: 'admin', module: null, state: 'draft' });
+  });
+
+  it('публикация шаблона: всегда ждёт кнопки, называет, кто увидит, и запрос; второй раз не публикуется', async () => {
+    await open({ dm: { r: true, w: true } });
+    await db().update(schema.aiPlatform).set({ fast: true });
+    const tpl = await ownTemplate('pub-a', { state: 'draft' });
+    await said('admin_propose_template_publish', { id: tpl.id });
+    expect((await template(tpl.id)).state).toBe('draft');
+    const late = (await proposal()).id;
+    const text = await approve('admin_propose_template_publish', { id: tpl.id });
+    expect(text).toContain('Кто увидит: все организации');
+    expect(text).toContain('1 as n');
+    expect((await template(tpl.id)).state).toBe('published');
+    await refused('admin_propose_template_publish', { id: tpl.id }, 'Опубликован');
+    expect(await (await accept(late)).text()).toContain('Опубликован');
+    // Черновик с неверным запросом не публикуется.
+    const bad = await ownTemplate('pub-b', { state: 'draft' });
+    await db()
+      .update(schema.dmTemplateSql)
+      .set({ query: 'select нет from contractors' })
+      .where(eq(schema.dmTemplateSql.templateId, bad.id));
+    await refused('admin_propose_template_publish', { id: bad.id }, 'не прошёл проверку');
+  });
+
+  const dashOf = async (id: string) => {
+    const by = <T extends typeof schema.dmDashboards | typeof schema.dmDashboardDrafts>(x: T) =>
+      eq(x.templateId, id);
+    const [pub] = await db().select().from(schema.dmDashboards).where(by(schema.dmDashboards));
+    const [draft] = await db()
+      .select()
+      .from(schema.dmDashboardDrafts)
+      .where(by(schema.dmDashboardDrafts));
+    type Body = { pages: { n: string; items: { id: string; k: string; ttl?: string }[] }[] };
+    return {
+      number: pub?.number ?? 0,
+      body: pub?.body as Body | undefined,
+      draft: draft?.body as Body | undefined,
+    };
+  };
+
+  it('дашборд: собран черновиком, опубликован отдельной кнопкой, правка по номерам, прежний возвращается', async () => {
+    await open({ dash: { r: true, w: true } });
+    const tpl = await ownTemplate('dash-a', {});
+    const { id } = tpl;
+    expect(await said('admin_dashboard', { id })).toContain('n (Сколько, num)');
+    await refused('admin_propose_dashboard_publish', { id }, 'Черновика дашборда нет');
+    const made = await approve('admin_propose_dashboard', {
+      id,
+      add: [
+        { kind: 'card', title: 'Всего' },
+        { kind: 'bar', axis: 'cp' },
+      ],
+    });
+    expect(made).toContain('Добавлено. Страница 1: Карточка «Всего»: сумма: Сколько');
+    const first = await dashOf(id);
+    expect(first).toMatchObject({ number: 0, body: undefined });
+    const [one, two] = first.draft!.pages[0]!.items;
+    expect(await said('admin_dashboard', { id })).toContain(one!.id);
+
+    expect(await approve('admin_propose_dashboard_publish', { id })).toContain('Версия: 1');
+    expect(await dashOf(id)).toMatchObject({ number: 1, draft: undefined });
+    expect((await card((await proposal()).id)).restore).toBe(false);
+
+    const edit = {
+      id,
+      change: [{ id: one!.id, title: 'Итого' }],
+      remove: [two!.id],
+    };
+    const changed = await approve('admin_propose_dashboard', edit);
+    expect(changed).toContain('Изменено. Страница 1: Карточка «Итого»');
+    expect(changed).toContain('Убрано.');
+    // До публикации все видят прежний.
+    expect((await dashOf(id)).body!.pages[0]!.items).toHaveLength(2);
+    await approve('admin_propose_dashboard_publish', { id });
+    const pub = (await proposal()).id;
+    expect((await dashOf(id)).body!.pages[0]!.items).toMatchObject([{ ttl: 'Итого' }]);
+
+    // Начатый после публикации черновик «Вернуть» не стирает.
+    await approve('admin_propose_dashboard', { id, add: [{ kind: 'table' }] });
+    expect((await card(pub)).restore).toBe(true);
+    const back = await restore(pub);
+    expect(back.status, await back.clone().text()).toBe(200);
+    const last = await dashOf(id);
+    expect(last.number).toBe(3);
+    expect(last.body!.pages[0]!.items.map((i) => i.id)).toEqual([one!.id, two!.id]);
+    expect(last.draft!.pages[0]!.items.map((i) => i.k)).toEqual(['card', 'table']);
+    expect((await restore(pub)).status).toBe(409);
+  });
+
+  it('дашборд: чужая правка не затирается, готовый шаблон и закрытый доступ — отказ, поля проверяются', async () => {
+    const { id } = await ownTemplate('dash-b', {});
+    const add = { id, add: [{ kind: 'card' }] };
+    await refused('admin_propose_dashboard', add, 'закрыты изменения');
+    await open({ dash: { r: false, w: true } });
+    await refused('admin_dashboard', { id }, 'Дашборды');
+    await open({ dash: { r: true, w: true } });
+    await refused(
+      'admin_propose_dashboard',
+      { id, add: [{ kind: 'card', values: [{ field: 'cp', how: 'sum' }] }] },
+      '«Контрагент» — не число',
+    );
+    await refused('admin_propose_dashboard', { id, remove: ['нет'] }, 'Элемента «нет»');
+    const ready = await ownTemplate('dash-c', { builtin: true });
+    await refused('admin_propose_dashboard', { ...add, id: ready.id }, 'сделайте его копию');
+
+    await said('admin_propose_dashboard', add);
+    const late = (await proposal()).id;
+    await approve('admin_propose_dashboard', { id, add: [{ kind: 'table' }] });
+    expect(await (await accept(late)).text()).toContain('изменилось');
+    expect((await dashOf(id)).draft!.pages[0]!.items.map((i) => i.k)).toEqual(['table']);
+
+    // Черновик отменили и начали заново: номер правки снова первый, но это уже другой черновик.
+    await said('admin_propose_dashboard_publish', { id });
+    const stale = (await proposal()).id;
+    await db().delete(schema.dmDashboardDrafts).where(eq(schema.dmDashboardDrafts.templateId, id));
+    await approve('admin_propose_dashboard', { id, add: [{ kind: 'pie' }] });
+    expect(await (await accept(stale)).text()).toContain('изменилось');
+    expect((await dashOf(id)).number).toBe(0);
+    // «Делать сразу»: черновик пишется, публикация всё равно ждёт.
+    await db().update(schema.aiPlatform).set({ fast: true });
+    await said('admin_propose_dashboard', { id, add: [{ kind: 'card' }] });
+    expect((await dashOf(id)).draft!.pages[0]!.items).toHaveLength(2);
+    await said('admin_propose_dashboard_publish', { id });
+    expect((await dashOf(id)).number).toBe(0);
   });
 
   it('статья: до «Принять» текст прежний, есть готовый вид; потом прежний текст можно вернуть', async () => {
@@ -617,7 +1049,26 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect(now).toBe(art.html.replace(was, '<p>Первое</p>'));
   });
 
-  it('журнал Telegram: текст виден, код входа и телефон скрыты, в журнал ИИ переписка не попадает', async () => {
+  it('прежняя заметка к заявке: телефон в ней виден только с доступом «Телефоны и почта»', async () => {
+    const [lead] = await db()
+      .insert(schema.platformLeads)
+      .values({
+        name: 'Айбек',
+        phone: '+996555000111',
+        firm: 'Тест',
+        size: '1',
+        adminNote: `Перезвонить ${PHONE}`,
+      })
+      .returning();
+    const input = { id: lead!.id, note: 'Перезвонили' };
+    expect(await said('admin_propose_lead_note', input)).toContain(PHONE);
+    await open({ pii: { r: false, w: false } });
+    const hidden = await said('admin_propose_lead_note', input);
+    expect(hidden).toContain('Перезвонить');
+    expect(hidden).not.toContain(PHONE);
+  });
+
+  it('журнал Telegram: текст виден, код входа скрыт, в журнал ИИ переписка не попадает', async () => {
     const at = new Date('2026-10-18T03:00:00Z');
     const row = (kind: string, text: string | null, over = {}) => ({
       kind,

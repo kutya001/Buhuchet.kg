@@ -1,5 +1,5 @@
 import { DashBody } from '@buhuchet/shared';
-import { DashIndex, type Dash, type DashCol } from '@buhuchet/domain';
+import { DashIndex, dashValuesMax, type Dash, type DashCol } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
 import {
   ddAddKind,
@@ -14,7 +14,6 @@ import {
   ddSetValueAgg,
   ddSetValueField,
   ddSetWell,
-  ddValuesMax,
 } from './dash-edit';
 
 /*
@@ -153,10 +152,10 @@ describe('«Поля» и корзины (прототип `ddWells`, `ondrop`)'
   it('с легендой — одно значение; предел значений по виду', () => {
     const lg = ddSetWell(idx, ddAddValue(idx, bar), 'lg', 'month');
     expect(lg.v).toHaveLength(1);
-    expect(ddValuesMax(lg)).toBe(1);
+    expect(dashValuesMax(lg)).toBe(1);
     expect(ddAddValue(idx, lg)).toBe(lg);
-    expect(ddValuesMax(ddNewItem(idx, 'card', 0, 'c'))).toBe(1);
-    expect(ddValuesMax(ddNewItem(idx, 'table', 0, 't'))).toBe(6);
+    expect(dashValuesMax(ddNewItem(idx, 'card', 0, 'c'))).toBe(1);
+    expect(dashValuesMax(ddNewItem(idx, 'table', 0, 't'))).toBe(6);
   });
 
   it('ось по дате получает уровень «месяц», по тексту — без уровня', () => {

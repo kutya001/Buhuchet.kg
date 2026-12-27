@@ -356,7 +356,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора и по
     // Запретного среди функций нет: пишущие только в разделах, где это разрешено.
     expect(AI_TOOLS.filter((x) => x.who === 'admin' && x.write).map((x) => x.section)).toSatisfy(
       (l: string[]) =>
-        l.every((s) => ['leads', 'reqs', 'dicts', 'kb', 'arts', 'dm', 'cast'].includes(s)),
+        l.every((s) => ['leads', 'reqs', 'dicts', 'kb', 'arts', 'dm', 'dash', 'cast'].includes(s)),
     );
   });
 

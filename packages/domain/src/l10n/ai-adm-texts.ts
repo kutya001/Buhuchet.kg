@@ -63,7 +63,13 @@ export const AI_ADM_TEXTS = {
   'ai.adm.arts.w': { ru: 'новый текст в статье', section: S },
   'ai.adm.dm': { ru: 'Витрина данных', section: S },
   'ai.adm.dm.x': { ru: 'Список шаблонов и тексты запросов', section: S },
-  'ai.adm.dm.w': { ru: 'черновики шаблонов: публикуете их вы', section: S },
+  'ai.adm.dm.w': {
+    ru: 'новые шаблоны, правка и публикация. Опубликованный меняется сразу у всех',
+    section: S,
+  },
+  'ai.adm.dash': { ru: 'Дашборды', section: S },
+  'ai.adm.dash.x': { ru: 'Состав дашборда у шаблонов «Витрины данных»', section: S },
+  'ai.adm.dash.w': { ru: 'черновик дашборда и его публикация', section: S },
   'ai.adm.run': { ru: 'Запуск отчётов', section: S },
   'ai.adm.run.x': {
     ru: 'Отчёт «Витрины данных» по любой организации с ответом в чат. Просмотр пишется в историю организации',
@@ -162,7 +168,7 @@ export const AI_ADM_TEXTS = {
   'ai.adm.acc_aria_r': { ru: '{раздел}: читать', section: S },
   'ai.adm.acc_aria_w': { ru: '{раздел}: предлагать изменения', section: S },
   'ai.adm.never': {
-    ru: 'Никогда: подтверждение оплаты подписки, цены, создание, блокировка и удаление организаций, пароли, сеансы, смена владельца, публикация новостей и шаблонов.',
+    ru: 'Никогда: подтверждение оплаты подписки, цены, создание, блокировка и удаление организаций, пароли, сеансы, смена владельца, публикация новостей.',
     section: S,
   },
   'ai.adm.mode': { ru: 'Режим изменений', section: S },
@@ -173,7 +179,7 @@ export const AI_ADM_TEXTS = {
   },
   'ai.adm.mode_fast': { ru: 'Делать сразу', section: S },
   'ai.adm.mode_fast_x': {
-    ru: 'Заметки и черновики записываются без «Принять». Ответ на запрос, правка справочников и статей и рассылка ждут вас всегда',
+    ru: 'Заметки и черновики записываются без «Принять». Ответ на запрос, правка справочников, статей и опубликованных шаблонов, публикация и рассылка ждут вас всегда',
     section: S,
   },
   'ai.adm.log_decision': { ru: 'Решение по предложению', section: S },
@@ -379,6 +385,10 @@ export const AI_ADM_TEXTS = {
   'ai.prop.kind.dict': { ru: 'правка справочника', section: S },
   'ai.prop.kind.art': { ru: 'правка статьи', section: S },
   'ai.prop.kind.dm': { ru: 'шаблон Витрины', section: S },
+  'ai.prop.kind.dm_live': { ru: 'правка шаблона Витрины', section: S },
+  'ai.prop.kind.dm_pub': { ru: 'публикация шаблона Витрины', section: S },
+  'ai.prop.kind.dash': { ru: 'черновик дашборда', section: S },
+  'ai.prop.kind.dash_pub': { ru: 'публикация дашборда', section: S },
   'ai.prop.kind.cast': { ru: 'рассылка в Telegram', section: S },
   'ai.prop.adm.col.request': { ru: 'Запрос', section: S },
   'ai.prop.adm.col.reply': { ru: 'Ответ автору', section: S },

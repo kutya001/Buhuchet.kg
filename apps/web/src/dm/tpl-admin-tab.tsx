@@ -139,11 +139,15 @@ export function TemplatesAdminTab() {
   const { search, clearSearch } = useShell();
   const tpl = useTemplateActions();
   // Строка колокольчика «Шаблон перестал работать»: окно шаблона и адрес без `?tpl=`.
-  const tplParam = useSearchParams().get('tpl');
+  // Ссылка из ответа ИИ с `&dash=1` открывает дашборд шаблона (версия 226).
+  const address = useSearchParams();
+  const tplParam = address.get('tpl');
   const openLinked = useEffectEvent((value: string) => {
+    const dash = address.get('dash') !== null;
     dropAddressParam('tpl');
+    dropAddressParam('dash');
     const id = linkedRecordId(value);
-    if (id) void tpl.open(id);
+    if (id) void (dash ? tpl.openDash(id) : tpl.open(id));
   });
   useEffect(() => {
     if (tplParam) openLinked(tplParam);

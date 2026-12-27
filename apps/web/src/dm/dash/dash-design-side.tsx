@@ -7,6 +7,7 @@ import {
   dashFieldCols,
   dashIsMeasure,
   dashIsTime,
+  dashValuesMax,
   type DashAgg,
   type DashCol,
   type DashIndex,
@@ -30,7 +31,6 @@ import {
   ddSetValueAgg,
   ddSetValueField,
   ddSetWell,
-  ddValuesMax,
   type DdWell,
   type DdWellKey,
 } from './dash-edit';
@@ -167,7 +167,7 @@ function Wells({
   };
   const values = (label: string) => {
     const vs = item.v ?? [];
-    const max = ddValuesMax(item);
+    const max = dashValuesMax(item);
     return (
       <Well well="v" label={label} onDrop={drop}>
         {vs.map((x, i) => (

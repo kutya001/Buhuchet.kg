@@ -1,4 +1,10 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type APIResponse,
+  type Page,
+} from '@playwright/test';
 import { E2E_SUBSCRIPTION, ownerPassword, platformAdmin, uniqueInn } from './admin';
 import { connectClaude } from './claude';
 import { dictionary, uniqueWord } from './dash';
@@ -164,6 +170,81 @@ test('(версия 224, П6) правка статьи: до «Принять»
       headers: { origin },
       data: { active: false, version },
     });
+    await outside.dispose();
+  }
+});
+
+test('(версия 226, П6) правка опубликованного шаблона: «Принять» на сайте меняет его сразу, «Вернуть прежний шаблон» возвращает', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow(); // свой администратор и вход Claude
+  const origin = new URL(baseURL!).origin;
+  const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  await platformAdmin(page.request, origin);
+  const tx = await dictionary(page.request);
+  const [was, now] = ['Шаблон прежний', 'Шаблон новый'].map(uniqueWord) as [string, string];
+  const code = uniqueLogin('live')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-');
+  // Место запуска «Витрины» заняли другие тесты — 429 и ничего не сохранено: спрашиваем снова.
+  let created!: APIResponse;
+  await expect
+    .poll(
+      async () => {
+        created = await page.request.post('/api/admin/dm/templates', {
+          headers: { origin },
+          data: {
+            name: was,
+            code,
+            description: null,
+            // Видит только администратор платформы: чужие организации шаблон не получают.
+            audience: 'admin',
+            module: null,
+            needPermission: null,
+            access: 'all',
+            orgIds: [],
+            query: 'select 1 as n',
+            params: [],
+            columns: [{ code: 'n', name: 'Число', type: 'num', total: false }],
+            publish: true,
+            checkOrgId: null,
+          },
+        });
+        return created.status();
+      },
+      { timeout: 30_000 },
+    )
+    .not.toBe(429);
+  expect(created.status(), await created.text()).toBe(201);
+  const { id: template } = (await created.json()) as { id: string };
+  const stored = async () => {
+    const res = await page.request.get(`/api/admin/dm/templates/${template}`, { maxRetries: 2 });
+    return (await res.json()) as { name: string; state: string; version: number };
+  };
+  try {
+    await access(page.request, origin, 'dm', true);
+    const claude = await connectClaude(page.request, outside, origin);
+    const answer = await claude.ask('admin_propose_template', { id: template, name: now });
+    expect((await stored()).name).toBe(was);
+
+    const dialog = await openProposal(page, idOf(answer), tx['ai.prop.window']!);
+    await expect(dialog).toContainText(tx['ai.dm.live_hint']!);
+    await dialog.locator('[data-ai-accept]').click();
+    await expect(dialog.locator('[data-ai-proposal]')).toHaveAttribute('data-state', 'done');
+    expect(await stored()).toMatchObject({ name: now, state: 'published' });
+    const back = dialog.locator('[data-ai-restore]');
+    await expect(back).toHaveText(tx['ai.dm.back']!);
+    await back.click();
+    const sure = page.getByRole('dialog', { name: tx['ai.dm.back_ask']! });
+    await stillElement(sure);
+    await sure.getByRole('button', button(tx['ai.art.back_ok']!)).click();
+    await expect(page.getByText(tx['ai.dm.back_done']!)).toBeVisible();
+    await expect(back).toHaveCount(0);
+    expect(await stored()).toMatchObject({ name: was, state: 'published' });
+  } finally {
+    await access(page.request, origin, 'dm', false);
     await outside.dispose();
   }
 });

@@ -286,6 +286,12 @@ export function ProposalDialog({
   );
 }
 
+/** Что возвращает «Вернуть прежний…»: статью, шаблон или дашборд Витрины (версия 226). */
+const BACK_TEXTS: Partial<Record<string, 'ai.dm' | 'ai.dash'>> = {
+  dm_live: 'ai.dm',
+  dash_pub: 'ai.dash',
+};
+
 /**
  * Кнопки своих видов (версия 224, П6; прототип `extra`): «Готовый вид статьи», «Вернуть прежний текст» и
  * «Добавить картинку в «Рассылке»».
@@ -298,10 +304,11 @@ function ProposalExtra({ p, act }: { p: AiProposal; act: ReturnType<typeof usePr
   const [preview, setPreview] = useState(false);
   const [ask, setAsk] = useState(false);
   const { cast } = p;
+  const back = BACK_TEXTS[p.kind] ?? 'ai.art';
   if (!p.preview && !p.restore && !cast) return null;
   const restore = async () => {
     setAsk(false);
-    if (await act.change(() => proposalCalls.restore(p.id))) toast(t('ai.art.back_done'));
+    if (await act.change(() => proposalCalls.restore(p.id))) toast(t(`${back}.back_done`));
   };
   return (
     <div className="flex flex-wrap gap-2">
@@ -325,7 +332,7 @@ function ProposalExtra({ p, act }: { p: AiProposal; act: ReturnType<typeof usePr
           onClick={() => setAsk(true)}
         >
           <Icon name="history" size="sm" />
-          {t('ai.art.back')}
+          {t(`${back}.back`)}
         </button>
       ) : null}
       {cast ? (
@@ -348,8 +355,8 @@ function ProposalExtra({ p, act }: { p: AiProposal; act: ReturnType<typeof usePr
       ) : null}
       <ConfirmDialog
         open={ask}
-        title={t('ai.art.back_ask')}
-        text={t('ai.art.back_text')}
+        title={t(`${back}.back_ask`)}
+        text={t(`${back}.back_text`)}
         ok={t('ai.art.back_ok')}
         onConfirm={() => void restore()}
         onClose={() => setAsk(false)}

@@ -10,7 +10,8 @@ import {
   replyKind,
   requestNoteKind,
 } from './tools/admin-propose-service';
-import { templateKind } from './tools/admin-templates';
+import { dashKind, dashPublishKind } from './tools/admin-dash';
+import { templateKind, templateLiveKind, templatePublishKind } from './tools/admin-templates';
 import { commentsKind } from './tools/propose-comments';
 import { kpiKind } from './tools/propose-kpi';
 import { reportDueKind, reportResponsibleKind } from './tools/propose-report-due';
@@ -35,7 +36,8 @@ export const KINDS: readonly AiProposalKind[] = [
   messageKind,
   ...CONTRACTOR_KINDS,
   ...[replyKind, requestNoteKind, leadNoteKind, leadStatusKind, newsKind, articleKind, dictKind],
-  ...[templateKind, articleEditKind, mailingKind],
+  ...[templateKind, templateLiveKind, templatePublishKind, dashKind, dashPublishKind],
+  ...[articleEditKind, mailingKind],
 ];
 
 const BY_CODE = new Map(KINDS.map((k) => [k.code, k]));

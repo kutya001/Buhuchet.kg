@@ -86,6 +86,10 @@ export const AI_CHAT_TEXTS = {
     section: S,
   },
   'ai.chat.site.cast': { ru: 'Из этой программы рассылку отправляют на сайте', section: S },
+  'ai.chat.site.pub': {
+    ru: 'Из этой программы публикацию и правку опубликованного одобряют на сайте',
+    section: S,
+  },
   'ai.chat.site.many': { ru: 'Больше {n} строк одобряют на сайте', section: S },
   'ai.chat.site.long': { ru: 'Список не помещается в карточку целиком', section: S },
   'ai.chat.site.lines': { ru: 'Эти строки решают на сайте: {что}', section: S },
