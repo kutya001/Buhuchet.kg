@@ -373,6 +373,8 @@ export const ReportRow = z.object({
    * контрагента, как создан (по назначению вида или разовым отчётом), причина исправления.
    */
   cpResponsible: z.string().nullable(),
+  /** Кого сегодня замещает вошедший по этому отчёту (версия 223, П4); null — отчёт не чужой. */
+  acting: z.string().nullable(),
   cpService: z.enum(SERVICE_STATUSES),
   createdHow: z.enum(['auto', 'manual']),
   fixReason: z.string().nullable(),
@@ -521,6 +523,8 @@ export const ReportTabCounts = z.object({
   /** Число у вкладки «В этом месяце» (прототип v186). */
   thisMonth: Count,
   waiting: Count,
+  /** Несданные отчёты тех, кого сотрудник сегодня замещает (версия 223, П4). */
+  acting: Count,
   submittedMonth: Count,
   toPayMonth: Tyiyn,
   /** «оплачено …» под «К уплате за <месяц>» (при «Учёте оплаты налогов»). */
@@ -675,6 +679,8 @@ export const ReportCard = ReportRow.extend({
   /** Без файла «Сдан» не ставится; без квитанции сдачу не подтвердить (настройки вида в организации). */
   fileRequired: z.boolean(),
   receiptRequired: z.boolean(),
+  /** Сведения контрагента за период отчёта, если с тех пор изменились («Действует с», П5); '' — нет. */
+  infoNote: z.string().default(''),
   /** «Повторять эту сумму»: повторяющаяся сумма действующего назначения; null — назначения нет. */
   repeat: z.object({ fixedAmount: Tyiyn.nullable() }).nullable(),
   /** Возврат «На исправление» или «Требует исправления»: кто, когда, причина. */

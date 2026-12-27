@@ -46,6 +46,7 @@ import type { Translate } from '../l10n/translate';
 import { viaText } from '../status/via';
 import { dueWords, MiniScale } from '../status/status-line';
 import { historyLabels, historyView, scaleView, statusEvents } from '../status/status-view';
+import { ActingTag } from '../staff/acting';
 import { SeriesCardRow, useSeriesActions } from './series-actions';
 import { taskHistoryItem } from './task-history';
 import { taskCardButtons, taskScaleSteps } from './task-menu';
@@ -451,6 +452,7 @@ function CardBody({
           <>
             <Icon name="user" size="sm" />
             <span>{task.executor.shortName}</span>
+            <ActingTag of={[task.executor.id]} />
           </>,
         ]}
         full={full}

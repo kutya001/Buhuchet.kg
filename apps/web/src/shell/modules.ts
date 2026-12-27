@@ -90,6 +90,7 @@ export function roleEditorOf(me: MeResponse): RoleSaveEditor | null {
     roleId: me.employee.roleId,
     subject: {
       employeeId: me.employee.id,
+      actingFor: me.employee.actingFor?.map((x) => x.id),
       isOwner: me.employee.isOwner,
       permissions: new Set(me.permissions),
       scopes: me.scopes,

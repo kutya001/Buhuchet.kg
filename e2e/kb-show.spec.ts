@@ -761,4 +761,46 @@ test.describe('Этап 2: База знаний — «Показать как»
     // Показ засчитывается запросом после «Готово» — ждать ответа, а не читать сразу.
     await expect.poll(() => stepDone(page.request, 'tcal')).toMatchObject({ how: 'show' });
   });
+
+  test('(версия 223) «Показать как» у шагов «Передать дела», «Назначить заместителя», «Приостановить прошлым месяцем», «Сменить режим с будущего месяца» и «Перерегистрация»: облачко стоит на своём пункте меню, показ доходит до конца', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await reportThisWeek(page, origin);
+    // Замещать некого, пока в организации один владелец: второй сотрудник — свой, в этой же организации.
+    const roles = (await (await page.request.get('/api/roles?size=all')).json()) as {
+      items: { id: string; name: string }[];
+    };
+    const hired = await page.request.post('/api/staff', {
+      headers: { origin },
+      data: {
+        fullName: 'Показова Сквозная',
+        login: uniqueLogin('show'),
+        phone: null,
+        roleId: roles.items.find((r) => r.name === 'Бухгалтер')!.id,
+      },
+    });
+    expect(hired.status(), await hired.text()).toBe(201);
+    for (const [step, title, item] of [
+      ['handover', '«Передать дела»', 'Передать дела'],
+      ['deputy', '«Назначить заместителя»', 'Назначить заместителя'],
+      ['pausepast', '«Приостановить обслуживание»', 'Приостановить обслуживание'],
+      ['regplan', '«Изменить»', 'Изменить'],
+      ['rereg', '«Перерегистрация (новый ИНН)»', 'Перерегистрация (новый ИНН)'],
+    ] as const) {
+      await showStep(page, step);
+      // Первое облачко — общее, второе стоит на пункте меню.
+      await forward(page);
+      await position(page);
+      // Меню открыл сам показ, и нужный пункт в нём есть.
+      await expect(page.getByRole('menuitem', { name: item })).toBeVisible();
+      const { titles } = await toEnd(page);
+      expect(titles, step).toContain(title);
+      await nextButton(page).click();
+      // Показ сам возвращает на урок: уйти со страницы раньше — оборвать этот переход.
+      await expect(page.getByRole('dialog', { name: /^Шаг выполнен: / })).toBeVisible();
+      await expect.poll(() => stepDone(page.request, step)).toMatchObject({ how: 'show' });
+    }
+  });
 });

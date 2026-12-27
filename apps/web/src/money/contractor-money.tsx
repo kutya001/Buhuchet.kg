@@ -7,6 +7,7 @@ import {
   formatSomWithUnit,
   monthLabel,
   scopeOf,
+  isMineOf,
 } from '@buhuchet/domain';
 import { MoneySettingsSaved, type Contractor, type ContractorMoney } from '@buhuchet/shared';
 import {
@@ -61,11 +62,11 @@ const whole = (tyiyn: number) => formatSom(Math.round(tyiyn / 100) * 100, 'auto'
  * операции» или «Учёт денег», контрагент в области группы «Финансовые операции».
  */
 export function useMoneyTabOn(c: { responsible: { id: string } | null } | null): boolean {
-  const { access, editor, employeeId } = useShell();
+  const { access, editor } = useShell();
   if (!c || !access.feature('taxpay')) return false;
   if (!access.can('finView') && !access.can('money')) return false;
   const all = editor ? scopeOf(editor.subject, 'fin') === 'all' : false;
-  return all || (!!employeeId && c.responsible?.id === employeeId);
+  return all || (!!editor && isMineOf(editor.subject, c.responsible?.id));
 }
 
 /** Сверка (прототип `.verdict`): недостача — красным, достаточно — зелёным, излишек — синим. */

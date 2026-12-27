@@ -2,7 +2,7 @@ import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addServicePayment,
   closedMonthsOf,
-  contractorScope,
+  projectContractorScope,
   createOneOffService,
   deleteOneOffService,
   deleteServicePayment,
@@ -100,7 +100,7 @@ const payNotFound = {
 
 /** Область «Свои контрагенты» группы «Проекты контрагентов». */
 export const projScopeOf = (subject: AccessSubject): SQL | undefined =>
-  contractorScope(scopeOf(subject, 'projects') === 'own' ? subject.employeeId : null);
+  projectContractorScope(scopeOf(subject, 'projects') === 'own' ? subject.employeeId : null);
 
 /** Вкладка «Проекты и услуги» видна (прототип `moneyVis`). */
 export const servicesVisible = (subject: AccessSubject, features: { fee: boolean }) =>

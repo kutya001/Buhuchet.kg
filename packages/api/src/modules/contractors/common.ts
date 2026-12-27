@@ -41,6 +41,7 @@ import {
   type GkedDicts,
   type GkedSubject,
   type Translate,
+  isMineOf,
 } from '@buhuchet/domain';
 import { ApiError, type Contractor, type ContractorGkedNotes } from '@buhuchet/shared';
 import { sql, type SQL } from 'drizzle-orm';
@@ -136,6 +137,50 @@ export function checkSubject(
   const ok = !!confirmation && confirmation.sig === gkedSignature(subject, dicts.regimes);
   return { check, ok };
 }
+
+/** Почему режим применять нельзя (первая причина сверки с ГКЭД); null — можно. */
+export const gkedBlockText = (check: GkedCheck, t: Translate): string | null =>
+  check.block.length ? (gkedCheckTexts(check, t).block[0] ?? null) : null;
+
+/** Поля карточки, по которым её сверяют с ГКЭД. */
+export type GkedCheckFields = Pick<
+  ContractorFields,
+  'gked' | 'gkedExtra' | 'formCode' | 'regimeCode' | 'regime2Code'
+> & {
+  benefits: readonly { code: string }[];
+  gkedConfirmation?: ContractorFields['gkedConfirmation'];
+};
+
+/**
+ * Сверка карточек с ГКЭД: сама проверка, подтверждено ли право на режим и чем его подписать. Справочники
+ * читаются один раз на весь список.
+ */
+export async function gkedChecker(tx: Tx, list: readonly GkedCheckFields[]) {
+  const codes = (f: GkedCheckFields) => [f.gked, ...f.gkedExtra].filter((c): c is string => !!c);
+  const values = await contractorDictValues(tx, {
+    forms: [...new Set(list.map((f) => f.formCode))],
+    regimes: [],
+    benefits: [],
+    bases: [],
+    taxOffices: [],
+    gked: [],
+  });
+  const dicts = await contractorGkedDicts(tx, [...new Set(list.flatMap(codes))]);
+  return (fields: GkedCheckFields) => {
+    const form = values.forms.get(fields.formCode);
+    const subject = subjectFor(
+      { ...fields, benefits: fields.benefits.map((b) => b.code) },
+      form ? { code: fields.formCode, declarationFor: form.declarationFor } : null,
+    );
+    return {
+      ...checkSubject(dicts, subject, confirmationFor(fields.gkedConfirmation ?? null, '')),
+      sig: gkedSignature(subject, dicts.regimes),
+    };
+  };
+}
+
+export const gkedCheckOf = async (tx: Tx, fields: GkedCheckFields) =>
+  (await gkedChecker(tx, [fields]))(fields);
 
 /**
  * Карточка для ответа API: моменты — строкой ISO, ставка — только тому, кто видит плату за
@@ -262,7 +307,7 @@ export async function checkContractor(
     gkedConfirm: boolean;
     employeeId: string;
     /** Область «Свои контрагенты»: сотрудник, иначе null — вся организация. */
-    ownEmployeeId: string | null;
+    subject: AccessSubject;
     today: string;
     t: Translate;
   },
@@ -327,7 +372,7 @@ export async function checkContractor(
   }
 
   const duplicate = await findContractorByInn(tx, fields.inn, before?.id);
-  if (duplicate) duplicateFail(duplicate, before ? 'edit' : 'create', options.ownEmployeeId);
+  if (duplicate) duplicateFail(duplicate, before ? 'edit' : 'create', options.subject);
 
   const dicts = await contractorGkedDicts(tx, codes);
   const subject = subjectFor(
@@ -369,9 +414,9 @@ export async function checkContractor(
 export function duplicateFail(
   found: { id: string; name: string; archived: boolean; responsibleEmployeeId: string | null },
   mode: 'create' | 'edit',
-  ownEmployeeId: string | null,
+  viewer: AccessSubject,
 ): never {
-  const visible = ownEmployeeId === null || found.responsibleEmployeeId === ownEmployeeId;
+  const visible = ownsContractor(viewer, found.responsibleEmployeeId);
   apiFail(409, 'inn_duplicate', innDuplicateMessage(found, mode), {
     field: 'inn',
     ...(visible ? { id: found.id } : {}),
@@ -384,6 +429,10 @@ export function duplicateFail(
 /** Сотрудник области «Свои контрагенты» или null — вся организация. */
 export const ownEmployeeOf = (subject: AccessSubject): string | null =>
   scopeOf(subject, 'cps') === 'own' ? subject.employeeId : null;
+
+/** Контрагент ответственного `responsibleId` — в области сотрудника (вместе с замещением, версия 223, П4). */
+export const ownsContractor = (subject: AccessSubject, responsibleId: string | null): boolean =>
+  ownEmployeeOf(subject) === null || isMineOf(subject, responsibleId);
 
 /** Ответственный — сотрудник организации и не заблокирован. */
 export async function checkResponsible(tx: Tx, employeeId: string): Promise<void> {

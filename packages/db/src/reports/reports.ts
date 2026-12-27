@@ -46,6 +46,8 @@ import {
   nextWorkingDay,
   TERM_PERIOD,
   termEnd,
+  dueBenefitsAt,
+  monthOf,
 } from '@buhuchet/domain';
 import {
   and,
@@ -67,6 +69,7 @@ import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import { productionCalendarEntries } from '../platform-dicts/platform-dicts';
+import { contractorInfoRows } from '../contractors/contractor-info';
 import { placesOf, type ContractorPlaceRow } from '../contractors/contractor-places';
 import { everServed, reportPeriodsOf } from '../contractors/service-periods';
 import {
@@ -94,6 +97,7 @@ import {
   taxOffices,
   taxRegimes,
 } from '../schema';
+import { mineSql } from '../staff/substitutions';
 
 /**
  * Модуль «Отчеты для сдачи»: назначения отчётов контрагентам и отчёты к сдаче организации из контекста
@@ -318,6 +322,79 @@ export async function statusDueRules(
     if (!out.has(key)) out.set(key, rule);
   }
   return out;
+}
+
+/** Правило срока по статусу контрагента для отчёта вида за период, начатый `start`. */
+export type StatusRuleAt = (
+  contractorId: string,
+  reportTypeCode: string,
+  start: IsoDate,
+) => StatusDueRule | null;
+
+/**
+ * Льготы контрагента для срока отчёта за период, начатый `start` («Действует с», доработки 26.12.2026, П5;
+ * прототип `cpAtRep(r, true)`): перемены с месяца на отчёты до него не действуют, перемены «сейчас» — как
+ * раньше, для всех открытых отчётов. null — перемен с месяца не было: действуют нынешние льготы.
+ */
+export async function benefitsByPeriod(
+  tx: Tx,
+  contractorIds: readonly string[],
+  today: IsoDate,
+): Promise<(contractorId: string, start: IsoDate) => string[] | null> {
+  const past = new Map(
+    [...(await contractorInfoRows(tx, contractorIds))].flatMap(([id, rows]) => {
+      const f = dueBenefitsAt(rows);
+      return f ? [[id, f] as const] : [];
+    }),
+  );
+  if (!past.size) return () => null;
+  const rows = await tx
+    .select()
+    .from(contractorBenefits)
+    .where(inArray(contractorBenefits.contractorId, [...past.keys()]));
+  const now = (id: string) =>
+    rows
+      .filter((b) => b.contractorId === id)
+      .map((b) => ({ code: b.benefitCode, from: b.validFrom, to: b.validTo }));
+  return (id, start) => {
+    const f = past.get(id);
+    if (!f) return null;
+    return f(monthOf(start), now(id))
+      .filter((b) => (!b.from || b.from <= today) && (!b.to || b.to >= today))
+      .map((b) => b.code)
+      .sort();
+  };
+}
+
+/** Сроки по статусам для каждого периода: `statusDueRules` с учётом «Действует с» (`benefitsByPeriod`). */
+export async function statusRulesByPeriod(
+  tx: Tx,
+  contractorIds: readonly string[],
+  today: IsoDate,
+): Promise<{ at: StatusRuleAt; codes: string[] }> {
+  const [now, byPeriod, rules] = await Promise.all([
+    statusDueRules(tx, contractorIds, today),
+    benefitsByPeriod(tx, contractorIds, today),
+    tx
+      .select({ rule: taxBenefitDueRules })
+      .from(taxBenefitDueRules)
+      .innerJoin(taxBenefits, eq(taxBenefits.code, taxBenefitDueRules.benefitCode))
+      .where(eq(taxBenefits.active, true))
+      .orderBy(asc(taxBenefitDueRules.benefitCode)),
+  ]);
+  return {
+    codes: rules.map((x) => x.rule.benefitCode),
+    at: (id, type, start) => {
+      const held = byPeriod(id, start);
+      if (!held) return now.get(ruleKey(id, type)) ?? null;
+      const hit = rules.find(
+        (x) => x.rule.reportTypeCode === type && held.includes(x.rule.benefitCode),
+      );
+      if (!hit) return null;
+      const { reportTypeCode: _type, ...rule } = hit.rule;
+      return rule;
+    },
+  };
 }
 
 /** Назначение с тем, что нужно для отчётов. */
@@ -685,8 +762,8 @@ export async function calendarForecast(
         eq(reportTypes.oneOff, false),
         o.ownEmployeeId
           ? or(
-              eq(contractors.responsibleEmployeeId, o.ownEmployeeId),
-              eq(assignments.responsibleEmployeeId, o.ownEmployeeId),
+              mineSql(contractors.responsibleEmployeeId, o.ownEmployeeId),
+              mineSql(assignments.responsibleEmployeeId, o.ownEmployeeId),
             )
           : undefined,
       ),
@@ -1747,14 +1824,12 @@ async function applyAssignment(
   const [types, calendar, statuses] = await Promise.all([
     reportTypeInfos(tx, [a.reportTypeCode]),
     calendarOf(tx),
-    statusDueRules(tx, [a.contractorId], today),
+    statusRulesByPeriod(tx, [a.contractorId], today),
   ]);
   const type = types.get(a.reportTypeCode)!;
-  const rule = assignmentRule(
-    type,
-    a,
-    statuses.get(ruleKey(a.contractorId, a.reportTypeCode)) ?? null,
-  );
+  const ruleAt = (start: IsoDate) =>
+    assignmentRule(type, a, statuses.at(a.contractorId, a.reportTypeCode, start));
+  const rule = ruleAt(today);
   const responsible = a.responsibleEmployeeId ?? contractorResponsible;
   const effect: AssignmentEffect = { created: 0, past: 0, restored: 0, notRequired: 0, redue: 0 };
   const existing = await lockTypeReports(tx, a.contractorId, a.reportTypeCode);
@@ -1795,7 +1870,7 @@ async function applyAssignment(
     if (r.assignmentId !== null && r.assignmentId !== a.id) set.assignmentId = a.id;
     if (!r.dueManual && !r.eventDate && r.period === rule.period) {
       const d = withInstallments(
-        reportDue(rule, { period: r.period, start: r.periodStart }, calendar),
+        reportDue(ruleAt(r.periodStart), { period: r.period, start: r.periodStart }, calendar),
         type,
         r,
         calendar,
@@ -2129,6 +2204,8 @@ async function dropCandidates(
   codes: readonly string[],
   today: IsoDate,
   lock: boolean,
+  /** Граница «текущий и будущие» — с этой даты, а не с нынешнего периода («Действует с», П5). */
+  from?: IsoDate,
 ): Promise<{ id: string; typeCode: string; past: boolean; droppable: boolean }[]> {
   if (codes.length === 0) return [];
   const types = await reportTypeInfos(tx, codes);
@@ -2157,7 +2234,7 @@ async function dropCandidates(
   return rows.map((r) => ({
     id: r.id,
     typeCode: r.typeCode,
-    past: r.periodStart < bound.get(r.typeCode)!,
+    past: r.periodStart < (from ?? bound.get(r.typeCode)!),
     droppable: r.droppable,
   }));
 }
@@ -2198,9 +2275,10 @@ export async function dropReports(
   codes: readonly string[],
   today: IsoDate,
   choice: ReportDropChoice,
+  from?: IsoDate,
 ): Promise<{ id: string; typeCode: string; past: boolean }[]> {
   if (!choice.cur && !choice.past) return [];
-  const drop = (await dropCandidates(tx, contractorId, codes, today, true)).filter(
+  const drop = (await dropCandidates(tx, contractorId, codes, today, true, from)).filter(
     (r) => r.droppable && (r.past ? choice.past : choice.cur),
   );
   if (drop.length === 0) return [];
@@ -2634,7 +2712,7 @@ export async function redueContractorReports(
   tx: Tx,
   contractorId: string,
   today: IsoDate,
-  context: { was: Map<string, StatusDueRule>; texts: RedueTexts },
+  context: { was: StatusRuleAt; texts: RedueTexts },
 ): Promise<number> {
   const rows = await tx
     .select({ r: reports, a: assignments })
@@ -2654,9 +2732,9 @@ export async function redueContractorReports(
   const [types, calendar, statuses] = await Promise.all([
     reportTypeInfos(tx, [...new Set(rows.map((x) => x.r.reportTypeCode))]),
     calendarOf(tx),
-    statusDueRules(tx, [contractorId], today),
+    statusRulesByPeriod(tx, [contractorId], today),
   ]);
-  const codes = [...statuses.values(), ...context.was.values()].map((b) => b.benefitCode);
+  const codes = statuses.codes;
   const names = new Map(
     codes.length
       ? (
@@ -2675,8 +2753,8 @@ export async function redueContractorReports(
   for (const { r, a } of rows) {
     const type = types.get(r.reportTypeCode);
     if (!type) continue;
-    const key = ruleKey(contractorId, r.reportTypeCode);
-    const rule = ruleOf(type, a, statuses.get(key) ?? null);
+    const at = [contractorId, r.reportTypeCode, r.periodStart] as const;
+    const rule = ruleOf(type, a, statuses.at(...at));
     if (rule.period !== r.period) continue;
     const d = withInstallments(
       reportDue(rule, { period: r.period, start: r.periodStart }, calendar),
@@ -2696,7 +2774,7 @@ export async function redueContractorReports(
         updatedBy: sql`app.current_user_id()`,
       })
       .where(eq(reports.id, r.id));
-    const dropped = ruleOf(type, a, context.was.get(key) ?? null).benefitCode;
+    const dropped = ruleOf(type, a, context.was(...at)).benefitCode;
     await writeHistory(tx, {
       entity: 'report',
       entityId: r.id,
@@ -2783,11 +2861,11 @@ async function reportRule(
           .where(eq(assignments.id, r.assignmentId))
           .then(([a]) => a ?? null)
       : null,
-    statusDueRules(tx, [r.contractorId], today),
+    statusRulesByPeriod(tx, [r.contractorId], today),
   ]);
   const type = types.get(r.reportTypeCode);
   if (!type) return null;
-  const status = statuses.get(ruleKey(r.contractorId, r.reportTypeCode)) ?? null;
+  const status = statuses.at(r.contractorId, r.reportTypeCode, r.periodStart);
   return assignment ? assignmentRule(type, assignment, status) : effectiveRule(type, null, status);
 }
 

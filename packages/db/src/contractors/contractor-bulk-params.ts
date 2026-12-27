@@ -29,7 +29,8 @@ import { startDateFacts } from './contractor-start';
 import { assignContractors, updateContractor } from './contractors';
 import { updateWithHistory } from '../history';
 import { syncMoneyHolders } from '../money/money-tax';
-import { contractorPages, contractors } from '../schema';
+import { contractorBenefits, contractorGkedExtra, contractorPages, contractors } from '../schema';
+import { infoOf } from './contractor-info';
 import { servicePeriodsOf } from './service-periods';
 
 /*
@@ -55,6 +56,8 @@ export interface BulkParamContractor extends CpParamSubject {
   feePayments?: FeePaymentRow[];
   /** Ответственный за сданный отчёт, который мешает новой дате начала: название — только тому, кто его видит. */
   startReportResponsible?: string | null;
+  /** Виды деятельности — для сверки режима, вместе со сведениями (`info`). */
+  gked?: { main: string | null; extra: string[] };
 }
 
 /**
@@ -76,6 +79,8 @@ export async function bulkParamContractors(
   scope: SQL | undefined,
   lock: boolean,
   fee?: BulkFeeLoad,
+  /** Сведения «Действует с» — когда выбран их параметр. */
+  info = false,
 ): Promise<BulkParamContractor[]> {
   const wanted = [...new Set(ids)];
   const bad = wanted.find((id) => !UUID_RE.test(id));
@@ -86,6 +91,13 @@ export async function bulkParamContractors(
       id: contractors.id,
       name: contractors.name,
       version: contractors.version,
+      startDate: contractors.startDate,
+      regimeCode: contractors.regimeCode,
+      regime2Code: contractors.regime2Code,
+      formCode: contractors.formCode,
+      taxOfficeCode: contractors.taxOfficeCode,
+      bizSize: contractors.bizSize,
+      gked: contractors.gked,
       kind: contractors.kind,
       serviceStatus: contractors.serviceStatus,
       paysTo: contractors.paysTo,
@@ -112,6 +124,7 @@ export async function bulkParamContractors(
   const on = new Set(pages.map((p) => p.id));
   const periods = await servicePeriodsOf(tx, wanted);
   const fees = fee ? await feeSubjectsWithPayments(tx, wanted) : null;
+  const children = info ? await infoChildren(tx, wanted) : null;
   const out: BulkParamContractor[] = rows.map((r) => ({
     id: r.id,
     name: r.name,
@@ -125,6 +138,15 @@ export async function bulkParamContractors(
     pageOn: on.has(r.id),
     periods: periods.get(r.id)!.map((p) => ({ from: p.from, to: p.to })),
     responsibleId: r.responsibleId,
+    ...(children
+      ? {
+          info: {
+            ...infoOf({ ...r, benefits: children.benefits.get(r.id) ?? [] }),
+            start: r.startDate,
+          },
+          gked: { main: r.gked, extra: children.gked.get(r.id) ?? [] },
+        }
+      : {}),
   }));
   if (!fees) return out;
   for (const c of out) {
@@ -139,6 +161,32 @@ export async function bulkParamContractors(
     c.startReportResponsible = facts.reportResponsibleId;
   }
   return out;
+}
+
+/** Льготы и дополнительные ГКЭД контрагентов окна — одним чтением на всех. */
+async function infoChildren(tx: Tx, ids: readonly string[]) {
+  const byId = <T>(rows: readonly (T & { id: string })[]) => {
+    const out = new Map<string, T[]>();
+    for (const r of rows) out.set(r.id, [...(out.get(r.id) ?? []), r]);
+    return out;
+  };
+  const benefits = await tx
+    .select({
+      id: contractorBenefits.contractorId,
+      code: contractorBenefits.benefitCode,
+      validFrom: contractorBenefits.validFrom,
+      validTo: contractorBenefits.validTo,
+    })
+    .from(contractorBenefits)
+    .where(inArray(contractorBenefits.contractorId, [...ids]))
+    .orderBy(asc(contractorBenefits.benefitCode));
+  const extra = await tx
+    .select({ id: contractorGkedExtra.contractorId, gked: contractorGkedExtra.gked })
+    .from(contractorGkedExtra)
+    .where(inArray(contractorGkedExtra.contractorId, [...ids]))
+    .orderBy(asc(contractorGkedExtra.sortOrder));
+  const gked = new Map([...byId(extra)].map(([id, l]) => [id, l.map((x) => x.gked)]));
+  return { benefits: byId(benefits), gked };
 }
 
 const FEE_PARAMS: readonly CpParam[] = CP_FEE_PARAMS;

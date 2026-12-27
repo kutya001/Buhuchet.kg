@@ -32,9 +32,11 @@ import {
   toRegularPeriods,
   unarchivePeriodsAt,
   type ContractorGkedConfirmation,
+  type ContractorInfoValues,
   type FeeImpact,
   type HistoryChange,
   type HistoryValue,
+  type InfoNames,
   type IsoDate,
   type ReportStatus,
   type ServicePeriod,
@@ -64,6 +66,14 @@ import {
   writeServicePeriods,
   type ServicePeriodRow,
 } from './service-periods';
+import {
+  decidePlanned,
+  infoNames,
+  plannedChanges,
+  plannedMonth,
+  setPlannedReports,
+  writeInfoNote,
+} from './contractor-info';
 import { readStatusHistory, writeStatusChange, type StatusHistoryItem } from '../status';
 
 /*
@@ -149,6 +159,8 @@ export interface ServiceTexts {
   reportResumed: string;
   /** Отчёта, досозданного или возвращённого при откате приостановки за отмеченный месяц. */
   reportFilled: string;
+  /** «Отменено запланированное с …: … Контрагент в архиве» (версия 223, П5). */
+  planCancelled: (month: string, fields: ContractorInfoValues, names: InfoNames) => string;
 }
 
 /** Что действие сделало с отчётами. */
@@ -269,7 +281,8 @@ function plan(
         : withReasons(unwrap(archivePeriodsAt(cp.periods, action.end ?? month, month)), cp.periods),
       archived: true,
       oneOff,
-      set: {},
+      // Архив наступил: старая карточка перерегистрации его больше не ждёт.
+      set: { closingMonth: null },
     };
   }
   if (action.kind === 'to_regular') {
@@ -838,6 +851,7 @@ export async function changeService(
       lateAfterChange(fee.subject, moved!.subject, today),
     );
   }
+  if (next.archived) await cancelPlanned(tx, contractorId, texts);
   if (after !== before) {
     await writeStatusChange(tx, {
       scale: 'service',
@@ -928,6 +942,26 @@ export interface ServiceImpact {
     periodStart: IsoDate;
     eventDate: IsoDate | null;
   }[];
+}
+
+/** Контрагент ушёл в архив: запланированные перемены отменяются сразу, с записью (версия 223, П5). */
+async function cancelPlanned(tx: Tx, contractorId: string, texts: ServiceTexts): Promise<void> {
+  const plans = await plannedChanges(tx, contractorId);
+  if (!plans.length) return;
+  const live = plans.filter((p) => p.status === 'waiting');
+  const names = await infoNames(
+    tx,
+    live.map((p) => p.fields),
+  );
+  await setPlannedReports(tx, { appliedOf: contractorId }, { add: [], remove: [] });
+  await decidePlanned(
+    tx,
+    live.map((p) => p.id),
+    'cancelled',
+  );
+  for (const p of live) {
+    await writeInfoNote(tx, contractorId, texts.planCancelled(plannedMonth(p), p.fields, names));
+  }
 }
 
 /** Прерывает транзакцию пробы: всё записанное в ней отменяется. */

@@ -28,6 +28,7 @@ import {
   roles,
   taxRegimes,
 } from '../schema';
+import { standInNow } from '../staff/substitutions';
 
 /*
  * Страница контрагента по ссылке (задача 2.42, docs/decisions.md п. Е-1): блок «Страница контрагента»
@@ -510,6 +511,8 @@ export async function pageClosedNotice(
     .innerJoin(roles, eq(roles.id, employees.roleId))
     .where(and(eq(roles.isOwner, true), eq(employees.active, true)))
     .orderBy(employees.createdAt, employees.id);
-  const ids = [cp.responsible, ...owners.map((o) => o.id)].filter((id): id is string => !!id);
+  // О делах отсутствующего пишут заместителю (версия 223, П4).
+  const responsible = cp.responsible && (await standInNow(tx, cp.responsible));
+  const ids = [responsible, ...owners.map((o) => o.id)].filter((id): id is string => !!id);
   return { contractor: cp.name, employeeIds: [...new Set(ids)] };
 }

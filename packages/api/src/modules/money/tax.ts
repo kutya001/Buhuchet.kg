@@ -32,6 +32,7 @@ import {
   type AccessSubject,
   type IsoDate,
   type Translate,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   ContractorMoney,
@@ -586,7 +587,7 @@ export async function reportCardMoney(
   const opsOpen =
     !!contractor &&
     (hasPermission(subject, 'finView') || hasPermission(subject, 'money')) &&
-    (scopeOf(subject, 'fin') === 'all' || contractor.responsibleEmployeeId === subject.employeeId);
+    (scopeOf(subject, 'fin') === 'all' || isMineOf(subject, contractor.responsibleEmployeeId));
   const [m, payments, receipts] = await Promise.all([
     reportMoneyCard(tx, {
       ...card,

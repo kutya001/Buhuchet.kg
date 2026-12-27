@@ -2,16 +2,19 @@
 
 import {
   bishkekDate,
+  monthLabelGen,
   pluralForm,
   reportPickAuto,
   reportPickBaseDiff,
   START_REASON_MAX,
+  type YearMonth,
 } from '@buhuchet/domain';
 import {
   ContractorSaved,
   type Contractor,
   type ContractorFormOptions,
   type PhoneCodes,
+  type PlannedChange,
   type ReportPickRequest,
 } from '@buhuchet/shared';
 import {
@@ -64,7 +67,9 @@ import {
   editErrors,
   FIELD_SECTION,
   formFieldOf,
+  infoPatchOf,
   updatePatchOf,
+  withPlan,
   type EditDraft,
   type EditField,
   type FormSection,
@@ -74,6 +79,7 @@ import { GkedFields } from './gked-pick';
 import { RegistrationFields } from './registration-fields';
 import { reportPickCalcOf, useReportPickCalc, type ReportPickCalc } from './report-pick';
 import { pickDictOf, pickSubjectOf, reportPickQuery } from './report-pick-data';
+import { currentMonth, SinceField, SinceImpact, useSincePreview } from './since';
 import { SocfundFields } from './socfund-fields';
 
 /*
@@ -95,6 +101,7 @@ type ErrorKey = EditField;
 const EDIT_SECTION: Readonly<Record<EditField, FormSection>> = {
   ...FIELD_SECTION,
   gked: 2,
+  since: 2,
   feeDay: 3,
   startReason: 3,
 };
@@ -129,12 +136,15 @@ const benefitsSig = (d: EditDraft) =>
 
 export function EditContractorDialog({
   contractorId,
+  plan,
   open,
   onClose,
   onSaved,
   onBases,
 }: {
   contractorId: string;
+  /** «Изменить» запланированную перемену (доработки 26.12.2026, П5): форма с её сведениями и месяцем. */
+  plan?: PlannedChange | undefined;
   open: boolean;
   onClose: () => void;
   onSaved?: (saved: ContractorSaved) => void;
@@ -156,6 +166,7 @@ export function EditContractorDialog({
       <EditContractorForm
         key={contractor.data.version}
         contractor={contractor.data}
+        plan={plan}
         open={open}
         onClose={onClose}
         onSaved={onSaved}
@@ -196,6 +207,7 @@ export function EditContractorDialog({
 
 function EditContractorForm({
   contractor: c,
+  plan,
   open,
   onClose,
   onSaved,
@@ -207,6 +219,7 @@ function EditContractorForm({
   codes,
 }: {
   contractor: Contractor;
+  plan: PlannedChange | undefined;
   open: boolean;
   onClose: () => void;
   onSaved: ((saved: ContractorSaved) => void) | undefined;
@@ -225,7 +238,9 @@ function EditContractorForm({
   const refresh = useContractorsRefresh();
   const { access } = useShell();
   const [initial] = useState(() => editDraftOf(c, codes));
-  const [d, setD] = useState<EditDraft>(initial);
+  const [d, setD] = useState<EditDraft>(() => withPlan(initial, plan));
+  // «Действует с» (доработки 26.12.2026, П5): null — сейчас.
+  const [since, setSince] = useState<YearMonth | null>(plan?.month ?? null);
   const [errors, setErrors] = useState<Partial<Record<ErrorKey, string>>>({});
   const [win, setWin] = useState<{ n: number } | null>(null);
   const [winOpen, setWinOpen] = useState(false);
@@ -235,7 +250,7 @@ function EditContractorForm({
   const [busy, setBusy] = useState(false);
   const [changed, setChanged] = useState(false);
   const phone = useMediaQuery(PHONE_QUERY);
-  const [step, setStep] = useState<FormSection>(1);
+  const [step, setStep] = useState<FormSection>(plan ? 2 : 1);
   const [regOpen, setRegOpen] = useState(false);
   const [sfOpen, setSfOpen] = useState(false);
   const sections = useRef<Partial<Record<FormSection, HTMLElement | null>>>({});
@@ -327,6 +342,10 @@ function EditContractorForm({
     today: bishkekDate(new Date()),
   };
 
+  const info = infoPatchOf(updatePatchOf(initial, d, { codes, feeDay, socfund: regular }));
+  const infoShown = !!plan || info !== null;
+  const sinceView = useSincePreview(c.id, info, infoShown ? since : null, plan?.id);
+
   const set = (patch: Partial<EditDraft>, ...clear: ErrorKey[]) => {
     setD((x) => ({ ...x, ...patch }));
     if (clear.length) {
@@ -400,6 +419,7 @@ function EditContractorForm({
     setErrors(all);
     const first = Object.keys(all)[0] as ErrorKey | undefined;
     if (first) return focusField(first);
+    if (infoShown && sinceView.error) return focusField('since');
     const fresh = await gkedAsk(d, dec.gked);
     if (fresh?.confirm) {
       const sig = gkedSig(d);
@@ -438,7 +458,9 @@ function EditContractorForm({
     }
     const patch = updatePatchOf(initial, d, { codes, feeDay, socfund: regular });
     const confirmed = dec.gked === gkedSig(d);
-    if (!Object.keys(patch).length && !confirmed) {
+    // Сведения другого месяца: план или прошлое; план без отличий от карточки сервер отменяет.
+    const month = info && since !== null && since !== currentMonth() ? since : null;
+    if (!Object.keys(patch).length && !confirmed && !plan) {
       onClose();
       return toast(t('cp.form.edit.no_changes'), { icon: 'info' });
     }
@@ -470,6 +492,8 @@ function EditContractorForm({
         json: {
           ...patch,
           version: c.version,
+          ...(month ? { since: month } : {}),
+          ...(plan ? { planId: plan.id } : {}),
           ...(confirmed ? { gkedConfirm: true } : {}),
           ...(dec.socfund ? { socfundConfirm: true } : {}),
         },
@@ -485,6 +509,24 @@ function EditContractorForm({
         void client.invalidateQueries({ queryKey: ['kpi'] });
       }
       onClose();
+      const started = saved.success ? saved.data.since : null;
+      if (saved.success && started) {
+        const label = monthLabelGen(started.month);
+        toast(
+          started.mode === 'plan'
+            ? t('since.saved_form', {
+                month: label,
+                what: (sinceView.preview?.rows ?? [])
+                  .map((r) =>
+                    t('since.plan.item', { kind: t(`since.kind.${r.kind}`), value: r.now }),
+                  )
+                  .join('; '),
+              })
+            : t('since.saved_past', { month: label }),
+        );
+        if (bases) onBases?.({ ...bases, version: saved.data.version });
+        return onSaved?.(saved.data);
+      }
       const n = saved.success ? saved.data.redued : 0;
       const redued = n ? t(`cp.form.edit.redued.${pluralForm(n)}`, { n }) : '';
       toast(
@@ -527,7 +569,8 @@ function EditContractorForm({
     if (res.error.code === 'gked_confirm_required' && again)
       return save({ ...over, gked: '' }, false);
     const failed = (res.error.details as { field?: unknown } | undefined)?.field;
-    const field: ErrorKey | null = failed === 'startReason' ? failed : formFieldOf(failed);
+    const field: ErrorKey | null =
+      failed === 'startReason' || failed === 'since' ? failed : formFieldOf(failed);
     if (field) {
       setErrors((e) => ({ ...e, [field]: errorText(res.error) }));
       return focusField(field);
@@ -544,7 +587,7 @@ function EditContractorForm({
         size="mid"
         title={t('cp.form.title_edit')}
         sub={c.name}
-        dirty={JSON.stringify(d) !== JSON.stringify(initial)}
+        dirty={JSON.stringify(d) !== JSON.stringify(initial) || since !== (plan?.month ?? null)}
         footer={
           <>
             {/* На телефоне — три шага (прототип v137): «Отмена» только на первом, «Сохранить» — на любом. */}
@@ -744,6 +787,20 @@ function EditContractorForm({
                 setWinOpen(true);
               }}
             />
+            {infoShown ? (
+              <>
+                <SinceField
+                  id={fieldId('since')}
+                  value={since}
+                  hint={t('since.hint')}
+                  error={sinceView.error}
+                  onChange={setSince}
+                />
+                <div className="col-span-full empty:hidden">
+                  <SinceImpact preview={sinceView.preview} since={since} />
+                </div>
+              </>
+            ) : null}
             {regular ? (
               <BasesField
                 id={`${id}-bases`}

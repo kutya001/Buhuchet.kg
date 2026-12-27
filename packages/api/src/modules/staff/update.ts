@@ -25,6 +25,7 @@ import { apiFail, versionedSaveResponses } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { checkDisplayName, checkFullName, checkPhone } from './create';
 import { checkNothingHeld } from './handover';
+import { endSubstitutionsOfBlocked } from './substitutions';
 import { employeeOut, error, refuse, staffActor } from './employees';
 
 const { employees } = schema;
@@ -141,6 +142,7 @@ async function setActive(
   id: string,
   version: number,
   active: boolean,
+  me: string,
 ): Promise<Employee> {
   const { employee, target } = await employeeForChange(tx, id, version);
   const action = active ? 'unblock' : 'block';
@@ -155,7 +157,10 @@ async function setActive(
     patch: { active },
   });
   // Заблокированный не входит: сеансы закрываются сразу, а не при следующем запросе.
-  if (!active) await endUserSessions(tx, employee.userId);
+  if (!active) {
+    await endUserSessions(tx, employee.userId);
+    await endSubstitutionsOfBlocked(deps, tx, employee, me);
+  }
   return employeeOut(tx, actor, (await getEmployee(tx, id))!);
 }
 
@@ -207,7 +212,7 @@ export function blockEmployeeHandler(
     const { id } = c.req.valid('param');
     const { version } = c.req.valid('json');
     const employee = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      setActive(deps, tx, staffActor(c), id, version, false),
+      setActive(deps, tx, staffActor(c), id, version, false, orgContextOf(c).userId!),
     );
     return c.json(employee, 200);
   };
@@ -221,7 +226,7 @@ export function unblockEmployeeHandler(
     const { id } = c.req.valid('param');
     const { version } = c.req.valid('json');
     const employee = await withOrgContext(deps.db, orgContextOf(c), (tx) =>
-      setActive(deps, tx, staffActor(c), id, version, true),
+      setActive(deps, tx, staffActor(c), id, version, true, orgContextOf(c).userId!),
     );
     return c.json(employee, 200);
   };

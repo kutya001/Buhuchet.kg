@@ -4,6 +4,7 @@ import {
   CONTRACTOR_INFO_FIELDS,
   OP_REASON_MAX,
   PLANNED_CHANGE_STATUSES,
+  type ContractorGkedConfirmation,
   type ContractorInfoValues,
 } from '@buhuchet/domain';
 import { sql } from 'drizzle-orm';
@@ -184,6 +185,8 @@ export const contractorPlannedChanges = pgTable(
     fields: jsonb('fields').$type<ContractorInfoValues>().notNull(),
     /** Выбор «Подбора отчётов»; строгую схему проверяет API. */
     reports: jsonb('reports').$type<Record<string, unknown>>(),
+    /** Право на режим подтвердили, когда планировали: переносится в карточку, если сведения те же. */
+    gkedConfirmation: jsonb('gked_confirmation').$type<ContractorGkedConfirmation>(),
     status: text('status', { enum: PLANNED_CHANGE_STATUSES }).notNull().default('waiting'),
     /** Почему отменена или не вышла. */
     reason: text('reason').notNull().default(''),

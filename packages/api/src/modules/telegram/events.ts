@@ -2,6 +2,7 @@ import {
   contextOrgName,
   messageTemplates,
   notifyTarget,
+  standInNow,
   telegramChat,
   telegramFeatureOn,
   type Tx,
@@ -102,13 +103,27 @@ const LINKS = { tasks: '/app/tasks/mine', reports: '/app/reports/all' } as const
 const viewOf = (view: BotMessage, org: string | null, shared: boolean): BotMessage =>
   shared ? withRecipientView(view, loginRecipient(org)) : view;
 
+/** События для того, кто ведёт дело: их в дни замещения получает заместитель. */
+const TO_DOER: ReadonlySet<TelegramEvent['kind']> = new Set([
+  'task_new',
+  'task_confirmed',
+  'task_rework',
+  'task_cancelled',
+  'report_fix',
+]);
+
 /** Поставить сообщения о событиях в очередь в транзакции действия; номера строк — для `flushEvents`. */
 export async function queueTelegramEvents(
   deps: ApiDeps,
   tx: Tx,
   events: readonly TelegramEvent[],
 ): Promise<string[]> {
-  const todo = events.filter((e) => e.to !== e.by);
+  const todo: TelegramEvent[] = [];
+  for (const e of events) {
+    // Исполнителю и ответственному — а в дни замещения его заместителю (версия 223, П4); постановщику — ему.
+    const to = TO_DOER.has(e.kind) ? await standInNow(tx, e.to) : e.to;
+    if (to !== e.by) todo.push({ ...e, to });
+  }
   await bellEvents(deps, tx, todo);
   if (!deps.telegram || !todo.length || !(await telegramFeatureOn(tx))) return [];
   const [templates, t, name] = await Promise.all([

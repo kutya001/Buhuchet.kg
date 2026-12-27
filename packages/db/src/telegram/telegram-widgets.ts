@@ -3,6 +3,7 @@ import { and, eq, gte, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { employees, reports, telegramLinks, telegramWidgets, users } from '../schema';
 import { commandReports, type CommandReportRow } from './telegram-commands';
+import { mineSql } from '../staff/substitutions';
 
 /*
  * Виджет «Мои отчёты на неделю» (поток Т, задача Т9; прототип v106 modules/tg-widget.js). Всё — в
@@ -101,7 +102,7 @@ export function telegramWidgetsSince(tx: Tx, since: IsoDate): Promise<TelegramWi
 }
 
 /**
- * Свои отчёты сотрудника для виджета: где он ответственный, несданные, со сроком не позже `horizon` (и
+ * Свои отчёты сотрудника для виджета: где он ответственный или замещает ответственного, несданные, со сроком не позже `horizon` (и
  * просроченные); правила те же, что у команд меню (`commandReports`: действующие версии, контрагенты не в
  * архиве). Налоги к оплате отбирает вызывающий — в виджете их нет.
  */
@@ -110,7 +111,7 @@ export function widgetReports(
   o: { employeeId: string; horizon: IsoDate },
 ): Promise<CommandReportRow[]> {
   return commandReports(tx, {
-    scope: eq(reports.responsibleEmployeeId, o.employeeId),
+    scope: mineSql(reports.responsibleEmployeeId, o.employeeId),
     horizon: o.horizon,
   });
 }

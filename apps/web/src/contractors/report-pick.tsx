@@ -939,11 +939,17 @@ export function ReportPickDialog({
   initial,
   title,
   single = false,
+  assigned,
   onApply,
 }: {
   open: boolean;
   onClose: () => void;
-  request: Omit<ReportPickRequest, 'contractorId' | 'bases'>;
+  request: Omit<ReportPickRequest, 'bases'>;
+  /**
+   * Назначенные виды у запланированной перемены (доработки 26.12.2026, П5): метки «Назначен» и «Будет снят»;
+   * основания контрагента такое окно не меняет.
+   */
+  assigned?: readonly string[];
   initial: { sel: readonly string[]; bases: readonly string[] };
   title?: string;
   single?: boolean;
@@ -957,7 +963,7 @@ export function ReportPickDialog({
   const [keep] = useState<ReadonlySet<string>>(() => new Set(initial.sel));
   const catalog = useQuery(catalogQuery);
   const ctx = useQuery(reportPickQuery({ ...request, bases: [...st.bases] }));
-  const before = useMemo(() => new Set<string>(), []);
+  const before = useMemo(() => new Set<string>(assigned), [assigned]);
   const ready = catalog.data && ctx.data;
   const edit = !!ctx.data?.edit.types;
   return (
@@ -1008,7 +1014,7 @@ export function ReportPickDialog({
           set={setSt}
           before={before}
           edit={edit}
-          editBases={ctx.data.edit.bases}
+          editBases={!assigned && ctx.data.edit.bases}
           single={single ? keep : undefined}
         />
       ) : (

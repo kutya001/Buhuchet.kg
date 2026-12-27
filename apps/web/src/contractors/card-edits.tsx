@@ -1,6 +1,12 @@
 'use client';
 
-import { benefitsEndingSoon, bishkekDate, formatDateRu, pluralForm } from '@buhuchet/domain';
+import {
+  benefitsEndingSoon,
+  bishkekDate,
+  formatDateRu,
+  monthLabelGen,
+  pluralForm,
+} from '@buhuchet/domain';
 import {
   ContractorSaved,
   type Contractor,
@@ -21,12 +27,14 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
+import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import type { Catalog } from '../dicts/dicts-data';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
 import { BenefitPickDialog, type BenefitChoice } from './benefit-pick';
 import { socfundCheckQuery, useContractorsRefresh } from './contractor-data';
+import { SinceDialog, useSinceNext } from './since';
 import { PlaceDialog, usePlacesRow } from './places';
 import {
   SocfundFields,
@@ -91,10 +99,14 @@ export function useCardEdits(c: Contractor, catalog: Catalog | undefined): CardE
     onOpen: (place) => setPl((x) => ({ n: x.n + 1, open: true, place })),
   });
   const [busy, setBusy] = useState(false);
+  // Льготы из карточки — с тем же «Действует с» (доработки 26.12.2026, П5; прототип `cpSinceDlg`).
+  const [since, setSince] = useState<DialogSlot<BenefitChoice[]> | null>(null);
+  const sinceNext = useSinceNext();
 
   const patch = async (
     json: Omit<UpdateContractorRequest, 'version'>,
     done: (saved: ContractorSaved) => string,
+    after: (saved: ContractorSaved) => void,
   ) => {
     setBusy(true);
     const res = await callApi(() =>
@@ -108,6 +120,7 @@ export function useCardEdits(c: Contractor, catalog: Catalog | undefined): CardE
     if (!res.ok) return toast(errorText(res.error), { icon: 'alert', bad: true });
     const saved = ContractorSaved.safeParse(res.data);
     toast(saved.success ? done(saved.data) : t('cp.card.saved'));
+    if (saved.success) after(saved.data);
   };
 
   const switchTariff = async (tariff: NonNullable<Contractor['socfund']['auto']>) => {
@@ -218,13 +231,34 @@ export function useCardEdits(c: Contractor, catalog: Catalog | undefined): CardE
               validTo: b.validTo,
             }));
             if (sameBenefits(was, value)) return toast(t('cp.asg.unchanged'), { icon: 'info' });
-            void patch(
-              { benefits: value },
-              (s) => t('cp.card.benefits_saved') + reduedText(t, s.redued),
-            );
+            setSince(openSlot(value));
           }}
         />
       ) : null}
+      {since ? (
+        <SinceDialog
+          key={`since-${since.n}`}
+          contractor={c}
+          fields={{ benefits: since.data }}
+          open={since.open}
+          busy={busy}
+          onClose={() => setSince(closeSlot)}
+          onSave={(month) =>
+            void patch(
+              { benefits: since.data, ...(month ? { since: month } : {}) },
+              (s) =>
+                s.since?.mode === 'plan'
+                  ? t('since.saved_plan', { month: monthLabelGen(s.since.month) })
+                  : t('cp.card.benefits_saved') + reduedText(t, s.redued),
+              (s) => {
+                setSince(closeSlot);
+                sinceNext.next(s, s.since);
+              },
+            )
+          }
+        />
+      ) : null}
+      {sinceNext.dialogs}
       {sf.n && c.socfund.needed ? (
         <SocfundDialog
           key={`sf-${sf.n}`}

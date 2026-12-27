@@ -504,6 +504,7 @@ function contractorLines(t: Translate, e: Entry, names: Names): string[] {
         break;
       // Место учёта (доработки 11.12.2026, места учёта, П2; прототип v208 `plDlg`): строка собрана сервером
       // словами словаря в момент записи; «Не требуется» — отчётам вне срока места или снятого вида.
+      case 'infoNote':
       case 'place': {
         const p = (c.to ?? {}) as { text?: unknown; notRequired?: unknown };
         if (typeof p.text !== 'string' || !p.text) break;

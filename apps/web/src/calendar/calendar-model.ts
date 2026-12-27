@@ -286,7 +286,9 @@ export const calViewOf = (
   st: Pick<CalState, 'f' | 'grp'>,
   me: string,
   today: IsoDate,
-): CalView => ({ place, filters: st.f, grp: st.grp, me, today });
+  /** Кого вошедший сегодня замещает: «Только моё» показывает и их дела. */
+  acting: readonly string[] = [],
+): CalView => ({ place, filters: st.f, grp: st.grp, me, acting, today });
 
 /* ── Чипы фильтров над календарём (прототип `calChips`) ── */
 

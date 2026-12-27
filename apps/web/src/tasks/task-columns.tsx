@@ -23,6 +23,7 @@ import {
 } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
+import { ActingIcon, actingName, type Acting } from '../staff/acting';
 import { SeriesIcon } from './series-dialog';
 
 /**
@@ -129,7 +130,7 @@ function FileCell({ t, task }: { t: Translate; task: TaskListRow }) {
  * (решение заказчика 17.11.2026). «Проект» — название проекта задачи, скрыт по умолчанию (задача 2.26). Служебные «Создал», «Изменил», «Создано», «Изменено» добавляет сам список
  * (`TASK_AUDIT`).
  */
-export function taskColumns(t: Translate): GridColumn<TaskListRow>[] {
+export function taskColumns(t: Translate, acting: Acting = []): GridColumn<TaskListRow>[] {
   const yesNo = (v: boolean) => t(v ? 'task.yes' : 'task.no');
   return [
     {
@@ -140,11 +141,23 @@ export function taskColumns(t: Translate): GridColumn<TaskListRow>[] {
       text: (r) => r.title,
       cell: (r) => (
         <>
+          <ActingIcon name={actingName(acting, r.executor.id)} />
           {r.repeat ? <SeriesIcon rule={r.repeat} /> : null}
           <span className="font-semibold">{r.title}</span>
         </>
       ),
     },
+    ...(acting.length
+      ? [
+          {
+            key: 'acting',
+            label: t('staff.dep.col'),
+            type: 'enum',
+            width: 150,
+            text: (r) => actingName(acting, r.executor.id) ?? '',
+          } satisfies GridColumn<TaskListRow>,
+        ]
+      : []),
     {
       key: 'cp',
       label: t('task.col.cp'),

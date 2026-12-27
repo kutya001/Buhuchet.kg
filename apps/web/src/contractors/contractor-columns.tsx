@@ -28,6 +28,7 @@ import {
 import { KpiMissingBadge } from '../kpi/kpi-card-tab';
 import type { Translate } from '../l10n/translate';
 import { miniView } from '../status/status-view';
+import { ActingIcon, actingName, type Acting } from '../staff/acting';
 
 /**
  * Сортировка по умолчанию во всех списках — от новых к старым по «Создано» (ТЗ «Списки записей»,
@@ -198,6 +199,8 @@ export function ServiceCell({
 export interface ContractorColumnsOptions {
   /** Право «Видеть плату за обслуживание»: «Стоимость обслуживания». */
   fee: boolean;
+  /** Кого вошедший замещает (версия 223, П4): значок у названия и столбец «Замещаю». */
+  acting?: Acting;
   /** Индикатор «Показателей контрагентов» доступен: значок в названии и столбец «Не заполнены показатели». */
   kpi: boolean;
   /**
@@ -346,6 +349,7 @@ export function contractorColumns(
 ): GridColumn<ContractorRow>[] {
   const yes = (v: boolean) => t(v ? 'cp.yes' : 'cp.no');
   const live = (r: ContractorRow) => r.serviceStatus !== 'archived';
+  const acting = o.acting ?? [];
   return [
     {
       key: 'name',
@@ -356,6 +360,7 @@ export function contractorColumns(
       cell: (r) => (
         // Н-94: строка в одну линию, длинное имя — с «…» (прототип: ячейка `nowrap; ellipsis`).
         <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+          <ActingIcon name={actingName(acting, r.responsible?.id)} />
           <span className="min-w-0 truncate font-semibold">{r.name}</span>
           {live(r) ? null : <Tag>{t('cp.tag.archived')}</Tag>}
           {!r.responsible && live(r) ? (
@@ -367,6 +372,17 @@ export function contractorColumns(
         </span>
       ),
     },
+    ...(acting.length
+      ? [
+          {
+            key: 'acting',
+            label: t('staff.dep.col'),
+            type: 'enum',
+            width: 150,
+            text: (r) => actingName(acting, r.responsible?.id) ?? '',
+          } satisfies GridColumn<ContractorRow>,
+        ]
+      : []),
     {
       key: 'inn',
       label: t('cp.col.inn'),
@@ -539,6 +555,36 @@ export function contractorColumns(
       type: 'text',
       width: 170,
       text: (r) => contractText(t, r),
+    },
+    // Прототип v223 cpCols `ctill`, `cend`, `cmail` — после «Договора», скрыты по умолчанию.
+    {
+      key: 'contractEnds',
+      label: t('cp.col.contract_ends'),
+      type: 'date',
+      width: 120,
+      text: (r) => (r.contractEnds ? formatDateRu(r.contractEnds) : ''),
+      cell: (r) =>
+        r.contractEnds ? (
+          <span className={r.contractSoon ? 'font-semibold text-bad' : undefined}>
+            {formatDateRu(r.contractEnds)}
+          </span>
+        ) : (
+          <Faint>—</Faint>
+        ),
+    },
+    {
+      key: 'contractSoon',
+      label: t('cp.col.contract_soon'),
+      type: 'enum',
+      width: 150,
+      text: (r) => t(r.contractSoon ? 'cp.yes' : 'cp.no'),
+    },
+    {
+      key: 'contactEmail',
+      label: t('cp.col.contact_email'),
+      type: 'text',
+      width: 180,
+      text: (r) => r.contactEmail,
     },
     { key: 'head', label: t('cp.col.head'), type: 'text', width: 190, text: (r) => r.head },
     {

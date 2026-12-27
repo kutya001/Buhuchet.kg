@@ -16,6 +16,7 @@ import {
   type PickSubject,
   type StatusDueRule,
   type Translate,
+  addDays,
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
@@ -304,16 +305,19 @@ export async function removePickedTypes(
   context: {
     today: IsoDate;
     drop: ReportDropChoice;
+    /** «Действует с» (П5): назначение заканчивается накануне, удаляются отчёты только с этой даты. */
+    from?: IsoDate;
     /** Причина снятия в истории: вид, сколько его отчётов удалено и сколько из них за прошлые периоды. */
     reason: (code: string, deleted: number, past: number) => string;
     deleteReason: string;
   },
 ): Promise<{ deleted: number; past: number }> {
   if (codes.length === 0) return { deleted: 0, past: 0 };
+  const endedOn = context.from ? addDays(context.from, -1) : context.today;
   const ended = await tx
     .update(assignments)
     .set({
-      endedOn: context.today,
+      endedOn,
       version: sql`${assignments.version} + 1`,
       updatedAt: sql`now()`,
       updatedBy: sql`app.current_user_id()`,
@@ -329,14 +333,21 @@ export async function removePickedTypes(
   if (ended.length !== codes.length) {
     throw new RecordNotFoundError('assignment', codes.join(','));
   }
-  const drop = await dropReports(tx, contractorId, codes, context.today, context.drop);
+  const drop = await dropReports(
+    tx,
+    contractorId,
+    codes,
+    context.today,
+    context.drop,
+    context.from,
+  );
   await writeHistory(
     tx,
     ...ended.map((a) => ({
       entity: 'assignment' as const,
       entityId: a.id,
       action: 'update' as const,
-      changes: [{ field: 'endedOn', from: null, to: context.today }],
+      changes: [{ field: 'endedOn', from: null, to: endedOn }],
       reason: context.reason(
         a.code,
         drop.filter((r) => r.typeCode === a.code).length,

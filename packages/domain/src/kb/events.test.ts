@@ -24,6 +24,12 @@ describe('условие отметки шага (прототип KB_EV, KB_MAP
     expect(KB_HIT_STEPS['dm.run']).toBe('dmshow');
   });
 
+  // Урок прототипа без строки в `KB_STEP_RULES` молча не попадает в «Уроки» (№ 178): так ждали пять
+  // уроков первой сборки версии 223. Исключение — `nmode`, его условие ещё не работает.
+  it('у каждого урока refDB есть правило', () => {
+    expect(steps.filter((s) => !kbStepRule(s)).map((s) => s.id)).toEqual(['nmode']);
+  });
+
   it('без правок администратора правило каждого шага refDB — как в KB_STEP_RULES', () => {
     for (const s of steps) {
       expect(kbStepRule(s), s.id).toEqual(

@@ -45,7 +45,6 @@ import {
   seedRemoveRetired,
   TABLE_SECTIONS,
 } from './seed';
-import { STEP_HOLDS } from './seed/kb-hold';
 import { readSpecJson } from './spec-data';
 import { createTestDatabase, databaseAvailable, type TestDatabase } from './testing';
 
@@ -99,12 +98,7 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
       .select()
       .from(platformReference)
       .where(sql`${platformReference.key} = 'kbSteps'`);
-    // Уроки второй сборки версии 223 ждут её (`seed/kb-hold.ts`).
-    expect(kbSteps!.payload).toEqual(
-      steps
-        .filter((step) => !STEP_HOLDS.includes(step.id))
-        .map(({ video: _video, ...step }) => step),
-    );
+    expect(kbSteps!.payload).toEqual(steps.map(({ video: _video, ...step }) => step));
     const [dictionaries] = await t.admin.db
       .select()
       .from(platformReference)

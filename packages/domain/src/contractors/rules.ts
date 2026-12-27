@@ -183,9 +183,16 @@ export interface ContractorUsage {
   reports: number;
   money: number;
   projects: number;
+  /** Связан перерегистрацией с другой карточкой (доработки 26.12.2026, П6). */
+  linked: boolean;
 }
 
-export const CONTRACTOR_DELETE_REFUSALS = ['has_reports', 'has_money', 'has_projects'] as const;
+export const CONTRACTOR_DELETE_REFUSALS = [
+  'has_reports',
+  'has_money',
+  'has_projects',
+  'linked',
+] as const;
 export type ContractorDeleteRefusal = (typeof CONTRACTOR_DELETE_REFUSALS)[number];
 
 /** Причина, почему пункт «Удалить» неактивен (прототип cpActions). */
@@ -193,6 +200,7 @@ export const CONTRACTOR_DELETE_MESSAGES: Record<ContractorDeleteRefusal, string>
   has_reports: 'По контрагенту есть отчёты — его можно только отправить в архив',
   has_money: 'По контрагенту есть деньги — его можно только отправить в архив',
   has_projects: 'По контрагенту есть проекты или услуги — его можно только отправить в архив',
+  linked: 'Карточка связана перерегистрацией — её можно только отправить в архив',
 };
 
 /**
@@ -203,6 +211,7 @@ export function contractorDeleteRefusal(usage: ContractorUsage): ContractorDelet
   if (usage.reports > 0) return 'has_reports';
   if (usage.money > 0) return 'has_money';
   if (usage.projects > 0) return 'has_projects';
+  if (usage.linked) return 'linked';
   return null;
 }
 

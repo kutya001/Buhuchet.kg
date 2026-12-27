@@ -28,6 +28,7 @@ import {
   type AccessSubject,
   type PageActor,
   type PageRefusal,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   ApiError,
@@ -64,7 +65,7 @@ export const subjectOf = (c: Context<AppEnv>): AccessSubject => c.get('access')!
 
 const actorOf = (subject: AccessSubject, cp: ContractorRecord): PageActor => ({
   canManage: hasPermission(subject, 'cpPage'),
-  isResponsible: cp.responsible?.id === subject.employeeId,
+  isResponsible: isMineOf(subject, cp.responsible?.id),
 });
 
 function refuse(code: PageRefusal): never {

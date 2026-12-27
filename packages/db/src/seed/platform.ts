@@ -4,7 +4,6 @@ import { isMenuModuleId } from '@buhuchet/domain';
 import type { Db } from '../client';
 import { GKED_LEVELS, gkedItems, platformReference } from '../schema';
 import { checksumOf } from './checksum';
-import { holdSection } from './kb-hold';
 import { TABLE_DICTIONARIES, TABLE_SECTIONS } from './platform-dicts';
 
 export interface SeedOptions {
@@ -75,10 +74,6 @@ export function referenceSections(refDB: Record<string, unknown>): Record<string
       return typeof mod !== 'string' || !mod || isMenuModuleId(mod);
     });
   }
-  // Описания того, что выйдет второй сборкой версии 223, ждут её.
-  // ОТКЛОНЕНИЕ: docs/deviations.md#О-244
-  for (const key of ['kbSteps', 'kbShows', 'kbArticles', 'kbUi'])
-    if (key in sections) sections[key] = holdSection(key, sections[key]);
   return sections;
 }
 

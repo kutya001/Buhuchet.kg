@@ -222,6 +222,8 @@ export interface CalView {
   filters: CalFilters;
   grp: CalGroup;
   me: string;
+  /** Кого он сегодня замещает (версия 223, П4). */
+  acting?: readonly string[];
   today: IsoDate;
 }
 
@@ -234,13 +236,16 @@ export type CalEvent =
 
 /* ── Фильтры над входами (прототип `calReps`, `calTasks`, `calSeries`) ── */
 
+const isMine = (id: string | null, v: CalView): boolean =>
+  !!id && (id === v.me || !!v.acting?.includes(id));
+
 const repPass = (
   r: { responsibleId: string | null; contractorId: string; typeCode: string },
   v: CalView,
 ) => {
   const f = v.filters;
   return (
-    (f.who !== 'mine' || r.responsibleId === v.me) &&
+    (f.who !== 'mine' || isMine(r.responsibleId, v)) &&
     (!f.emp || r.responsibleId === f.emp) &&
     (!f.cp || r.contractorId === f.cp) &&
     (!f.rt || r.typeCode === f.rt)
@@ -256,7 +261,7 @@ const taskPass = (
 ) => {
   const f = v.filters;
   return (
-    (f.who !== 'mine' || t.executorId === v.me) &&
+    (f.who !== 'mine' || isMine(t.executorId, v)) &&
     (f.who !== 'byme' || t.authorId === v.me) &&
     (!f.emp || t.executorId === f.emp) &&
     cpMatch(f.cp, t.contractorId) &&

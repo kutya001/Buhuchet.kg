@@ -69,7 +69,7 @@ import { ShellBell } from './bell';
 import { skipNextIntro } from './brand-intro';
 import { PHONE_QUERY, saveNavHidden, saveTree, saveWide, toggleTheme } from './browser';
 import { Clock, SheetTop } from './clock';
-import { ShellContext, type AddRequest } from './context';
+import { NOBODY, ShellContext, type AddRequest } from './context';
 import {
   addActions,
   APP_PATH,
@@ -528,6 +528,7 @@ function ShellPage({
       access,
       userId: me.user.id,
       employeeId: me.employee?.id ?? null,
+      acting: me.employee?.actingFor ?? NOBODY,
       editor: roleEditorOf(me),
       openProfile: () => setProfileOpen(true),
       openAiAccess: () => setAiMine((v) => ({ tab: 'acc', n: v.n + 1, open: true })),

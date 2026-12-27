@@ -788,6 +788,7 @@ export const CONTRACTORS_TEXTS = {
   'err.contractor_in_use.has_reports': { ru: CONTRACTOR_DELETE_MESSAGES.has_reports, section: E },
   'err.contractor_in_use.has_money': { ru: CONTRACTOR_DELETE_MESSAGES.has_money, section: E },
   'err.contractor_in_use.has_projects': { ru: CONTRACTOR_DELETE_MESSAGES.has_projects, section: E },
+  'err.contractor_in_use.linked': { ru: CONTRACTOR_DELETE_MESSAGES.linked, section: E },
   'err.contractor_archived': {
     ru: 'Контрагент в архиве — сначала верните его из архива',
     section: E,

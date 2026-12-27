@@ -90,8 +90,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     // уроки прототипа v217 без лишних функций (календарь, массовое изменение, места учёта, папки, дашборд и
     // ссылка на него) — ещё 6: обращениям, файлам от контрагентов и месяцу без обслуживания нужны функции;
     // «Включить подключение ИИ» (v221) — 63-й, «Подключить свой Claude» — пока ИИ выключен, скрыт;
-    // «Сделать постоянного контрагента разовым…» (v222) — 64-й.
-    expect(own.progress).toMatchObject({ total: 64, done: 0, pct: 0, level: 0, next: 1, need: 16 });
+    // «Сделать постоянного контрагента разовым…» (v222) — 64-й; версия 223: «Передать дела», заместитель,
+    // пауза прошлым месяцем, «Действует с», перерегистрация — ещё 5.
+    expect(own.progress).toMatchObject({ total: 69, done: 0, pct: 0, level: 0, next: 1, need: 18 });
     expect(own.lessons.find((l) => l.id === 'dm')!.steps.map((x) => x.id)).toEqual([
       'dmshow',
       'dmxl',
@@ -181,6 +182,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'oneoff',
       // «Постоянный ↔ разовый» (v222).
       'tokind',
+      // «Действует с» (v223).
+      'regplan',
       // «Баланс контрагента и история в карточке» (Н-105 аудита 06.12) — без функции и права.
       'balance',
       'places',
@@ -332,8 +335,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const notMine = KbMarkResult.parse(await ok(await call('POST', '/api/kb/hits/profile', acc)));
     expect(notMine.fresh).toEqual([]);
 
-    // Ещё 15 шагов — 16 из 64 (25 %): уровень «Ученик». «Календарь на «Главной»» (урок v185),
-    // «Производственный календарь» и «Папки…» (уроки v217) —
+    // Ещё 17 шагов — 18 из 69 (26 %): уровень «Ученик». «Календарь на «Главной»» (урок v185),
+    // «Производственный календарь», «Папки…», места учёта и массовое изменение (уроки v217) —
     // «Перейти» и 3 секунды на «Сводке». «Добавить первого контрагента» (задача 2.09) —
     // по истории создания контрагента, «Закрепить ответственных» (задача 2.10) — ответственный в той же
     // записи, «Загрузка из Excel» (задача 2.16) — запись о загрузке, «Создать уточнённый отчёт»
@@ -381,7 +384,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     await saved(f.a.ownerUserId, 'org_settings', 'timezone');
     const cal = KbMarkResult.parse(await ok(await call('POST', '/api/kb/steps/hcal/look', owner)));
     expect(cal.fresh.map((x) => [x.id, x.how])).toEqual([['hcal', 'visit']]);
-    for (const id of ['pcal', 'fold']) {
+    for (const id of ['pcal', 'fold', 'places', 'cpbulk']) {
       const look = KbMarkResult.parse(
         await ok(await call('POST', `/api/kb/steps/${id}/look`, owner)),
       );
@@ -413,7 +416,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       'ver',
     ]);
     expect(second.congrats).toBe('Ученик');
-    expect(second.state.progress).toMatchObject({ done: 16, pct: 25, level: 1 });
+    expect(second.state.progress).toMatchObject({ done: 18, pct: 26, level: 1 });
     // Повтор ничего не меняет.
     const again = KbMarkResult.parse(
       await ok(await call('POST', '/api/kb/sync', owner, { reason: 'open' })),
@@ -516,7 +519,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const wrong = KbArticleReadResult.parse(
       await ok(await call('POST', '/api/kb/articles/a15/read', owner, { stepId: 'pdicts' })),
     );
-    expect(wrong.fresh).toEqual([]);
+    // Шаги самой прочитанной статьи (версия 223) засчитаны, чужой — нет.
+    expect(wrong.fresh.map((x) => x.id)).toEqual(['handover', 'deputy']);
     expect((await call('POST', '/api/kb/articles/zz/read', owner, {})).status).toBe(404);
   });
 
@@ -535,13 +539,13 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
       level: 1,
       levelName: 'Ученик',
       of: 5,
-      done: 17,
-      total: 64,
+      done: 21,
+      total: 69,
       levelAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
     const accRow = team.items.find((r) => r.fullName === 'Сотрудник acc-a');
     // У бухгалтера из уроков v185 нет «Изменить или остановить повтор» (право «Ставить задачи»).
-    expect(accRow).toMatchObject({ level: 0, done: 1, total: 35, pct: 2 });
+    expect(accRow).toMatchObject({ level: 0, done: 1, total: 36, pct: 2 });
     const values = ListValues.parse(
       await ok(await call('GET', '/api/kb/team/values?col=level', owner)),
     );
@@ -567,7 +571,7 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const self = KbMemberProgress.parse(
       await ok(await call('GET', `/api/kb/employees/${id}`, acc)),
     );
-    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 35 } });
+    expect(self).toMatchObject({ employeeId: id, progress: { done: 1, total: 36 } });
     expect(self.progress.groups.map((g) => g.id)).toEqual([
       'home',
       'me',
@@ -593,8 +597,8 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     expect(own.items.find((e) => e.login === 'owner-a')?.kb).toEqual({
       level: 1,
       name: 'Ученик',
-      // 17 из 64 шагов.
-      pct: 26,
+      // 21 из 69 шагов.
+      pct: 30,
       of: 5,
     });
     const sorted = await staff(
@@ -696,9 +700,9 @@ describe.skipIf(!databaseAvailable())('«База знаний»: API', () => {
     const screen = (body: unknown) => call('POST', '/api/kb/screens/show', hr, body);
     const r = KbMarkResult.parse(await ok(await screen({ screen: 'staff.roles' })));
     expect(r.fresh.map((x) => [x.id, x.how])).toEqual([['roles', 'show']]);
-    // Экран без шагов «Посмотреть» ничего не засчитывает; «Сделать» этого экрана — тоже.
+    // «Сделать» того же экрана осмотр не засчитывает, «Посмотреть» (версия 223) — да.
     const none = KbMarkResult.parse(await ok(await screen({ screen: 'staff.list' })));
-    expect(none.fresh).toEqual([]);
+    expect(none.fresh.map((x) => x.id)).toEqual(['handover', 'deputy']);
     expect(step(none.state, 'emps')?.done).toBeNull();
     for (const body of [{ screen: 'Staff' }, { screen: 'a.b.c' }, {}]) {
       expect((await screen(body)).status).toBe(400);

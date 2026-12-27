@@ -29,6 +29,7 @@ import { writeHistory } from '../history';
 import { orgIds } from '../organizations';
 import {
   assignmentRule,
+  benefitsByPeriod,
   calendarOf,
   DUE_BY_RULE,
   reportTypeInfos,
@@ -269,16 +270,13 @@ export async function redueOpenReports(
   const rows = options.write ? await query.for('update', { of: reports }) : await query;
   if (rows.length === 0) return 0;
   const catalog = options.catalog ?? (await dueCatalog(tx));
-  const { rules, held } = await contractorStatuses(
-    tx,
-    [...new Set(rows.map((x) => x.r.contractorId))],
-    today,
-    catalog,
-  );
+  const ids = [...new Set(rows.map((x) => x.r.contractorId))];
+  const { rules, held } = await contractorStatuses(tx, ids, today, catalog);
+  const byPeriod = await benefitsByPeriod(tx, ids, today);
   const inScope = new Set(scope.kind === 'statuses' ? scope.codes : []);
   const names =
     options.write && scope.kind === 'statuses'
-      ? await statusNames(tx, [...inScope, ...[...rules.values()].map((x) => x.benefitCode)])
+      ? await statusNames(tx, [...inScope, ...catalog.statuses.keys()])
       : new Map<string, string>();
   const named = (template: string, code: string) =>
     template.replace('{name}', names.get(code) ?? code);
@@ -286,7 +284,11 @@ export async function redueOpenReports(
   for (const { r, a } of rows) {
     const type = catalog.types.get(r.reportTypeCode);
     if (!type) continue;
-    const status = rules.get(`${r.contractorId}:${r.reportTypeCode}`) ?? null;
+    const then = byPeriod(r.contractorId, r.periodStart);
+    const status =
+      (then
+        ? then.map((x) => catalog.statuses.get(x)?.get(r.reportTypeCode)).find((x) => !!x)
+        : rules.get(`${r.contractorId}:${r.reportTypeCode}`)) ?? null;
     const rule = a ? assignmentRule(type, a, status) : effectiveRule(type, null, status);
     let d: ReportDue;
     if (scope.kind === 'schedule') {

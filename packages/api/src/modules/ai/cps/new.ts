@@ -24,6 +24,7 @@ import {
   seatsShort,
   START_DATE_MIN,
   type Translate,
+  type AccessSubject,
 } from '@buhuchet/domain';
 import {
   AiContractorDraft,
@@ -33,7 +34,13 @@ import {
 } from '@buhuchet/shared';
 import { z } from 'zod';
 import { apiFail } from '../../../errors';
-import { currentSeats, duplicateFail, feeVisible, ownEmployeeOf } from '../../contractors/common';
+import {
+  currentSeats,
+  duplicateFail,
+  feeVisible,
+  ownEmployeeOf,
+  ownsContractor,
+} from '../../contractors/common';
 import { contractorWriter, createContractorIn } from '../../contractors/save';
 import {
   inCallerContext,
@@ -116,9 +123,9 @@ const requestOf = (
 });
 
 /** «Такой ИНН уже есть»: чужой контрагент при «Своих» — без названия. */
-async function dupOf(tx: Tx, inn: string, own: string | null) {
+async function dupOf(tx: Tx, inn: string, subject: AccessSubject) {
   const found = inn ? await findContractorByInn(tx, inn) : null;
-  return found && { ...found, seen: own === null || found.responsibleEmployeeId === own };
+  return found && { ...found, seen: ownsContractor(subject, found.responsibleEmployeeId) };
 }
 const dupWhy = (d: { name: string; archived: boolean; seen: boolean }, t: Tr) =>
   !d.seen
@@ -126,10 +133,10 @@ const dupWhy = (d: { name: string; archived: boolean; seen: boolean }, t: Tr) =>
     : t(d.archived ? 'ai.cps.why.inn_archived' : 'ai.cps.why.inn', { кто: d.name });
 
 /** Тот же ИНН завели в ту же секунду: отказ словами, как у `POST /contractors`, а не сбой базы. */
-async function innTaken(tx: Tx, err: unknown, inn: string, own: string | null): Promise<void> {
+async function innTaken(tx: Tx, err: unknown, inn: string, subject: AccessSubject): Promise<void> {
   if (uniqueViolation(err) !== 'contractors_org_inn_key') return;
   const found = await findContractorByInn(tx, inn);
-  if (found) duplicateFail(found, 'create', own);
+  if (found) duplicateFail(found, 'create', subject);
 }
 
 /** Ячейки строки после формы: что сохранили, а не что предлагал ИИ. */
@@ -180,7 +187,6 @@ export const cpNewKind: AiProposalKind = {
   },
   async check({ tx, caller, t, today }, lines) {
     const { subject } = caller.access!;
-    const own = ownEmployeeOf(subject);
     const seats = await currentSeats(tx, today);
     const full = seatsShort(seats, 1)
       ? t('ai.cps.why.seats', { занято: seats!.used, всего: seats!.limit })
@@ -195,7 +201,7 @@ export const cpNewKind: AiProposalKind = {
     const out: AiLineCheck[] = [];
     for (const l of lines) {
       const { draft, many, request } = lineOf(l);
-      const dup = await dupOf(tx, request?.inn ?? draft.inn, own);
+      const dup = await dupOf(tx, request?.inn ?? draft.inn, subject);
       if (dup || full) {
         out.push({ why: dup ? dupWhy(dup, t) : full });
         continue;
@@ -219,7 +225,6 @@ export const cpNewKind: AiProposalKind = {
   async apply({ deps, tx, caller, t, today }, line) {
     const { draft, request } = lineOf(line);
     const { subject } = caller.access!;
-    const own = ownEmployeeOf(subject);
     const who = await contractorWriter(deps, {
       orgId: caller.orgId!,
       userId: caller.userId,
@@ -234,13 +239,13 @@ export const cpNewKind: AiProposalKind = {
         // Точка сохранения: после отказа базы по ИНН транзакция работает дальше.
         created = await tx.transaction((inner) => createContractorIn(inner, who, body));
       } catch (err) {
-        await innTaken(tx, err, body.inn, own);
+        await innTaken(tx, err, body.inn, subject);
         throw err;
       }
     });
     if (no) {
       // Текст отказа — со значениями («занято 5 из 5»), чужого контрагента с этим ИНН не называем.
-      const dup = no.code === 'inn_duplicate' && (await dupOf(tx, body.inn, own));
+      const dup = no.code === 'inn_duplicate' && (await dupOf(tx, body.inn, subject));
       apiFail(409, 'ai_line_refused', dup ? dupWhy(dup, t) : no.message);
     }
     await closeNewLine(tx, line, created!);
@@ -276,7 +281,7 @@ export async function keepNewLine(
     });
   } catch (err) {
     if (!(err instanceof DryRun)) {
-      await innTaken(tx, err, body.inn, ownEmployeeOf(subject));
+      await innTaken(tx, err, body.inn, subject);
       throw err;
     }
   }
@@ -460,9 +465,8 @@ export const proposeNewContractorsTool = defineAiTool({
         throw new AiRefusal(t('ai.cps.new.no_seats', { занято: seats!.used, всего: seats!.limit }));
       }
       const { drafts, notes } = await readRows(tx, rows, ctx);
-      const own = ownEmployeeOf(subject);
       const dups = [];
-      for (const d of drafts) dups.push(await dupOf(tx, d.inn, own));
+      for (const d of drafts) dups.push(await dupOf(tx, d.inn, subject));
       if (drafts.length === 1 && dups[0]) return { one: dups[0], inn: drafts[0]!.inn };
 
       const fee = await feeVisible(tx, caller.orgId!, subject);

@@ -1,4 +1,5 @@
 import {
+  BIZ_SIZES,
   CP_PARAM_RULES,
   CP_PARAMS,
   cpFeeReasonNeeded,
@@ -8,11 +9,13 @@ import {
   formatDateRu,
   formatSom,
   formatSomWithUnit,
+  isInfoParam,
   monthLabel,
   monthLabelGen,
   parseSom,
   pluralForm,
   START_DATE_MIN,
+  type CpInfoParam,
   type CpParam,
   type CpParamFeature,
   type CpParamValues,
@@ -46,6 +49,12 @@ export const EMPTY_PARAMS_DRAFT: ParamsDraft = {
   fday: '',
   off: '',
   own: '',
+  regime: '',
+  form: '',
+  office: '',
+  size: '',
+  benOn: '',
+  benOff: '',
 };
 
 /**
@@ -53,7 +62,7 @@ export const EMPTY_PARAMS_DRAFT: ParamsDraft = {
  * `FDAY_OPTIONS`).
  */
 export const PARAM_OPTIONS: Record<
-  Exclude<CpParam, 'resp' | 'fday'>,
+  Exclude<CpParam, 'resp' | 'fday' | CpInfoParam>,
   readonly (readonly [string, UiTextKey])[]
 > = {
   pays: [
@@ -97,6 +106,33 @@ export const PARAM_OPTIONS: Record<
     ['rate', 'cp.params.opt.own.rate'],
   ],
 };
+
+/** Варианты сведений (доработки 26.12.2026, П5; прототип v223 `cpInfoDefs`): действующие значения справочников. */
+export type InfoOptions = Record<CpInfoParam, readonly (readonly [string, string])[]>;
+
+export function infoOptions(
+  t: Translate,
+  d: {
+    regimes: readonly { code: string; name: string; fullName: string; active: boolean }[];
+    benefits: readonly { code: string; name: string; active: boolean }[];
+    forms: readonly { code: string; name: string; active: boolean }[];
+    offices: readonly { code: string; name: string; gnsCode: string | null; active: boolean }[];
+  },
+): InfoOptions {
+  const on = <T extends { code: string; active: boolean }>(
+    list: readonly T[],
+    name: (x: T) => string,
+  ) => list.filter((x) => x.active).map((x) => [x.code, name(x)] as const);
+  const benefits = on(d.benefits, (x) => x.name);
+  return {
+    regime: [['-', t('cp.params.opt.regime.none')], ...on(d.regimes, (x) => x.fullName || x.name)],
+    form: on(d.forms, (x) => x.name),
+    office: on(d.offices, (x) => (x.gnsCode ? `${x.gnsCode} · ${x.name}` : x.name)),
+    size: BIZ_SIZES.map((x) => [x, t(`cp.biz.${x}`)] as const),
+    benOn: benefits,
+    benOff: benefits,
+  };
+}
 
 /** «День оплаты обслуживания»: 1–28 (прототип: «1-е число» … «28-е число»). */
 export const FDAY_OPTIONS = Array.from({ length: FEE_DAY_MAX }, (_, i) => String(i + 1));
@@ -145,7 +181,14 @@ const isMonth = (v: string) => /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
 const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
 
 /** Подпись поля в окне. */
-export const paramLabel = (t: Translate, p: CpParam) => t(`cp.params.label.${p}`);
+export const paramLabel = (t: Translate, p: CpParam) =>
+  t(
+    p === 'benOn'
+      ? 'cp.params.label.ben_on'
+      : p === 'benOff'
+        ? 'cp.params.label.ben_off'
+        : `cp.params.label.${p}`,
+  );
 
 /** Параметр в «Пропускаются» — до двоеточия подписи (прототип `d.l.split(':')[0]`). */
 export const paramShort = (t: Translate, p: CpParam) => paramLabel(t, p).split(':')[0]!;
@@ -208,6 +251,8 @@ export function paramsValues(
     else if (p === 'page') out.page = v === 'on' ? 'on' : 'off';
     else if (p === 'svc') out.svc = v === 'pause' ? 'pause' : 'resume';
     else if (p === 'resp') out.resp = v;
+    else if (p === 'size') out.size = BIZ_SIZES.find((x) => x === v) ?? 'small';
+    else if (isInfoParam(p)) out[p] = v;
     else if (fee) feeValue(out, p, v, fee);
   }
   return out;
@@ -318,8 +363,15 @@ export function paramValueText(
   employees: readonly { id: string; shortName: string }[],
   values: CpParamValues = {},
   today?: IsoDate,
+  info?: { options: InfoOptions | null; since: YearMonth | null },
 ): string {
   const v = draft[p];
+  if (isInfoParam(p)) {
+    const text = info?.options?.[p].find(([x]) => x === v)?.[1] ?? v;
+    return info?.since
+      ? t('cp.params.since_value', { text, month: monthLabelGen(info.since) })
+      : text;
+  }
   if (p === 'svc' && v === 'pause')
     return t('cp.params.pause_value', { month: monthLabelGen(month) });
   if (p === 'resp') return employees.find((e) => e.id === v)?.shortName ?? '';
@@ -409,6 +461,8 @@ export function rowLines(
             }),
       ),
     );
+  for (const x of row.info ?? [])
+    out.push(line(x.param, t('cp.params.row.arrow', { from: x.was, to: x.now })));
   return out;
 }
 
@@ -450,6 +504,10 @@ export function skippedLines(
 function skipText(t: Translate, s: CpBulkParamsResult['skipped'][number]): string {
   const month = s.month ? monthLabel(s.month) : '';
   switch (s.reason) {
+    case 'blocked':
+      return t('cp.params.skip.blocked', { text: s.text ?? '' });
+    case 'since_start':
+      return t('cp.params.skip.since_start', { month });
     case 'month_early':
       return t('cp.params.skip.month_early', { month: s.month ? monthLabelGen(s.month) : '' });
     case 'start_period':

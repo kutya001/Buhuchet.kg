@@ -41,6 +41,7 @@ import {
   type AccessSubject,
   type TelegramTemplateKey,
   type Translate,
+  isMineOf,
 } from '@buhuchet/domain';
 import { memoryFullOf, subscriptionToday } from '../../subscription-access';
 import { attachStoredFile } from '../files/attach';
@@ -473,7 +474,7 @@ async function openTask(
   const lock = await lockTask(tx, ctx.arg);
   if (!lock) return 'tgActStale';
   // Кнопки задачи — только её исполнителю (прототип `tgTaskIn`).
-  if (lock.executorEmployeeId !== access.subject.employeeId) return 'tgActNoRight';
+  if (!isMineOf(access.subject, lock.executorEmployeeId)) return 'tgActNoRight';
   const task = await getTask(tx, ctx.arg, taskAccessOf(access.subject));
   if (!task) return 'tgActNoRight';
   return { task, lock, filesOn: features.files, subject: access.subject };

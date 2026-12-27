@@ -38,10 +38,21 @@ describe('ИНН контрагента', () => {
 
 describe('Удаление контрагента', () => {
   it('только без отчётов, денег и проектов; отчёты — первыми', () => {
-    expect(contractorDeleteRefusal({ reports: 0, money: 0, projects: 0 })).toBeNull();
-    expect(contractorDeleteRefusal({ reports: 2, money: 1, projects: 1 })).toBe('has_reports');
-    expect(contractorDeleteRefusal({ reports: 0, money: 1, projects: 1 })).toBe('has_money');
-    expect(contractorDeleteRefusal({ reports: 0, money: 0, projects: 3 })).toBe('has_projects');
+    expect(
+      contractorDeleteRefusal({ reports: 0, money: 0, projects: 0, linked: false }),
+    ).toBeNull();
+    expect(contractorDeleteRefusal({ reports: 2, money: 1, projects: 1, linked: false })).toBe(
+      'has_reports',
+    );
+    expect(contractorDeleteRefusal({ reports: 0, money: 1, projects: 1, linked: false })).toBe(
+      'has_money',
+    );
+    expect(contractorDeleteRefusal({ reports: 0, money: 0, projects: 0, linked: true })).toBe(
+      'linked',
+    );
+    expect(contractorDeleteRefusal({ reports: 0, money: 0, projects: 3, linked: false })).toBe(
+      'has_projects',
+    );
   });
 });
 

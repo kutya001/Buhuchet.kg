@@ -42,7 +42,7 @@ import { apiFail } from '../../errors';
 import { orgContextOf, requirePermission } from '../../middleware/access';
 import { requireFreeMemory, subscriptionToday } from '../../subscription-access';
 import { FILES_SECTION, UPLOAD_RATE_LIMIT } from '../files/files';
-import { error, ownEmployeeOf, subjectOf } from './common';
+import { error, ownsContractor, subjectOf } from './common';
 
 /*
  * «Из свидетельства и выписки» (Бета; задача 2.17; ТЗ «Контрагенты» → «Создание контрагента из
@@ -325,8 +325,7 @@ export function regdocsRecognizeHandler(
       const dup = inn
         ? await withOrgContext(deps.db, ctx, (tx) => findContractorByInn(tx, inn))
         : null;
-      const own = ownEmployeeOf(subject);
-      const visible = !!dup && (own === null || dup.responsibleEmployeeId === own);
+      const visible = !!dup && ownsContractor(subject, dup.responsibleEmployeeId);
       return {
         ...empty,
         result: resultOut(out.res, dicts),

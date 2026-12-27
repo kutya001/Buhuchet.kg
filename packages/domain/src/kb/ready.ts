@@ -161,6 +161,9 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   roles: { module: 'staff' },
   emps: { module: 'staff', done: { kind: 'history', entity: 'employee', actions: ['create'] } },
   empcard: { module: 'staff' },
+  // Версия 223 (доработки 26.12.2026, П1–П8), здесь и в группах ниже — «Посмотреть».
+  handover: { module: 'staff' },
+  deputy: { module: 'staff' },
   // 5. Контрагенты (задача 2.09): «Добавить первого контрагента или загрузить из Excel» — создан хотя
   // бы один контрагент (загрузка из Excel и «Из свидетельства и выписки» тоже пишут создание в историю).
   cp1: { module: 'cps', done: { kind: 'history', entity: 'contractor', actions: ['create'] } },
@@ -195,7 +198,11 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   // «Постоянный ↔ разовый» (прототип v222) — «Посмотреть».
   tokind: { module: 'cps' },
   pause: { module: 'cps' },
+  pausepast: { module: 'cps' },
   archive: { module: 'cps' },
+  arcdebt: { module: 'cps' },
+  regplan: { module: 'cps' },
+  rereg: { module: 'cps' },
   // Блок «Страница контрагента» в карточке (прототип `KB_EV['cp.page']`: «Страница контрагента включена»).
   cppage: {
     module: 'cps',
@@ -299,11 +306,13 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   },
   bonus: { module: 'fin' },
   journal: { module: 'fin' },
+  opmove: { module: 'fin' },
   svc: { module: 'fin', done: { kind: 'history', entity: 'one_off_service', actions: ['create'] } },
   // 8. Плата за обслуживание (прототип `KB_EV['fee.pay']`): оплата за обслуживание записана.
   debtors: { module: 'cps' },
   feepay: { module: 'cps', done: { kind: 'history', entity: 'fee_payment', actions: ['create'] } },
   feepause: { module: 'cps' },
+  feeback: { module: 'cps' },
   // Право «Видеть плату» — у всей группы шагов прототипа, право на тариф — в справочнике (`perm`).
   feemon: { module: 'cps', permission: 'fee' },
   // 9. Задачи (задача 2.23); шага «Посмотреть регулярные задачи по отчётам» нет (прототип v129). «Выполнена» или «Не

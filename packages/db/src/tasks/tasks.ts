@@ -61,6 +61,7 @@ import {
   seriesTextTable,
   type SeriesTextRow,
 } from './task-series';
+import { actingId, actingName, mineSql } from '../staff/substitutions';
 
 /**
  * Модуль «Задачи» (задача 2.23): ручные задачи организации из контекста `withOrgContext` (RLS).
@@ -95,7 +96,7 @@ export interface TaskViewer {
 export function taskVisibility(v: TaskViewer): SQL | undefined {
   if (v.all) return undefined;
   return or(
-    eq(tasks.executorEmployeeId, v.employeeId),
+    mineSql(tasks.executorEmployeeId, v.employeeId),
     eq(tasks.authorEmployeeId, v.employeeId),
     v.canConfirm ? eq(tasks.status, 'on_confirm') : undefined,
   );
@@ -516,6 +517,13 @@ export function taskListColumns(t: ListTexts): ListColumns {
       display: executor.shortName,
       sort: { value: executor.shortName, text: true },
     },
+    // «Замещаю» — чьи это дела у заместителя (доработки 26.12.2026, П4).
+    acting: {
+      type: 'enum',
+      label: 'staff.dep.col',
+      value: actingId(TL.executorId),
+      display: actingName(TL.executorId),
+    },
     date: { type: 'date', label: 'task.col.date', value: TL.dueDate, display: dueText(t) },
     status: {
       type: 'enum',
@@ -624,7 +632,7 @@ const monthStartOf = (date: IsoDate): IsoDate => `${date.slice(0, 7)}-01`;
 function listVisibility(v: TaskViewer): SQL | undefined {
   if (v.all) return undefined;
   return or(
-    sql`${TL.executorId} = ${v.employeeId}`,
+    mineSql(TL.executorId, v.employeeId),
     sql`${TL.authorId} = ${v.employeeId}`,
     v.canConfirm ? sql`${TL.status} = 'on_confirm'` : undefined,
   );
@@ -649,7 +657,7 @@ function listScope(query: Pick<ListQuery, 'filters'>, o: TaskListOptions): SQL |
   if (pendingFilter(query)) return visible;
   const tab =
     o.tab === 'mine'
-      ? sql`${TL.executorId} = ${o.viewer.employeeId}`
+      ? mineSql(TL.executorId, o.viewer.employeeId)
       : o.tab === 'byme'
         ? sql`${TL.authorId} = ${o.viewer.employeeId}`
         : undefined;
@@ -726,20 +734,26 @@ export async function taskTabCounts(
   tx: Tx,
   viewer: TaskViewer,
   o: TaskSourceOptions,
-): Promise<{ mine: number; byme: number; overdue: number }> {
+): Promise<{ mine: number; byme: number; overdue: number; acting: number }> {
   const visible = listVisibility(viewer) ?? sql`true`;
-  const mine = sql`${TL.executorId} = ${viewer.employeeId}`;
+  const mine = mineSql(TL.executorId, viewer.employeeId);
   const [row] = await fromTaskList(
     tx,
     {
       mine: sql<number>`count(*) filter (where ${mine} and ${TL.open})::int`,
       byme: sql<number>`count(*) filter (where ${TL.authorId} = ${viewer.employeeId} and ${TL.open})::int`,
       overdue: sql<number>`count(*) filter (where ${TL.overdue} and ${visible})::int`,
+      acting: sql<number>`count(*) filter (where ${TL.open} and ${actingId(TL.executorId)} is not null)::int`,
     },
     o,
   ).where(or(sql`${visible}`, sql`${TL.authorId} = ${viewer.employeeId}`, mine));
   const n = (v: unknown) => Number(v ?? 0);
-  return { mine: n(row?.mine), byme: n(row?.byme), overdue: n(row?.overdue) };
+  return {
+    mine: n(row?.mine),
+    byme: n(row?.byme),
+    overdue: n(row?.overdue),
+    acting: n(row?.acting),
+  };
 }
 
 /**
@@ -760,8 +774,8 @@ export async function taskPendingStats(
   viewer: TaskViewer,
 ): Promise<{ pending: number; canConfirm: number }> {
   const mayConfirm = viewer.canConfirm
-    ? sql`${tasks.executorEmployeeId} <> ${viewer.employeeId}`
-    : sql`${tasks.executorEmployeeId} <> ${viewer.employeeId} and ${tasks.authorEmployeeId} = ${viewer.employeeId}`;
+    ? sql`not ${mineSql(tasks.executorEmployeeId, viewer.employeeId)}`
+    : sql`not ${mineSql(tasks.executorEmployeeId, viewer.employeeId)} and ${tasks.authorEmployeeId} = ${viewer.employeeId}`;
   const [row] = await tx
     .select({
       pending: sql<number>`count(*)::int`,

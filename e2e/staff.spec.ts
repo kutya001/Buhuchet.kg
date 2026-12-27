@@ -224,6 +224,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
     const menu = page.getByRole('menu', { name: 'Действия' });
     await expect(menu.getByRole('menuitem')).toHaveText([
       'Передать дела',
+      /^Назначить заместителя/,
       'Сменить роль',
       'Сбросить пароль',
       'Заблокировать',
@@ -484,16 +485,18 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       // Пароль сотрудника сбрасывает только владелец (docs/deviations.md п. 11).
       // «Передать дела» — у всех, кроме владельца.
       const transfer = 'Передать дела';
+      const deputy = /^Назначить заместителя/;
       await menuOf(colleague.employee.id, [
         'Открыть карточку',
         'Изменить',
         transfer,
+        deputy,
         'Сменить роль',
         'Заблокировать',
       ]);
       // Главный бухгалтер шире кадровика, а себя не ведут: пунктов нет вовсе, не неактивны.
-      await menuOf(chief.employee.id, ['Открыть карточку', 'Изменить', transfer]);
-      await menuOf(manager.employee.id, ['Открыть карточку', 'Изменить', transfer]);
+      await menuOf(chief.employee.id, ['Открыть карточку', 'Изменить', transfer, deputy]);
+      await menuOf(manager.employee.id, ['Открыть карточку', 'Изменить', transfer, deputy]);
 
       // В «Сменить роль» нет роли владельца, своей роли и ролей шире своей; под полем — почему.
       await grid.locator(`[data-id="${colleague.employee.id}"] [data-row-menu]`).click();

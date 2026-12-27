@@ -6,6 +6,8 @@ export * from './leads';
 export * from './telegram';
 export * from './staff';
 export * from './contractors';
+export * from './contractor-info';
+export * from './contractor-lists';
 export * from './contractor-import';
 export * from './contractor-seats';
 export * from './contractor-regdocs';

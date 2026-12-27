@@ -51,6 +51,35 @@ import {
   listContractorsHandler,
   listContractorsRoute,
 } from './list';
+import { reregKeepHandler, reregKeepRoute, reregPreviewHandler, reregPreviewRoute } from './rereg';
+import {
+  cancelPlannedHandler,
+  cancelPlannedRoute,
+  contractorInfoHandler,
+  contractorInfoRoute,
+  keepReportsHandler,
+  keepReportsRoute,
+  plannedReportsHandler,
+  plannedReportsRoute,
+  sincePreviewHandler,
+  sincePreviewRoute,
+} from './info-changes';
+import {
+  addContactHandler,
+  addContactRoute,
+  addContractHandler,
+  addContractRoute,
+  contractorListsHandler,
+  contractorListsRoute,
+  deleteContactHandler,
+  deleteContactRoute,
+  deleteContractHandler,
+  deleteContractRoute,
+  saveContactHandler,
+  saveContactRoute,
+  saveContractHandler,
+  saveContractRoute,
+} from './lists';
 import {
   regdocsRecognizeHandler,
   regdocsRecognizeRoute,
@@ -150,6 +179,22 @@ export function contractorsModule(deps: ApiDeps) {
       .openapi(placePastRoute, placePastHandler(deps))
       .openapi(addPlaceRoute, addPlaceHandler(deps))
       .openapi(savePlaceRoute, savePlaceHandler(deps))
+      // Контакты и договоры списком (доработки 26.12.2026, П10).
+      .openapi(contractorListsRoute, contractorListsHandler(deps))
+      .openapi(contractorInfoRoute, contractorInfoHandler(deps))
+      .openapi(sincePreviewRoute, sincePreviewHandler(deps))
+      .openapi(plannedReportsRoute, plannedReportsHandler(deps))
+      .openapi(cancelPlannedRoute, cancelPlannedHandler(deps))
+      .openapi(keepReportsRoute, keepReportsHandler(deps))
+      // Перерегистрация (доработки 26.12.2026, П6).
+      .openapi(reregPreviewRoute, reregPreviewHandler(deps))
+      .openapi(reregKeepRoute, reregKeepHandler(deps))
+      .openapi(addContactRoute, addContactHandler(deps))
+      .openapi(saveContactRoute, saveContactHandler(deps))
+      .openapi(deleteContactRoute, deleteContactHandler(deps))
+      .openapi(addContractRoute, addContractHandler(deps))
+      .openapi(saveContractRoute, saveContractHandler(deps))
+      .openapi(deleteContractRoute, deleteContractHandler(deps))
       .openapi(reportPickPreviewRoute, reportPickPreviewHandler(deps))
       .openapi(applyReportPickRoute, applyReportPickHandler(deps))
       // Обслуживание: приостановка, возобновление, архив, разовые (задача 2.12).

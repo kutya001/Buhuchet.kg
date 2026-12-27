@@ -38,6 +38,7 @@ import { AiProfileBox } from '../ai/ai-profile-box';
 import { ProfilePhotoRow } from './profile-photo';
 import { MyWalletsBox } from '../money/wallets';
 import { currentTheme, setTheme } from '../shell/browser';
+import { SubstitutionBox } from '../staff/substitutions';
 import { NotifyBox } from '../telegram/notify-box';
 import { tabHref } from '../shell/modules';
 import type { Theme } from '../shell/prefs';
@@ -113,6 +114,12 @@ export function ProfileWindow({
         />
       </Box>
       <TelegramBox initial={me.telegram} initialPrevious={me.telegramPrevious ?? null} />
+      {me.employee ? (
+        <SubstitutionBox
+          own
+          person={{ id: me.employee.id, shortName: me.employee.shortName, fullName }}
+        />
+      ) : null}
       {me.employee && onAi ? <AiProfileBox onOpen={onAi} /> : null}
       {me.employee ? <MyWalletsBox holderDefault={me.employee.shortName} /> : null}
       {me.employee ? <NotifyBox /> : null}

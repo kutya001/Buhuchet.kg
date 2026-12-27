@@ -823,6 +823,7 @@ export function useReportActor(): ReportActor | null {
       employeeId
         ? {
             employeeId,
+            actingFor: editor?.subject.actingFor,
             isOwner,
             confirmOn: access.reportConfirm,
             filesOn: access.feature('files'),

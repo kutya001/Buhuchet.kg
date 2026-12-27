@@ -18,6 +18,7 @@ import {
   SERVICE_STATUSES,
   SOCFUND_PAYS,
   SOCFUND_TARIFFS,
+  REREG_REASON_MAX,
   START_REASON_MAX,
   TARIFF_PERIODS,
 } from '@buhuchet/domain';
@@ -150,6 +151,21 @@ export type ContractorNewReport = z.input<typeof ContractorNewReport>;
  * разового их нет; `reportsForced` — обязательные, которые сняли с подтверждением «Снять обязательный
  * отчёт?» (в истории «Не назначен отчёт …, хотя он …»).
  */
+/**
+ * «Перерегистрация (новый ИНН)» (доработки 26.12.2026, П6): новая карточка создаётся вместо старой. Месяц новой —
+ * месяц `startDate`.
+ */
+export const ReregRequest = z.strictObject({
+  contractorId: Uuid,
+  /** Последний месяц обслуживания старой карточки. */
+  till: YearMonth,
+  /** Обязательна, когда этот месяц прошёл (у постоянного). */
+  reason: z.string().trim().max(REREG_REASON_MAX).default(''),
+  /** «Перенести чат Telegram на новую карточку». */
+  moveChat: z.boolean().default(true),
+});
+export type ReregRequest = z.output<typeof ReregRequest>;
+
 export const CreateContractorRequest = z.object({
   ...contractorFields,
   kind: z.enum(CONTRACTOR_KINDS),
@@ -192,6 +208,7 @@ export const CreateContractorRequest = z.object({
    */
   needReceiptFile: z.boolean().default(false),
   needPayFile: z.boolean().default(false),
+  rereg: ReregRequest.optional(),
 });
 export type CreateContractorRequest = z.input<typeof CreateContractorRequest>;
 
@@ -209,6 +226,13 @@ export const UpdateContractorRequest = z
   .extend({
     version: RecordVersion,
     startReason: z.string().trim().max(START_REASON_MAX).optional(),
+    /**
+     * «Действует с» (доработки 26.12.2026, П5): месяц режима, формы, УГНС, размера бизнеса и льгот этого
+     * сохранения; остальные поля меняются сейчас. Нет — сейчас.
+     */
+    since: YearMonth.optional(),
+    /** Изменяемая запланированная перемена. */
+    planId: Uuid.optional(),
   });
 export type UpdateContractorRequest = z.infer<typeof UpdateContractorRequest>;
 
@@ -424,6 +448,8 @@ export const Contractor = z.object({
   overdue: z.number().int().nonnegative(),
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: z.boolean(),
+  /** Уже перерегистрирован: есть новая карточка (версия 223, П6). */
+  reregistered: z.boolean(),
   /** Дополнительные места учёта (основное — `taxOffice`); нет — пустой список. */
   places: z.array(ContractorPlace).optional(),
   /** Назначенные виды, которые сдаются по месту учёта (окно места). */
@@ -437,15 +463,39 @@ export type Contractor = z.infer<typeof Contractor>;
  * Ответ на создание и «Изменить»: карточка, уведомления «Отмечен статус «…» по УГНС» и у скольких
  * несданных отчётов статусы изменили срок (уведомление «Сроки по статусу изменены у N отчётов»).
  */
+/** Что открыть после сохранения: подбор отчётов перемены или «Проверьте отчёты». */
+export const SinceSaved = z.object({
+  mode: z.enum(['plan', 'past']),
+  month: YearMonth,
+  planId: Uuid.nullable(),
+  inside: z.array(z.string()),
+  made: z.array(z.object({ id: Uuid, title: z.string(), dueDate: IsoDate, status: z.string() })),
+  /** Сколько созданных отчётов сотруднику не видно. */
+  hidden: z.number().int().nonnegative(),
+});
+export type SinceSaved = z.infer<typeof SinceSaved>;
+
 export const ContractorSaved = Contractor.extend({
   notices: z.array(z.string()),
   redued: z.number().int().nonnegative(),
+  since: SinceSaved.nullable().default(null),
 });
 export type ContractorSaved = z.infer<typeof ContractorSaved>;
 
 /** Ответ на создание: ещё и сколько отчётов создано («Контрагент добавлен, отчётов создано: N»). */
+export const ReregDone = z.object({
+  id: Uuid,
+  name: z.string(),
+  /** Старая карточка уже в архиве; иначе уйдёт туда после `till`. */
+  archived: z.boolean(),
+  till: YearMonth,
+});
+export type ReregDone = z.infer<typeof ReregDone>;
+
 export const ContractorCreated = ContractorSaved.extend({
   reportsCreated: z.number().int().nonnegative(),
+  /** Что стало со старой карточкой — у перерегистрации. */
+  rereg: ReregDone.nullable().default(null),
 });
 export type ContractorCreated = z.infer<typeof ContractorCreated>;
 
@@ -477,6 +527,11 @@ export const ContractorRow = z.object({
   contractDate: IsoDate.nullable(),
   head: z.string(),
   contact: z.string(),
+  /** «Договор до» действующего договора и «Договор заканчивается» (доработки 26.12.2026, П10). */
+  contractEnds: IsoDate.nullable(),
+  contractSoon: z.boolean(),
+  /** Почта основного контакта. */
+  contactEmail: z.string(),
   /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
   note: z.string(),
   /** null — нет ставки или нет права «Видеть плату за обслуживание». */
@@ -548,6 +603,8 @@ export const ContractorRow = z.object({
   telegramOn: z.boolean().nullable(),
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: z.boolean(),
+  /** Уже перерегистрирован: есть новая карточка (версия 223, П6). */
+  reregistered: z.boolean(),
   /**
    * Обслуживание для пунктов меню строки (правила `serviceMenu`): периоды, идущий месяц по Бишкеку и
    * запланированное.
@@ -596,6 +653,10 @@ export const ContractorSummary = z.object({
   /** «Режим не подходит» импортёру или экспортёру (доработки 19.12.2026, П10): плашка видна, когда больше 0. */
   regimeWarn: z.number().int().nonnegative(),
   kpiMissing: z.number().int().nonnegative().nullable(),
+  /** «Договор заканчивается» (доработки 26.12.2026, П10): плашка видна, когда больше 0. */
+  contractSoon: z.number().int().nonnegative(),
+  /** Контрагенты того, кого сотрудник сегодня замещает (версия 223, П4). */
+  acting: z.number().int().nonnegative(),
   paused: z.number().int().nonnegative(),
   oneoff: z.number().int().nonnegative(),
   archived: z.number().int().nonnegative(),
@@ -679,6 +740,9 @@ export const CP_PARAMS_REASON_MAX = Math.min(
   MONEY_NOTE_MAX,
 );
 
+/** Код значения справочника. */
+const ParamCode = z.string().trim().min(1).max(40).refine(noNul);
+
 export const CpBulkParamsRequest = z
   .strictObject({
     ids: z
@@ -718,10 +782,19 @@ export const CpBulkParamsRequest = z
           })
           .optional(),
         own: z.strictObject({ month: ParamMonth, amount: ParamAmount.nullable() }).optional(),
+        // Сведения с «Действует с» (доработки 26.12.2026, П5; прототип v223 `cpInfoDefs`): '-' — режим «Не указан».
+        regime: ParamCode.optional(),
+        form: ParamCode.optional(),
+        office: ParamCode.optional(),
+        size: z.enum(BIZ_SIZES).optional(),
+        benOn: ParamCode.optional(),
+        benOff: ParamCode.optional(),
       })
       .refine((v) => Object.values(v).some((x) => x !== undefined), 'Выберите, что изменить'),
     /** «Приостановить с месяца» — только у «Обслуживание: приостановить». */
     month: YearMonth.optional(),
+    /** «Действует с» — у режима, формы, УГНС, размера бизнеса и льгот; без него — сейчас. */
+    since: YearMonth.optional(),
     /** «Причина» — одна на всех выбранных; обязательна, когда меняются деньги за прошлое или дата начала. */
     reason: z.string().trim().max(CP_PARAMS_REASON_MAX).refine(noNul).default(''),
     apply: z.boolean(),
@@ -756,6 +829,8 @@ export const CpBulkParamsResult = z.object({
       month: YearMonth.optional(),
       report: z.string().optional(),
       date: IsoDate.optional(),
+      /** Почему сведения не подходят контрагенту (`blocked`). */
+      text: z.string().optional(),
     }),
   ),
   /**
@@ -773,6 +848,10 @@ export const CpBulkParamsResult = z.object({
       start: IsoDate.optional(),
       tariff: Tyiyn.nullable().optional(),
       own: Tyiyn.optional(),
+      /** Сведения: «было → станет» словами. */
+      info: z
+        .array(z.object({ param: z.enum(CP_PARAMS), was: z.string(), now: z.string() }))
+        .optional(),
       debt: z.object({ before: Tyiyn, after: Tyiyn }).optional(),
       /**
        * «Месяц без обслуживания» с «Не создавать отчёты за этот месяц» (доработки 19.12.2026, П1; прототип v209

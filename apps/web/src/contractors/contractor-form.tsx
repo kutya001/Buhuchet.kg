@@ -2,6 +2,8 @@
 
 import {
   bishkekDate,
+  monthLabelGen,
+  monthOf,
   NEW_CONTRACTOR_FORM,
   reportPickAuto,
   SINGLE_TAX_REGIME,
@@ -94,6 +96,15 @@ import {
   type RegdocsPrefill,
   type RegdocsState,
 } from './contractor-regdocs-model';
+import { ReregBox, useRereg } from './contractor-rereg';
+import {
+  reregDraft,
+  reregRequestOf,
+  reregState,
+  type ReregField,
+  type ReregPrefill,
+  type ReregState,
+} from './contractor-rereg-model';
 import { FormSectionBlock, FormToc } from './form-sections';
 import { GkedFields } from './gked-pick';
 import { RateRows, singleTaxDefaults, type SingleTaxContext } from './rate-rows';
@@ -175,6 +186,8 @@ export function NewContractorDialog({
   pre,
   site,
   ai,
+  rereg,
+  onRegdocs,
   onCreated,
   onUnarchived,
 }: {
@@ -187,6 +200,10 @@ export function NewContractorDialog({
   site?: ContractorSitePrefill | undefined;
   /** Из предложения ИИ (доработки 25.12.2026, П15). */
   ai?: ContractorAiPrefill | undefined;
+  /** «Перерегистрация (новый ИНН)» (доработки 26.12.2026, П6): старая карточка. */
+  rereg?: ReregPrefill | undefined;
+  /** «Заполнить из свидетельства» перерегистрации: выбранные месяцы переходят в форму из документов. */
+  onRegdocs?: ((state: ReregState) => void) | undefined;
   /** Контрагент создан: карточка (задача 2.11) откроет его. */
   onCreated?: (created: ContractorCreated) => void;
   /** Контрагент с этим ИНН возвращён из архива: карточка (задача 2.11) откроет его. */
@@ -207,6 +224,8 @@ export function NewContractorDialog({
         pre={pre}
         site={site}
         ai={ai}
+        rereg={rereg}
+        onRegdocs={onRegdocs}
         onCreated={onCreated}
         onUnarchived={onUnarchived}
         options={options.data}
@@ -248,6 +267,8 @@ function NewContractorForm({
   pre,
   site,
   ai,
+  rereg,
+  onRegdocs,
   onCreated,
   onUnarchived,
   options,
@@ -261,6 +282,8 @@ function NewContractorForm({
   pre: RegdocsPrefill | undefined;
   site: ContractorSitePrefill | undefined;
   ai: ContractorAiPrefill | undefined;
+  rereg: ReregPrefill | undefined;
+  onRegdocs: ((state: ReregState) => void) | undefined;
   onCreated: ((created: ContractorCreated) => void) | undefined;
   onUnarchived: ((card: ContractorUnarchived) => void) | undefined;
   options: ContractorFormOptions;
@@ -278,6 +301,9 @@ function NewContractorForm({
   const refresh = useContractorsRefresh();
   // Из свидетельства и выписки (прототип addCpDlg с `pre`, rdPrefill): поля из документов,
   // регистрационные данные раскрыты; статусы по налоговому органу — как при его выборе (ugAuto).
+  const [rr, setRr] = useState<ReregState | null>(
+    () => (rereg && (rereg.state ?? reregState(monthOf(bishkekDate(new Date()))))) || null,
+  );
   const [start] = useState(() => {
     const base = newDraft({
       kind,
@@ -293,12 +319,21 @@ function NewContractorForm({
     });
     if (ai) return { draft: aiDraft(base, ai.draft, codes), message: '' };
     if (site) return { draft: siteDraft(base, site, codes), message: '' };
-    if (!pre?.result) return { draft: pre ? { ...base, regOpen: true } : base, message: '' };
-    const draft = regdocsDraft(base, pre.result, codes);
+    const moved = (draft: ContractorDraft, docs: boolean) =>
+      rereg && rr
+        ? reregDraft(draft, rereg.old, { docs, from: rr.from, codes, employees: options.employees })
+        : draft;
+    if (!pre?.result) {
+      return { draft: moved(pre ? { ...base, regOpen: true } : base, false), message: '' };
+    }
+    const draft = moved(regdocsDraft(base, pre.result, codes), true);
     const office = changeOffice(catalog, draft.benefits, '', draft.taxOfficeCode, t);
     return { draft: { ...draft, benefits: office.benefits }, message: office.message };
   });
   const initial = start.draft;
+  const [rrInitial] = useState(rr);
+  const old = rereg?.old ?? null;
+  const moving = useRereg(old, rr);
   const [d, setD] = useState<ContractorDraft>(initial);
   const [rd, setRd] = useState<RegdocsState | null>(() =>
     pre?.result ? regdocsState(pre.result) : null,
@@ -421,6 +456,15 @@ function NewContractorForm({
       });
     }
   };
+  const changeRereg = (patch: Partial<ReregState>, field: ReregField) => {
+    const months = 'from' in patch;
+    setRr((x) => (x ? { ...x, ...patch } : x));
+    set(
+      patch.from ? { startDate: `${patch.from}-01` } : {},
+      field,
+      ...(months ? (['till'] as const) : []),
+    );
+  };
   const fieldId = (k: FormField) => `${id}-${k.replace('.', '-')}`;
   const show = (sec: FormSection) => {
     if (phone) setStep(sec);
@@ -436,7 +480,7 @@ function NewContractorForm({
   };
   /** Проверить раздел (или всё) и показать ошибки; первое неверное поле — или null. */
   const validate = (sec?: FormSection): FormField | null => {
-    const all = draftErrors(d, checkCx, t);
+    const all = { ...moving.errors, ...draftErrors(d, checkCx, t) };
     const keys = (Object.keys(all) as FormField[]).filter((k) => !sec || FIELD_SECTION[k] === sec);
     setErrors((e) => {
       const next: Partial<Record<FormField, string>> = {};
@@ -640,6 +684,7 @@ function NewContractorForm({
                 : {}),
               ...(site ? { siteAppealId: site.appealId } : {}),
               ...(ai ? { aiLine: ai.line } : {}),
+              ...(old && rr ? { rereg: reregRequestOf(old, rr) } : {}),
             },
           }),
         );
@@ -653,10 +698,18 @@ function NewContractorForm({
       const created = ContractorCreated.safeParse(res.data);
       refresh();
       onClose();
+      const moved = created.success ? created.data.rereg : null;
       toast(
-        regular
-          ? t('cp.form.created', { n: created.success ? created.data.reportsCreated : 0 })
-          : t('cp.form.created_oneoff'),
+        moved && created.success
+          ? t('rereg.done', {
+              name: created.data.name,
+              old: moved.archived
+                ? t('rereg.done_now', { name: moved.name })
+                : t('rereg.done_later', { name: moved.name, month: monthLabelGen(moved.till) }),
+            })
+          : regular
+            ? t('cp.form.created', { n: created.success ? created.data.reportsCreated : 0 })
+            : t('cp.form.created_oneoff'),
         { icon: 'building' },
       );
       if (!d.regimeCode) {
@@ -667,7 +720,9 @@ function NewContractorForm({
     }
     const details = res.error.details as
       { field?: unknown; id?: unknown; archived?: unknown } | undefined;
-    const field = formFieldOf(details?.field);
+    const named = formFieldOf(details?.field);
+    // Месяц новой карточки задаёт блок «Старая карточка», а не поле «Дата начала обслуживания».
+    const field = rr && named === 'startDate' ? 'rereg.from' : named;
     setArchived(
       res.error.code === 'inn_duplicate' &&
         details?.archived === true &&
@@ -713,26 +768,28 @@ function NewContractorForm({
 
   const s1 = (
     <>
-      <Field
-        id={`${id}-kind`}
-        label={t('cp.form.kind')}
-        full
-        hint={d.kind === 'oneoff' ? t('cp.form.kind.oneoff_hint') : undefined}
-      >
-        {() => (
-          <div className="self-start" data-cp-field="kind">
-            <Segments<ContractorKind>
-              label={t('cp.form.kind')}
-              options={[
-                { value: 'regular', label: t('cp.form.kind.regular') },
-                { value: 'oneoff', label: t('cp.form.kind.oneoff') },
-              ]}
-              value={d.kind}
-              onChange={(v) => set({ kind: v }, 'reports', 'tariff', 'socfund.reason')}
-            />
-          </div>
-        )}
-      </Field>
+      {rr ? null : (
+        <Field
+          id={`${id}-kind`}
+          label={t('cp.form.kind')}
+          full
+          hint={d.kind === 'oneoff' ? t('cp.form.kind.oneoff_hint') : undefined}
+        >
+          {() => (
+            <div className="self-start" data-cp-field="kind">
+              <Segments<ContractorKind>
+                label={t('cp.form.kind')}
+                options={[
+                  { value: 'regular', label: t('cp.form.kind.regular') },
+                  { value: 'oneoff', label: t('cp.form.kind.oneoff') },
+                ]}
+                value={d.kind}
+                onChange={(v) => set({ kind: v }, 'reports', 'tariff', 'socfund.reason')}
+              />
+            </div>
+          )}
+        </Field>
+      )}
       <Field id={fieldId('name')} label={t('cp.form.name')} required full error={errors.name}>
         {(control) => (
           <input
@@ -1050,6 +1107,7 @@ function NewContractorForm({
         id={fieldId('startDate')}
         label={t(regular ? 'cp.form.start' : 'cp.form.start_oneoff')}
         error={errors.startDate}
+        hint={rr ? t('rereg.start_hint') : undefined}
       >
         {(control) => (
           <input
@@ -1057,6 +1115,7 @@ function NewContractorForm({
             type="date"
             className={inputClass()}
             value={d.startDate}
+            disabled={!!rr}
             data-cp-field="start"
             onChange={(e) => {
               set({ startDate: e.target.value }, 'startDate');
@@ -1232,7 +1291,9 @@ function NewContractorForm({
         kind="form"
         size="mid"
         title={
-          pre ? (
+          rr ? (
+            t('cp.menu.rereg')
+          ) : pre ? (
             <>
               {t('cp.form.title_new')} <BetaBadge label={t('cp.rd.beta')} />
             </>
@@ -1242,9 +1303,13 @@ function NewContractorForm({
         }
         sub={
           // Без документов подзаголовка нет (прототип v137): звёздочки у полей говорят сами.
-          pre?.result ? t(regdocsIp(pre) ? 'cp.rd.form_sub_ip' : 'cp.rd.form_sub') : undefined
+          pre?.result
+            ? t(regdocsIp(pre) ? 'cp.rd.form_sub_ip' : 'cp.rd.form_sub')
+            : rr
+              ? t('rereg.sub')
+              : undefined
         }
-        dirty={JSON.stringify(d) !== JSON.stringify(initial)}
+        dirty={JSON.stringify([d, rr]) !== JSON.stringify([initial, rrInitial])}
         footer={
           phone ? (
             <>
@@ -1280,6 +1345,19 @@ function NewContractorForm({
         }
       >
         {pre ? <RegdocsHead pre={pre} st={rd} /> : null}
+        {old && rr ? (
+          <ReregBox
+            old={old}
+            state={rr}
+            cx={moving.cx}
+            preview={moving.preview}
+            invalid={!!moving.errors.till}
+            errors={errors}
+            fieldId={fieldId}
+            onChange={changeRereg}
+            onRegdocs={onRegdocs && !pre?.result ? () => onRegdocs(rr) : undefined}
+          />
+        ) : null}
         {ai ? (
           <div className="mb-3" data-cp-ai="">
             <Note icon="spark">

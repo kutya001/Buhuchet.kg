@@ -26,6 +26,7 @@ import {
 } from '../schema';
 import { dateLiteral } from '../sql-text';
 import { titleWithPlace } from '../reports/place-title';
+import { mineSql } from '../staff/substitutions';
 
 /*
  * Календарь событий (доработки 29.11.2026: календарь на «Главной», в «Отчетах для сдачи» и в «Задачах»;
@@ -128,7 +129,7 @@ export function calendarTaskListWhere(o: {
   return and(
     ne(tasks.status, 'cancelled'),
     o.access,
-    c.who === 'mine' ? eq(tasks.executorEmployeeId, me) : undefined,
+    c.who === 'mine' ? (me ? mineSql(tasks.executorEmployeeId, me) : sql`false`) : undefined,
     c.who === 'byme' ? eq(tasks.authorEmployeeId, me) : undefined,
     c.emp ? eq(tasks.executorEmployeeId, c.emp) : undefined,
     c.cp === CAL_GENERAL
@@ -211,7 +212,7 @@ export async function calendarSeriesRows(
         o.employeeId
           ? or(
               eq(taskSeries.authorEmployeeId, o.employeeId),
-              eq(taskSeries.executorEmployeeId, o.employeeId),
+              mineSql(taskSeries.executorEmployeeId, o.employeeId),
             )
           : undefined,
       ),
@@ -324,7 +325,10 @@ export async function homeWaitingReports(
     confirm: { userId: string; owner: boolean } | null;
   },
 ): Promise<HomeWaitingRow[]> {
-  const fix = and(eq(reports.status, 'needs_fix'), eq(reports.responsibleEmployeeId, o.employeeId));
+  const fix = and(
+    eq(reports.status, 'needs_fix'),
+    mineSql(reports.responsibleEmployeeId, o.employeeId),
+  );
   const wait = o.confirm
     ? and(
         sql`${reports.status} = 'submitted' and ${reports.act} <> 'pay' and ${reports.confirmedAt} is null`,
@@ -374,10 +378,10 @@ export async function homeWaitingTasks(
   tx: Tx,
   o: { where: SQL | undefined; employeeId: string; canConfirm: boolean },
 ): Promise<{ rework: HomeWaitingRow[]; confirm: HomeWaitingRow[] }> {
-  const rework = and(eq(tasks.status, 'rework'), eq(tasks.executorEmployeeId, o.employeeId));
+  const rework = and(eq(tasks.status, 'rework'), mineSql(tasks.executorEmployeeId, o.employeeId));
   const confirm = and(
     eq(tasks.status, 'on_confirm'),
-    ne(tasks.executorEmployeeId, o.employeeId),
+    sql`not ${mineSql(tasks.executorEmployeeId, o.employeeId)}`,
     o.canConfirm ? undefined : eq(tasks.authorEmployeeId, o.employeeId),
   );
   const rows = await tx

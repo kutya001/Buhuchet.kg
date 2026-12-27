@@ -158,6 +158,8 @@ export const TaskSummary = z.object({
   mine: z.number().int().nonnegative(),
   byme: z.number().int().nonnegative(),
   overdue: z.number().int().nonnegative(),
+  /** Открытые задачи того, кого сотрудник сегодня замещает (версия 223, П4). */
+  acting: z.number().int().nonnegative(),
   pending: z.number().int().nonnegative(),
   canConfirm: z.number().int().nonnegative(),
   monthStart: IsoDate,

@@ -51,6 +51,7 @@ import type { AppEnv } from '../../env';
 import { apiFail, versionedSaveResponses } from '../../errors';
 import { requirePlatformAdmin } from '../../middleware/access';
 import { checkPhone } from '../staff/create';
+import { endSubstitutionsOfBlocked } from '../staff/substitutions';
 import { putBell } from '../telegram/bell';
 import { botText, sendNow } from '../telegram/bot';
 
@@ -161,7 +162,7 @@ export function changeOwnerHandler(deps: ApiDeps): RouteHandler<typeof changeOwn
     const passwordHash = await hashPassword(temporaryPassword);
     try {
       const done = await withOrgContext(deps.db, ctx, (tx) =>
-        changeOwner(tx, id, body, { now, login, passwordHash }),
+        changeOwner(deps, tx, id, body, { now, login, passwordHash, me: ctx.userId }),
       );
       await notifyOwnerChanged(deps, ctx, done, now);
       return c.json(
@@ -193,10 +194,11 @@ interface Changed {
 
 /** Вся смена — одной транзакцией: или всё, или ничего; владелец всё время ровно один (В8). */
 async function changeOwner(
+  deps: ApiDeps,
   tx: Tx,
   orgId: string,
   body: OwnerChangeRequest,
-  o: { now: Date; login: string | null; passwordHash: string },
+  o: { now: Date; login: string | null; passwordHash: string; me: string },
 ): Promise<Changed> {
   // Строка организации — первой: две смены идут по очереди, вторая увидит уже другого владельца.
   const org = await ownerChangeOrg(tx, orgId, { lock: true });
@@ -288,6 +290,18 @@ async function changeOwner(
     changes: [{ field: 'roleName', from: previous.role, to: role.name }],
     reason,
   });
+  if (off) {
+    await endSubstitutionsOfBlocked(
+      deps,
+      tx,
+      {
+        id: previous.employeeId,
+        userId: previous.userId,
+        shortName: displayName(undefined, previous.fullName),
+      },
+      o.me,
+    );
+  }
   if (staff) {
     await updateWithHistory(tx, {
       table: schema.employees,

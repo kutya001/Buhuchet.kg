@@ -48,6 +48,8 @@ describe('/api/cron/tick без базы', () => {
         'auth.cleanup-login-attempts',
         'system.cleanup-rate-limits',
         'contractors.sync-service-status',
+        'contractors.rereg-close',
+        'contractors.planned-changes',
         'reports.create-due',
         'files.cleanup-pending',
         'files.sent-purge',

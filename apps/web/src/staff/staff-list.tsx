@@ -1,6 +1,6 @@
 'use client';
 
-import { formatMomentRu, formatSom, initials, type ListSort } from '@buhuchet/domain';
+import { formatDateRu, formatMomentRu, formatSom, initials, type ListSort } from '@buhuchet/domain';
 import { EmployeeList, ListValues, type Employee } from '@buhuchet/shared';
 import {
   Avatar,
@@ -48,6 +48,14 @@ const DEFAULT_VISIBLE_KB = [...DEFAULT_VISIBLE, 'kb'];
 
 const moment = (iso: string | null) => (iso ? formatMomentRu(new Date(iso)) : '');
 
+/** Строка под именем (версия 223, П4; прототип `depLine`): «в отпуске до 24.11, замещает Б. Бекова». */
+const standInLine = (t: Translate, x: NonNullable<Employee['standIn']>): string =>
+  x.kind === 'away'
+    ? t('staff.dep.line_away', { date: formatDateRu(x.to).slice(0, 5), name: x.name })
+    : x.kind === 'acting'
+      ? t('staff.dep.line_acting', { names: x.names.join(', ') })
+      : t('staff.dep.line_proposed');
+
 // «Роль» перед «Телефоном» — как в ТЗ (docs/deviations.md, п. 31, решение А; прототип поправят).
 /**
  * Столбцы списка сотрудников — как в прототипе (modules/staff.js, renderStaff), ключи — как на сервере.
@@ -64,7 +72,14 @@ export function staffColumns(t: Translate, kb = false, balance = false): GridCol
       cell: (e) => (
         <span className="flex items-center gap-[9px]">
           <Avatar initials={initials(e.fullName)} src={employeePhotoSrc(e.id, e.photo)} />
-          <span className="truncate font-semibold">{e.fullName}</span>
+          <span className="flex min-w-0 flex-col">
+            <span className="truncate font-semibold">{e.fullName}</span>
+            {e.standIn ? (
+              <span className="truncate text-[11.5px] text-faint" data-stand-in={e.standIn.kind}>
+                {standInLine(t, e.standIn)}
+              </span>
+            ) : null}
+          </span>
         </span>
       ),
     },

@@ -36,6 +36,20 @@ import {
   handoverRoute,
 } from './handover';
 import {
+  changeSubstitutionHandler,
+  changeSubstitutionRoute,
+  confirmSubstitutionHandler,
+  confirmSubstitutionRoute,
+  createSubstitutionHandler,
+  createSubstitutionRoute,
+  declineSubstitutionHandler,
+  declineSubstitutionRoute,
+  endSubstitutionHandler,
+  endSubstitutionRoute,
+  substitutionsHandler,
+  substitutionsRoute,
+} from './substitutions';
+import {
   blockEmployeeHandler,
   blockEmployeeRoute,
   unblockEmployeeHandler,
@@ -45,7 +59,7 @@ import {
 } from './update';
 
 /**
- * Модуль «Сотрудники»: список (значения для фильтра, выгрузка в Excel, счётчики вкладок), карточка, создание, правка и смена роли, блокировка, «Передать дела», сброс пароля; своё отображаемое имя и фото в «Мой профиль»; «Попросить дополнить профиль».
+ * Модуль «Сотрудники»: список (значения для фильтра, выгрузка в Excel, счётчики вкладок), карточка, создание, правка и смена роли, блокировка, «Передать дела», заместитель на время отпуска, сброс пароля; своё отображаемое имя и фото в «Мой профиль»; «Попросить дополнить профиль».
  * Роли — модуль `roles`; счёт и уровень знаний — их модули.
  */
 export function staffModule(deps: ApiDeps) {
@@ -58,6 +72,12 @@ export function staffModule(deps: ApiDeps) {
       .openapi(exportEmployeesRoute, exportEmployeesHandler(deps))
       .openapi(photoAskInfoRoute, photoAskInfoHandler(deps))
       .openapi(photoAskRoute, photoAskHandler(deps))
+      .openapi(changeSubstitutionRoute, changeSubstitutionHandler(deps))
+      .openapi(confirmSubstitutionRoute, confirmSubstitutionHandler(deps))
+      .openapi(declineSubstitutionRoute, declineSubstitutionHandler(deps))
+      .openapi(endSubstitutionRoute, endSubstitutionHandler(deps))
+      .openapi(substitutionsRoute, substitutionsHandler(deps))
+      .openapi(createSubstitutionRoute, createSubstitutionHandler(deps))
       .openapi(getEmployeeRoute, getEmployeeHandler(deps))
       .openapi(createEmployeeRoute, createEmployeeHandler(deps))
       .openapi(updateEmployeeRoute, updateEmployeeHandler(deps))

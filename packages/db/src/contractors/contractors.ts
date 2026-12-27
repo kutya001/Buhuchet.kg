@@ -27,9 +27,10 @@ import {
   type YearMonth,
   feeImpact,
 } from '@buhuchet/domain';
-import { and, asc, count, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, eq, inArray, ne, sql, type SQL, isNotNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { flushInfoLog } from './contractor-info';
 import { gkedIndexOf } from '../platform-dicts/gked';
 import { FEE_DEBT, feeDebtTable, feeSubject, saveFeeLate } from '../fees/fees';
 import { shiftFirstPeriod } from './contractor-start';
@@ -82,12 +83,14 @@ import {
   contractorReportCount,
   moveUnfinishedReports,
   redueContractorReports,
-  statusDueRules,
+  statusRulesByPeriod,
   type RedueTexts,
 } from '../reports/reports';
 import { dateLiteral, textLiteral } from '../sql-text';
+import { ALL_PHONES, CONTACT_EMAIL, contractEndsSoon, CONTRACT_ENDS } from './contractor-lists';
 import { phoneCodes, type AuditRecord } from '../staff/staff';
 import { moveContractorTasks } from '../tasks/tasks';
+import { actingId, actingName, mineSql } from '../staff/substitutions';
 
 /**
  * Модуль «Контрагенты»: контрагенты организации из контекста `withOrgContext` (RLS) с дополнительными
@@ -197,6 +200,8 @@ export interface ContractorRecord {
   overdue: number;
   /** Есть отчёты: «Удалить» недоступно, только «В архив». */
   hasReports: boolean;
+  /** Уже перерегистрирован: есть новая карточка (версия 223, П6). */
+  reregistered: boolean;
   audit: AuditRecord;
   version: number;
 }
@@ -224,6 +229,10 @@ export interface ContractorRow {
   contractNo: string;
   contractDate: IsoDate | null;
   head: string;
+  /** «Договор до» и «Договор заканчивается» действующего договора, почта основного контакта (П10). */
+  contractEnds: IsoDate | null;
+  contractSoon: boolean;
+  contactEmail: string;
   contact: string;
   /** «Примечание» — скрытый столбец (доработки 20.12.2026, П5; прототип v214 cpCols `note`). */
   note: string;
@@ -273,6 +282,8 @@ export interface ContractorRow {
   telegramOn: boolean | null;
   /** Есть отчёты: контрагента можно только отправить в архив, не удалить. */
   hasReports: boolean;
+  /** Уже перерегистрирован: есть новая карточка (доработки 26.12.2026, П6). */
+  reregistered: boolean;
   /**
    * Когда и кто поставил нынешний статус обслуживания (дата под шкалой в столбце): последняя смена
    * статуса, без смен — создание контрагента (прототип statusHist('svc'), «Начало обслуживания»).
@@ -290,9 +301,14 @@ const updater = alias(employees, 'cp_updater');
 
 /**
  * Область «Свои контрагенты»: только закреплённые за сотрудником; null — «Все контрагенты» (вся
- * организация, её отсекает RLS).
+ * организация, её отсекает RLS). Вместе с контрагентами того, кого сотрудник сегодня замещает (версия 223, П4).
  */
 export function contractorScope(ownEmployeeId: string | null): SQL | undefined {
+  return ownEmployeeId ? mineSql(contractors.responsibleEmployeeId, ownEmployeeId) : undefined;
+}
+
+/** Область «Свои контрагенты» группы «Проекты»: заместителю проекты не переходят (версия 223, П4). */
+export function projectContractorScope(ownEmployeeId: string | null): SQL | undefined {
   return ownEmployeeId ? eq(contractors.responsibleEmployeeId, ownEmployeeId) : undefined;
 }
 
@@ -470,6 +486,9 @@ function rowFields(today: IsoDate) {
     startDate: contractors.startDate,
     contractNo: contractors.contractNo,
     contractDate: contractors.contractDate,
+    contractEnds: CONTRACT_ENDS,
+    contractSoon: contractEndsSoon(today),
+    contactEmail: CONTACT_EMAIL,
     head: contractors.head,
     contact: contractors.contact,
     note: contractors.note,
@@ -485,6 +504,7 @@ function rowFields(today: IsoDate) {
     openReports: OPEN_REPORTS,
     reportTypes: REPORT_TYPES,
     hasReports: sql<boolean>`exists (select 1 from ${reports} where ${reports.contractorId} = ${contractors.id})`,
+    reregistered: sql<boolean>`exists (select 1 from contractors rn where rn.previous_contractor_id = "contractors"."id")`,
     serviceAt: SERVICE_AT,
     serviceUser: SERVICE_USER,
     serviceUserName: SERVICE_USER_NAME,
@@ -619,6 +639,9 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     startDate: r.startDate as IsoDate,
     contractNo: r.contractNo as string,
     contractDate: r.contractDate as IsoDate | null,
+    contractEnds: (r.contractEnds as IsoDate | null | undefined) ?? null,
+    contractSoon: Boolean(r.contractSoon),
+    contactEmail: (r.contactEmail as string | undefined) ?? '',
     head: r.head as string,
     contact: r.contact as string,
     note: r.note as string,
@@ -652,6 +675,7 @@ function toRow(r: RowData, codes: PhoneCodes): Omit<ContractorRow, 'socfund'> {
     pageOn: r.pageOn == null ? null : Boolean(r.pageOn),
     telegramOn: r.telegramOn == null ? null : Boolean(r.telegramOn),
     hasReports: Boolean(r.hasReports),
+    reregistered: Boolean(r.reregistered),
     serviceSince: r.serviceAt
       ? {
           at: new Date(r.serviceAt as string | Date),
@@ -697,7 +721,14 @@ export function contractorListColumns(
   const columns: Record<string, ListColumns[string]> = {
     name: { type: 'text', label: 'cp.col.name', value: contractors.name },
     inn: { type: 'text', label: 'cp.col.inn', value: contractors.inn, compact: true },
-    phone: { type: 'text', label: 'cp.col.phone', value: contractors.phone, compact: true },
+    phone: {
+      type: 'text',
+      label: 'cp.col.phone',
+      value: contractors.phone,
+      compact: true,
+      // Поиск — по телефону любого контакта (доработки 26.12.2026, П10; прототип `cplPhones`).
+      searchDisplay: ALL_PHONES,
+    },
     form: {
       type: 'enum',
       label: 'cp.col.form',
@@ -796,6 +827,22 @@ export function contractorListColumns(
       label: 'cp.col.contract',
       value: contractText(t),
     },
+    // «Замещаю» — чьи это дела у заместителя (доработки 26.12.2026, П4).
+    acting: {
+      type: 'enum',
+      label: 'staff.dep.col',
+      value: actingId(contractors.responsibleEmployeeId),
+      display: actingName(contractors.responsibleEmployeeId),
+    },
+    // Договоры и контакты списком (доработки 26.12.2026, П10; прототип v223 cpCols `ctill`, `cend`, `cmail`).
+    contractEnds: { type: 'date', label: 'cp.col.contract_ends', value: CONTRACT_ENDS },
+    contractSoon: {
+      type: 'enum',
+      label: 'cp.col.contract_soon',
+      value: sql`case when ${contractEndsSoon(options.today)} then 'yes' else 'no' end`,
+      display: sql`case when ${contractEndsSoon(options.today)} then ${t('cp.yes')} else ${t('cp.no')} end`,
+    },
+    contactEmail: { type: 'text', label: 'cp.col.contact_email', value: CONTACT_EMAIL },
     head: { type: 'text', label: 'cp.col.head', value: contractors.head },
     contact: { type: 'text', label: 'cp.col.contact', value: contractors.contact },
     note: { type: 'text', label: 'cp.col.note', value: contractors.note },
@@ -955,7 +1002,7 @@ export interface ContractorListOptions {
  */
 function listScope(query: Pick<ListQuery, 'filters'>, o: ContractorListOptions): SQL | undefined {
   const parts: (SQL | undefined)[] = [o.scope];
-  if (o.tab === 'mine') parts.push(eq(contractors.responsibleEmployeeId, o.employeeId));
+  if (o.tab === 'mine') parts.push(mineSql(contractors.responsibleEmployeeId, o.employeeId));
   if (o.tab === 'debtors') parts.push(o.fee ? sql`${FEE_DEBT_VALUE} > 0` : sql`false`);
   // Архивный с долгом виден на вкладке «Должники» (версия 223, П1).
   if (!o.archived && o.tab !== 'debtors' && !Object.hasOwn(query.filters, 'service'))
@@ -1082,7 +1129,7 @@ export async function contractorTabCounts(
   const [mine] = await tx
     .select({ n: count() })
     .from(contractors)
-    .where(and(live, eq(contractors.responsibleEmployeeId, employeeId)));
+    .where(and(live, mineSql(contractors.responsibleEmployeeId, employeeId)));
   let debtors: number | null = null;
   if (fee) {
     const fd = await feeDebtTable(tx, fee.today);
@@ -1120,6 +1167,10 @@ export interface ContractorSummary {
    * в журнале тарифов; null — плата не видна.
    */
   noFee: number | null;
+  /** «Договор заканчивается» (П10): действующий договор — в ближайшие 30 дней или уже закончился. */
+  contractSoon: number;
+  /** Контрагенты того, кого вошедший сегодня замещает (П4). */
+  acting: number;
   paused: number;
   oneoff: number;
   archived: number;
@@ -1146,6 +1197,8 @@ export async function contractorSummary(
       socfundAsk: n(sql`${live} and ${SOCFUND_LIST.ask} = 'yes'`),
       kpiMissing: n(sql`${live} and ${idIn(o.kpiMissing ?? [])}`),
       regimeWarn: n(sql`${live} and ${idIn(o.regimeWarn ?? [])}`),
+      contractSoon: n(contractEndsSoon(o.today)),
+      acting: n(sql`${live} and ${actingId(contractors.responsibleEmployeeId)} is not null`),
       paused: n(sql`${contractors.serviceStatus} = 'paused'`),
       oneoff: n(sql`${live} and ${contractors.kind} = 'oneoff'`),
       archived: n(sql`${contractors.serviceStatus} = 'archived'`),
@@ -1173,6 +1226,8 @@ export async function contractorSummary(
     socfundAsk: r.socfundAsk,
     regimeWarn: r.regimeWarn,
     kpiMissing: o.kpiMissing ? r.kpiMissing : null,
+    contractSoon: r.contractSoon,
+    acting: r.acting,
     paused: r.paused,
     oneoff: r.oneoff,
     archived: r.archived,
@@ -1320,6 +1375,7 @@ export async function getContractor(
     socfundTariff: r.socfundTariff as SocfundChoice | null,
     overdue: base.overdue,
     hasReports: base.hasReports,
+    reregistered: base.reregistered,
     audit: base.audit,
     version: base.version,
   };
@@ -1733,7 +1789,7 @@ export async function updateContractor(
   /** Сегодня — для срока сумм, досчитанных сдвигом даты начала раньше (доработки 10.12.2026, блок 2, п. 7). */
   feeToday?: IsoDate,
   /** `bulk` — из окна «Изменить параметры» у выбранных: в истории — «массовое изменение». */
-  options: { bulk?: boolean } = {},
+  options: { bulk?: boolean; changes?: readonly HistoryChange[] } = {},
 ): Promise<{ redued: number }> {
   const current = await lockContractor(tx, id, scope);
   if (!current) throw new RecordNotFoundError('contractor', id);
@@ -1742,7 +1798,7 @@ export async function updateContractor(
   );
   const changes: HistoryChange[] = [];
   // Статусы со своим сроком до правки: от них в историю отчёта — «снят статус «…»».
-  const was = redue && patch.benefits ? await statusDueRules(tx, [id], redue.today) : null;
+  const was = redue && patch.benefits ? await statusRulesByPeriod(tx, [id], redue.today) : null;
   if (current.version === version) {
     const before = await childrenOf(tx, id);
     const replace: Partial<Pick<ContractorFields, 'gkedExtra' | 'benefits' | 'bases'>> = {};
@@ -1787,6 +1843,7 @@ export async function updateContractor(
       if (current.kind === 'oneoff') changes.push({ field: 'startKind', to: 'oneoff' });
     }
     if (options.bulk) changes.push({ field: 'bulk', to: true });
+    changes.push(...(options.changes ?? []));
   }
   await updateWithHistory(tx, {
     table: contractors,
@@ -1815,8 +1872,13 @@ export async function updateContractor(
     );
   // Статусы со своим сроком поменялись — сроки несданных пересчитываются (прототип cpRedue).
   if (redue && was && changes.some((c) => c.field === 'benefits')) {
+    // Журнал льгот пишется в конце транзакции, а срокам он нужен уже сейчас.
+    await flushInfoLog(tx);
     return {
-      redued: await redueContractorReports(tx, id, redue.today, { was, texts: redue.texts }),
+      redued: await redueContractorReports(tx, id, redue.today, {
+        was: was.at,
+        texts: redue.texts,
+      }),
     };
   }
   return { redued: 0 };
@@ -1944,13 +2006,23 @@ export async function employeeContractors(
  * — задача 2.22; проекты (прототип: `PROJECTS.some(p=>p.cp===c.id)`) — задача 2.26.
  */
 export async function contractorUsage(tx: Tx, id: string): Promise<ContractorUsage> {
-  const [reportCount, money, services, projectRows] = await Promise.all([
+  const [reportCount, money, services, projectRows, linked] = await Promise.all([
     contractorReportCount(tx, id),
     contractorHasMoney(tx, id),
     tx.select({ n: count() }).from(oneOffServices).where(eq(oneOffServices.contractorId, id)),
     tx.select({ n: count() }).from(projects).where(eq(projects.contractorId, id)),
+    tx
+      .select({ n: count() })
+      .from(contractors)
+      .where(
+        or(
+          eq(contractors.previousContractorId, id),
+          and(eq(contractors.id, id), isNotNull(contractors.previousContractorId)),
+        ),
+      ),
   ]);
   return {
+    linked: (linked[0]?.n ?? 0) > 0,
     reports: reportCount,
     money: money ? 1 : 0,
     projects: (services[0]?.n ?? 0) + (projectRows[0]?.n ?? 0),

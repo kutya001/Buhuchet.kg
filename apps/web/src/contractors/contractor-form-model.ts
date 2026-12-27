@@ -20,14 +20,18 @@ import {
   type ContractorRegistration,
   type Translate,
   type UiTextKey,
+  CONTRACTOR_INFO_FIELDS,
 } from '@buhuchet/domain';
 import type {
+  ContractorInfoPatch,
+  PlannedChange,
   AiContractorDraft,
   Contractor,
   CreateContractorRequest,
   UpdateContractorRequest,
 } from '@buhuchet/shared';
 import type { BenefitChoice } from './benefit-pick';
+import type { ReregField } from './contractor-rereg-model';
 import type { GkedValue } from './gked-pick';
 import { EMPTY_RATES, reportsOf, type EnRow, type RateState } from './rate-rows';
 import {
@@ -65,7 +69,8 @@ export type FormField =
   | 'responsibleEmployeeId'
   | 'tariff'
   | 'startDate'
-  | 'contractDate';
+  | 'contractDate'
+  | ReregField;
 
 /** Раздел поля: при ошибке на телефоне форма переходит на его шаг. */
 export const FIELD_SECTION: Readonly<Record<FormField, FormSection>> = {
@@ -85,10 +90,13 @@ export const FIELD_SECTION: Readonly<Record<FormField, FormSection>> = {
   tariff: 3,
   startDate: 3,
   contractDate: 3,
+  'rereg.from': 1,
+  till: 1,
+  reregReason: 1,
 };
 
 /** Поля «Изменить»: ещё день оплаты обслуживания и причина изменения даты начала. */
-export type EditField = FormField | 'feeDay' | 'startReason';
+export type EditField = FormField | 'feeDay' | 'startReason' | 'since';
 
 /** Поле ответа сервера → поле формы (у регистрационных данных — `registration.okpo`). */
 export function formFieldOf(field: unknown): FormField | null {
@@ -612,4 +620,29 @@ export function updatePatchOf(
     out.socfund = socfundRequestOf(d.socfund) as UpdateContractorRequest['socfund'];
   }
   return out;
+}
+
+/** Сведения с «Действует с» из правки формы (доработки 26.12.2026, П5); null — их не меняли. */
+export function infoPatchOf(
+  patch: Omit<UpdateContractorRequest, 'version'>,
+): ContractorInfoPatch | null {
+  const out = Object.fromEntries(
+    CONTRACTOR_INFO_FIELDS.flatMap((k) => (patch[k] === undefined ? [] : [[k, patch[k]]])),
+  ) as ContractorInfoPatch;
+  return Object.keys(out).length ? out : null;
+}
+
+/** Черновик «Изменить» со сведениями запланированной перемены (прототип `cpPlanCx`). */
+export function withPlan(d: EditDraft, plan: Pick<PlannedChange, 'fields'> | undefined): EditDraft {
+  if (!plan) return d;
+  const f = plan.fields;
+  return {
+    ...d,
+    ...(f.formCode !== undefined ? { formCode: f.formCode } : {}),
+    ...(f.regimeCode !== undefined ? { regimeCode: f.regimeCode ?? '' } : {}),
+    ...(f.regime2Code !== undefined ? { regime2Code: f.regime2Code ?? '' } : {}),
+    ...(f.taxOfficeCode !== undefined ? { taxOfficeCode: f.taxOfficeCode ?? '' } : {}),
+    ...(f.bizSize !== undefined ? { bizSize: f.bizSize } : {}),
+    ...(f.benefits !== undefined ? { benefits: f.benefits.map((b) => ({ ...b })) } : {}),
+  };
 }

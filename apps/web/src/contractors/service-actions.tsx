@@ -244,6 +244,7 @@ export function useServiceActions(
         : t('svc.unarchive.done_open', { n: card.effect.open }),
       { icon: 'refresh' },
     );
+    if (card.nextCard) toast(t('rereg.unarchived', { name: card.nextCard }), { icon: 'info' });
     options.onUnarchived?.(card);
   };
 

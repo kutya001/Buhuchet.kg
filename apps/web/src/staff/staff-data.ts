@@ -7,6 +7,7 @@ import {
   PhoneCodes,
   RoleList,
   StaffTabCounts,
+  Substitutions,
 } from '@buhuchet/shared';
 import type { ShellCount } from '@buhuchet/ui';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -43,6 +44,16 @@ export const handoverQuery = (id: string) =>
         HandoverPreview.parse(v),
       ),
     staleTime: 0,
+  });
+
+/** Блок «Замещение»: замещения сотрудника и кого можно выбрать заместителем (версия 223, П4). */
+export const substitutionsQuery = (id: string) =>
+  queryOptions({
+    queryKey: ['staff', 'substitutions', id],
+    queryFn: async () =>
+      json(await api.api.staff[':id'].substitutions.$get({ param: { id } }), (v) =>
+        Substitutions.parse(v),
+      ),
   });
 
 /** Все роли организации по названию — для «Роль» в формах (только с правом «Сотрудники и роли»). */

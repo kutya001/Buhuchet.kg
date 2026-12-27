@@ -30,6 +30,7 @@ import {
   pageVisibleSections,
   scopeOf,
   type AccessSubject,
+  isMineOf,
 } from '@buhuchet/domain';
 import {
   ApiError,
@@ -132,7 +133,7 @@ async function debtOut(
   if (!own) return null;
   // Деньги контрагента закрыты ещё и областью группы «Финансовые операции» (как вкладка «Деньги»):
   // чужой контрагент при области «Свои» — без суммы, иначе недостача вычислялась бы из неё.
-  const inFinScope = scopeOf(subject, 'fin') === 'all' || cp.responsible?.id === subject.employeeId;
+  const inFinScope = scopeOf(subject, 'fin') === 'all' || isMineOf(subject, cp.responsible?.id);
   const seesSum =
     (!settings.fee || hasPermission(subject, 'fee')) &&
     (!settings.taxpay ||

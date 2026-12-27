@@ -45,7 +45,7 @@ export function openCalendarDay(place: CalPlace, day: IsoDate): void {
  * производственный календарь. Один хук на место: «Главная» отдаёт его и календарю, и «Статистике».
  */
 export function useCalendar(place: CalPlace, today: IsoDate) {
-  const { employeeId } = useShell();
+  const { employeeId, acting } = useShell();
   const client = useQueryClient();
   // Запись из окон (отчёт, задача, повтор) — события места перечитываются: клетки и таблица среза вместе.
   useEffect(() => {
@@ -104,7 +104,15 @@ export function useCalendar(place: CalPlace, today: IsoDate) {
     [query.data, extraKey],
   );
   const input = useMemo(() => (data ? calInputOf(data) : null), [data]);
-  const v = st ? calViewOf(place, st, employeeId ?? '', today) : null;
+  const v = st
+    ? calViewOf(
+        place,
+        st,
+        employeeId ?? '',
+        today,
+        acting.map((x) => x.id),
+      )
+    : null;
   const events = (from: IsoDate, to: IsoDate) => (input && v ? calEvents(input, v, from, to) : []);
   const overdue = (from: IsoDate) => (input && v ? calOverdue(input, v, from) : []);
 

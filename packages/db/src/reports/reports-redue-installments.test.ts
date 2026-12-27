@@ -204,7 +204,7 @@ describe.skipIf(!databaseAvailable())('Пересчёт сроков у нало
     expect(
       await inOrg((tx) =>
         redueContractorReports(tx, cp, LATER, {
-          was: new Map(),
+          was: () => null,
           texts: {
             byStatus: TEXTS.byStatus,
             byCatalog: TEXTS.byCatalog,

@@ -37,6 +37,7 @@ import {
   reportReceivable,
 } from '../money/report-money';
 import { miniView, statusName, type StatusEvent } from '../status/status-view';
+import { ActingIcon, type Acting } from '../staff/acting';
 import type { PendingStore } from './pending-store';
 import type { ReportActor } from './report-menu';
 import {
@@ -574,6 +575,8 @@ export interface ReportColumnsOptions {
   waitDays: number;
   /** Телефон: метка «Что сделать» — на плитке рядом с видом отчёта. */
   phone: boolean;
+  /** Кого вошедший замещает (версия 223, П4): столбец «Замещаю»; значок — у всех списков. */
+  acting?: Acting;
   /** «Учёт оплаты налогов»: столбцы денег (задача 2.19). */
   taxpay?: boolean;
   /**
@@ -673,8 +676,24 @@ export function reportColumns(t: Translate, o: ReportColumnsOptions): GridColumn
       type: 'text',
       width: 220,
       text: (r) => r.contractor.name,
-      cell: (r) => <span className="font-semibold">{r.contractor.name}</span>,
+      cell: (r) => (
+        <>
+          <ActingIcon name={r.acting} />
+          <span className="font-semibold">{r.contractor.name}</span>
+        </>
+      ),
     },
+    ...(o.acting?.length
+      ? [
+          {
+            key: 'acting',
+            label: t('staff.dep.col'),
+            type: 'enum',
+            width: 150,
+            text: (r) => r.acting ?? '',
+          } satisfies GridColumn<ReportRow>,
+        ]
+      : []),
     {
       key: 'inn',
       label: t('report.col.inn'),

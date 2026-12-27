@@ -59,6 +59,7 @@ const TEXTS: ServiceTexts = {
   reportArchived: 'Контрагент отправлен в архив',
   reportResumed: 'Обслуживание контрагента возобновлено',
   reportFilled: 'Досоздан при откате приостановки',
+  planCancelled: (month) => `Отменено запланированное с ${month}`,
 };
 const ASSIGN_TEXTS: AssignmentTexts = {
   ended: 'Назначение снято',
