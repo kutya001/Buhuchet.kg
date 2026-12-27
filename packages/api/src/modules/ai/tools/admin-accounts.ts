@@ -133,8 +133,13 @@ function listRows(card: AdminUserCard, name: ListName, { t }: AiToolContext) {
   switch (name) {
     case 'contractors': {
       const { count, rows } = work?.contractors ?? none;
-      const row = (r: (typeof rows)[number]) => [r.name, dash(r.inn), dash(r.regime)];
-      return { count, head: ['name', 'inn', 'regime'], rows: rows.map(row) };
+      const row = (r: (typeof rows)[number]) => [
+        r.name,
+        dash(r.inn),
+        dash(r.regime),
+        t(`status.service.${r.serviceStatus}`),
+      ];
+      return { count, head: ['name', 'inn', 'regime', 'status'], rows: rows.map(row) };
     }
     case 'tasks': {
       const { count, rows } = work?.tasks ?? none;
@@ -153,13 +158,18 @@ function listRows(card: AdminUserCard, name: ListName, { t }: AiToolContext) {
     }
     case 'articles': {
       const { count, rows } = kb?.articles ?? none;
-      const row = (r: (typeof rows)[number]) => [r.title, moment(r.readAt)];
-      return { count, head: ['name', 'when'], rows: rows.map(row) };
+      const row = (r: (typeof rows)[number]) => [r.title, r.section, moment(r.readAt)];
+      return { count, head: ['name', 'section', 'when'], rows: rows.map(row) };
     }
     case 'videos': {
       const { count, rows } = kb?.videos ?? none;
-      const row = (r: (typeof rows)[number]) => [r.title, `${r.pct} %`, moment(r.lastAt)];
-      return { count, head: ['name', 'watched', 'when'], rows: rows.map(row) };
+      const row = (r: (typeof rows)[number]) => [
+        r.title,
+        `${r.pct} %`,
+        t(`video.view.${r.status}`),
+        moment(r.lastAt),
+      ];
+      return { count, head: ['name', 'watched', 'status', 'when'], rows: rows.map(row) };
     }
     case 'messages': {
       const { count, rows } = telegram ?? none;
@@ -167,8 +177,9 @@ function listRows(card: AdminUserCard, name: ListName, { t }: AiToolContext) {
         moment(r.at),
         t(journalKindKey(r.kind)),
         t(`tgadm.st.${r.status}`),
+        dash(r.error),
       ];
-      return { count, head: ['when', 'kind', 'status'], rows: rows.map(row) };
+      return { count, head: ['when', 'kind', 'status', 'error'], rows: rows.map(row) };
     }
     default: {
       const { count, rows } = work?.[name] ?? none;
@@ -243,15 +254,29 @@ export const adminUserTool = defineAiTool({
     main('org', dash(user.orgName));
     main('login', user.login);
     main('role_name', dash(user.role));
+    const own = (k: string, v: string) => add('main', t(`accounts.card.main.${k}`), v);
+    if (employee) own('short', employee.shortName);
+    const kind = user.isPlatformAdmin ? 'admin' : employee?.isOwner ? 'owner' : 'employee';
+    own('kind', t(`accounts.card.main.kind.${kind}`));
     main(
       'state',
       card.states
-        .map((s) => t(`accounts.card.state.${s}`, { n: employee?.loginFailures ?? 0 }))
+        .map((s) => t(`accounts.card.state.${s}`, { n: employee?.loginFailuresMax ?? 0 }))
         .join(', '),
     );
-    main('created', moment(user.audit.createdAt));
+    main(
+      'created',
+      [moment(user.audit.createdAt), user.audit.createdBy].filter(Boolean).join(', '),
+    );
     main('last_login', user.lastLoginAt ? moment(user.lastLoginAt) : t('ai.adm.no_activity'));
     if (employee) {
+      own(
+        'failures',
+        t('accounts.card.main.failures_value', {
+          n: employee.loginFailures,
+          max: employee.loginFailuresMax,
+        }),
+      );
       main('phone', contact(ctx, employee.phoneText));
       main(
         'telegram',
@@ -289,6 +314,11 @@ export const adminUserTool = defineAiTool({
       add('sessions', moment(s.startedAt), [s.device, state].filter(Boolean).join(', '));
     }
     if (kb) {
+      const p = kb.progress;
+      if (p) {
+        const level = p.levels[p.level]?.name ?? '—';
+        add('kb', t('ai.adm.f_level'), t('ai.adm.level_v', { уровень: level, процент: p.pct }));
+      }
       add('kb', t('ai.adm.f_articles'), String(kb.articles.count));
       add('kb', t('ai.adm.f_videos'), String(kb.videos.count));
     }

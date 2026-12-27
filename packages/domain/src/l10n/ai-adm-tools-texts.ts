@@ -81,6 +81,8 @@ export const AI_ADM_TOOLS_TEXTS = {
   'ai.adm.f_role': { ru: '{роль}, роль', section: S },
   'ai.adm.f_role_name': { ru: 'Роль', section: S },
   'ai.adm.f_role_v': { ru: 'прав: {прав}, сотрудников: {сотрудников}', section: S },
+  'ai.adm.f_level': { ru: 'Уровень знаний', section: S },
+  'ai.adm.level_v': { ru: '{уровень}, пройдено {процент} %', section: S },
   'ai.adm.f_phone': { ru: 'Телефон', section: S },
   'ai.adm.f_email': { ru: 'Почта', section: S },
   'ai.adm.f_address': { ru: 'Адрес', section: S },

@@ -129,7 +129,15 @@ function summaryRows(card: AdminOrgCard, ctx: AiToolContext): Row[] {
   const { org, profile, summary: s } = card;
   const f = (k: string, v: string): Row => [t(`ai.adm.f_${k}`), v];
   return [
-    f('state', org.active ? t('ai.adm.works') : t('ai.adm.blocked')),
+    f(
+      'state',
+      org.active
+        ? t('ai.adm.works')
+        : org.blockedReason
+          ? t('orgs.card.blocked_reason', { reason: visible(ctx)(org.blockedReason) })
+          : t('ai.adm.blocked'),
+    ),
+    f('created', [moment(org.audit.createdAt), org.audit.createdBy].filter(Boolean).join(', ')),
     f('inn', dash(org.inn)),
     f('form', profile.legalForm ? t(`org.form.${profile.legalForm}`) : '—'),
     f('owner', card.owner ? `${card.owner.fullName}, ${card.owner.login}` : '—'),
@@ -157,8 +165,12 @@ function summaryRows(card: AdminOrgCard, ctx: AiToolContext): Row[] {
     f('fee_month', money(card.money.feeMonth, t)),
     ...(card.lead ? [f('lead', `${card.lead.title}, ${moment(card.lead.at)}`)] : []),
     ...(card.leadFiles.length
-      ? [f('lead_files', card.leadFiles.map((x) => x.name).join(', '))]
+      ? [f('lead_files', visible(ctx)(card.leadFiles.map((x) => x.name).join(', ')))]
       : []),
+    ...card.blocks.slice(0, HISTORY_ROWS).map((h): Row => {
+      const [at, who, what] = historyRow(h, ctx);
+      return [t('orgs.card.blocks'), `${at}, ${who}: ${what}`];
+    }),
   ];
 }
 

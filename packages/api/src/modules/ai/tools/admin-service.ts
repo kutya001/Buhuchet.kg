@@ -204,7 +204,7 @@ export const adminRequestsTool = defineAiTool({
         String(x.no),
         x.orgName,
         t(`rq.kind.${x.kind}`),
-        x.topic,
+        visible(ctx)(x.topic),
         t(`rq.st.${x.shown}`),
         moment(x.createdAt),
         x.id,
@@ -245,7 +245,7 @@ export const adminRequestTool = defineAiTool({
     const files = x.shots.map((s) => [
       '',
       x.createdByName ?? '—',
-      t('ai.adm.file', { имя: s.name, размер: size(s.size, t) }),
+      t('ai.adm.file', { имя: see(s.name), размер: size(s.size, t) }),
     ]);
     const feed = x.feed
       .filter((m) => m.kind !== 'st')
@@ -257,7 +257,7 @@ export const adminRequestTool = defineAiTool({
     ]);
     return {
       answer: {
-        t: `№ ${x.no}, ${x.topic}. ${x.orgName}, ${t(`rq.kind.${x.kind}`)}, ${t(`rq.st.${x.shown}`)}.${
+        t: `№ ${x.no}, ${see(x.topic)}. ${x.orgName}, ${t(`rq.kind.${x.kind}`)}, ${t(`rq.st.${x.shown}`)}.${
           x.where?.path ? ` ${t('ai.adm.where', { путь: x.where.path })}` : ''
         }`,
         head: ['when', 'who', 'text'].map((k) => t(`ai.col.${k}`)),

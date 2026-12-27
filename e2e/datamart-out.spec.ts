@@ -335,4 +335,34 @@ test.describe('Витрина данных: «Шаблоны» и «Вывод»
         .filter({ hasText: texts['dm.out.history_porg']!.replace('{name}', tplName) }),
     ).toHaveCount(1);
   });
+
+  test('(версия 226, П6) ссылка на отчёт из ответа ИИ: форма «Вывода» заполнена, адрес чистый, до «Показать» отчёт не запускается', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const org = await newOrg(page.request, origin, `ОсОО «${uniqueWord('Ссылка')}»`);
+
+    const runs: { code?: string; orgId?: string; params?: Record<string, string> }[] = [];
+    page.on('request', (r) => {
+      if (new URL(r.url()).pathname === '/api/admin/dm/output/run') runs.push(r.postDataJSON());
+    });
+    await page.goto(`/app/dm/out?tpl=tax-due&org=${org.id}&p.month=2025-03`);
+    await expect(page.locator('[data-dm-out-tpl]')).toHaveValue('tax-due');
+    await expect(page.locator('[data-dm-out-org]')).toHaveValue(org.id);
+    await expect.poll(() => new URL(page.url()).search).toBe('');
+    expect(runs.filter((r) => r.code === 'tax-due')).toEqual([]);
+
+    const done = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/admin/dm/output/run' && r.status() === 200,
+      { timeout: SHOW_WAIT },
+    );
+    await page.locator('[data-dm-out-show]').click();
+    expect((await done).request().postDataJSON()).toMatchObject({
+      code: 'tax-due',
+      orgId: org.id,
+      params: { month: '2025-03' },
+    });
+  });
 });

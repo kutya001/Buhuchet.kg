@@ -4,6 +4,7 @@ import {
   AI_PAGE_SIZE,
   formatDateRu,
   isAdminTaxList,
+  journalKindKey,
   TDOC_LISTS,
 } from '@buhuchet/domain';
 import {
@@ -30,6 +31,7 @@ import {
   searchArg,
   size,
   table,
+  visible,
 } from './admin-common';
 
 /*
@@ -74,7 +76,7 @@ export const adminFailuresTool = defineAiTool({
       ...failedRuns.map((x) => ({ at: x.startedAt, what: x.title, error: x.error })),
       ...failedBot.map((x) => ({
         at: x.at,
-        what: t('ai.adm.bot', { вид: t(`tgadm.kind.${x.kind}`) }),
+        what: t('ai.adm.bot', { вид: t(journalKindKey(x.kind)) }),
         error: x.error,
       })),
     ].sort((a, b) => b.at.localeCompare(a.at));
@@ -88,7 +90,7 @@ export const adminFailuresTool = defineAiTool({
           бот: failedBot.length,
         }),
         head: ['when', 'what', 'error'].map((k) => t(`ai.col.${k}`)),
-        rows: rows.map((r) => [moment(r.at), r.what, dash(r.error)]),
+        rows: rows.map((r) => [moment(r.at), r.what, visible(ctx)(dash(r.error))]),
         ...(cut && { x: t('ai.adm.fail_cut') }),
       },
       rows: rows.length,

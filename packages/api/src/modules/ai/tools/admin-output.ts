@@ -166,7 +166,7 @@ async function run(a: z.output<typeof input>, ctx: AiToolContext): Promise<AiToo
     throw new AiToolError(
       out.outcome === 'timeout'
         ? t('err.dm_timeout')
-        : `${t('err.dm_template_broken')} ${out.adminDetail}`,
+        : `${t('err.dm_template_broken')} ${visible(ctx)(out.adminDetail ?? '')}`,
     );
   }
 
@@ -206,7 +206,12 @@ async function run(a: z.output<typeof input>, ctx: AiToolContext): Promise<AiToo
       none: `${what}. ${t('ai.run.none')}`,
       note: t('ai.adm.data_note'),
       head: cols.map(({ col }) => col.name),
-      row: (r) => cols.map(({ col, index }) => see(dmText(col.type, r.v[index] ?? null, yesNo))),
+      row: (r) =>
+        cols.map(({ col, index }) => {
+          const text = dmText(col.type, r.v[index] ?? null, yesNo);
+          // Сумма похожа на номер: скрываем только в тексте.
+          return col.type === 'text' ? see(text) : text;
+        }),
       links: [{ label: t('ai.link.adm_output'), url: ctx.link(`/app/dm/out?${query.toString()}`) }],
     },
   );

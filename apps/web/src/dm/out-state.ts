@@ -13,9 +13,9 @@ export interface DmOutChoice {
   tpl: string | null;
   /** Админка: организация для шаблона организаций; null — первая (демо). */
   org: string | null;
+  /** Из ссылки ИИ (`?tpl=…&p.month=…`): параметры шаблона `tpl` подставлены в форму, запускает человек. */
+  link?: { tpl: string; params: Record<string, string>; n: number };
   /** Что показано: параметры последнего «Показать» и номер запуска (повтор «Показать» — заново). */
-  /** Параметры из ссылки ИИ (`?tpl=…&p.month=…`): подставлены в форму, запускает человек. */
-  link?: { params: Record<string, string>; n: number };
   shown: { tpl: string; params: DmParamValues; org: string | null; n: number } | null;
 }
 

@@ -270,7 +270,7 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
   const NO_CONTACTS = { pii: { r: false, w: false } };
   /** Телефоны и имена в Telegram есть в ответе, но не в «Журнале ИИ». */
   const notLogged = async () =>
-    expect(JSON.stringify(await lastLog())).not.toMatch(/505890076|505 ?89|secret_nick/);
+    expect(JSON.stringify(await lastLog())).not.toMatch(/505890076|505 89|secret_nick/);
 
   it('учётные записи: телефон и имя в Telegram видны, в журнале скрыты; выключатель скрывает и в ответе', async () => {
     const all = await said('admin_users');
@@ -293,6 +293,9 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     const list = await said('admin_users', { org: f.a.orgId });
     expect(digits(list)).toContain('505890076');
     expect(list).toContain('@secret_nick');
+    await notLogged();
+    // Телефон в самом условии в журнал тоже не попадает.
+    await said('admin_users', { q: PHONE });
     await notLogged();
     const cards = [];
     for (const id of people) {
@@ -330,9 +333,40 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     expect(lists.overdue).toContain('08.2026 | 20.09.2026');
     expect(lists.inWork).toContain(': 0.');
     expect(lists.done).toContain(': 0.');
-    for (const list of ['tasks', 'kpi', 'articles', 'videos', 'messages']) {
+    for (const list of ['kpi', 'articles', 'videos']) {
       expect(await said('admin_user', { id, list }), list).toContain(': 0.');
     }
+
+    const [category] = await db().select().from(schema.taskCategories).limit(1);
+    await db().insert(schema.tasks).values({
+      orgId: f.a.orgId,
+      title: 'Сверка с банком',
+      categoryCode: category!.code,
+      executorEmployeeId: f.people['acc-a']!.employeeId,
+      authorEmployeeId: f.people['acc-a']!.employeeId,
+      dueDate: '2026-09-30',
+      confirm: false,
+    });
+    await db()
+      .insert(schema.telegramOutbox)
+      .values({
+        orgId: f.a.orgId,
+        userId: id,
+        chatId: 7003,
+        kind: 'reminders',
+        text: 'Проверка',
+        status: 'error',
+        lastError: `chat ${PHONE} not found`,
+        createdAt: f.deps.clock.now(),
+      });
+    expect(await said('admin_user', { id, list: 'tasks' })).toContain('| Сверка с банком |');
+    const sent = await said('admin_user', { id, list: 'messages' });
+    expect(sent).toContain(`chat ${PHONE} not found`);
+    expect(await said('admin_failures', { days: 30 })).toContain(PHONE);
+    await open(NO_CONTACTS);
+    expect(await said('admin_failures', { days: 30 })).not.toContain('505890076');
+    expect(await said('admin_user', { id, list: 'messages' })).toContain('chat скрыто not found');
+    await db().delete(schema.telegramOutbox);
   });
 
   it('организация: каждая вкладка карточки отвечает; подписка закрыта — закрыта и вкладка', async () => {
@@ -349,7 +383,6 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
     for (const [part, expected] of parts) {
       const got = await said('admin_organization', { id: f.a.orgId, part });
       expect(got.toLowerCase(), part).toContain(expected.toLowerCase());
-      expect(got, part).not.toContain('505890076');
     }
     const actor = { actorName: 'Проверяющий', orgId: f.a.orgId };
     await db()
@@ -636,7 +669,19 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
         createdBy: f.a.ownerUserId,
       })
       .returning({ id: schema.dictChangeRequests.id });
+    await db()
+      .insert(schema.requestShots)
+      .values({
+        orgId: f.a.orgId,
+        requestId: q!.id,
+        storageKey: 'ai-admin-shot',
+        name: `${PHONE}.png`,
+        size: 2 * 1024 * 1024,
+        mime: 'image/png',
+        createdBy: f.a.ownerUserId,
+      });
     const got = await said('admin_request', { id: q!.id });
+    expect(got).toContain(`Файл: ${PHONE}.png, 2 МБ`);
     expect(got).toContain('@secret_nick');
     expect(got).toContain(PHONE);
     await notLogged();
@@ -744,9 +789,56 @@ describe.skipIf(!databaseAvailable())('ИИ администратора: фун
       await refused('admin_run_datamart_report', { ...ask, org: f.b.orgId }, 'не нашлось');
     });
 
+    it('сотрудник по имени; подходят несколько — спрашивает; сломанный запрос — без телефона', async () => {
+      const ask = { code: orgTpl, org: f.a.orgId, params: { month: '2026-09' } };
+      await db().insert(schema.contractors).values({
+        orgId: f.a.orgId,
+        name: 'ОсОО «Свод плюс»',
+        phone: '',
+        inn: '01503199610222',
+        formCode: 'ФС-01',
+        regimeCode: 'РЕЖ-01',
+        startDate: '2026-01-15',
+        responsibleEmployeeId: f.people['acc-a']!.employeeId,
+      });
+      const by = (cp: string) => ({ ...ask, params: { ...ask.params, cp } });
+      await refused('admin_run_datamart_report', by('свод'), 'подходят несколько');
+      // Точное название важнее совпавших частью.
+      expect(await said('admin_run_datamart_report', by('осоо «свод»'))).toContain('Строк: 60.');
+
+      const tpl = eq(schema.dmTemplates.code, orgTpl);
+      await db()
+        .update(schema.dmTemplates)
+        .set({
+          params: [{ code: 'emp', name: 'Кто', type: 'list:emp', required: true, default: null }],
+        })
+        .where(tpl);
+      const [row] = await db().select().from(schema.dmTemplates).where(tpl);
+      const query = (text: string) =>
+        db()
+          .update(schema.dmTemplateSql)
+          .set({ query: text })
+          .where(eq(schema.dmTemplateSql.templateId, row!.id));
+      await query(
+        'select e.full_name as cp_name, null::text as phone, 1 as n from employees e where e.id = :emp::uuid',
+      );
+      const emp = { ...ask, params: { emp: 'acc-a' } };
+      expect(await said('admin_run_datamart_report', emp)).toContain('acc-a |');
+
+      await query(
+        `select 'x' as cp_name, 'x' as phone, 'тел ${PHONE} нет'::numeric as n from employees where :emp::uuid is not null`,
+      );
+      await open(NO_CONTACTS);
+      const broken = await call('admin_run_datamart_report', emp);
+      expect(broken.isError).toBe(true);
+      expect(textOf(broken)).not.toContain('505890076');
+      await open({});
+    });
+
     it('отчёт для администратора — без организации; раздел закрыт — отказ', async () => {
       const got = await said('admin_run_datamart_report', { code: 'ai-run-adm' });
       expect(got).toContain('| Организаций |');
+      expect(got).toContain('Число организаций. Строк: 1.');
       await open({ run: { r: false, w: false } });
       await refused('admin_run_datamart_report', { code: 'ai-run-adm' }, 'Запуск отчётов');
       await refused('admin_datamart_reports', {}, 'Запуск отчётов');

@@ -30,7 +30,7 @@ export const seesContacts = ({ caller }: Pick<AiToolContext, 'caller'>) =>
 /** Чужой текст: раздел закрыт — телефоны, почта и имена в Telegram скрыты (прототип `aiaSee`). */
 export const visible = (ctx: Viewer) => (text: string) =>
   seesContacts(ctx) ? text : aiHidePersonal(text, ctx.t('ai.hidden'));
-/** Сам телефон, почта, адрес или имя в Telegram: раздел закрыт — «скрыто», пусто — прочерк. */
+/** Сам телефон, почта или имя в Telegram: раздел закрыт — «скрыто», пусто — прочерк. */
 export const contact = (ctx: Viewer, value: string | null | undefined) =>
   value ? (seesContacts(ctx) ? value : ctx.t('ai.hidden')) : '—';
 

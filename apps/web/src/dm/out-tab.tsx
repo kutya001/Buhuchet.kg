@@ -29,7 +29,7 @@ import { OutTable, type OutExport } from './out-table';
 import { outLinkOf, saveParams, savedParams, setOutChoice, useOutChoice } from './out-state';
 import type { DmSide } from './tokens-data';
 import { ParamInput } from './param-input';
-import { DashOut, DashSwitch, useDmView } from './dash-out';
+import { DashOut, DashSwitch, setDmView, useDmView } from './dash-out';
 
 /** Поле параметра над таблицей (прототип `.dm-pars .fld`; первое — шире, на телефоне — во всю строку). */
 const PAR_CLASS = 'min-w-[150px] flex-[0_1_auto] max-md:min-w-0 max-md:flex-[1_1_100%]';
@@ -59,8 +59,10 @@ export function OutTab({ side }: { side: DmSide }) {
       tpl: link.tpl,
       org: link.org,
       shown: null,
-      link: { params: link.params, n: (choice.link?.n ?? 0) + 1 },
+      link: { tpl: link.tpl, params: link.params, n: (choice.link?.n ?? 0) + 1 },
     });
+    // Ссылка обещает строки и Excel: они у таблицы, а не у дашборда.
+    setDmView(link.tpl, 'table');
   });
   useEffect(() => {
     if (query.get('tpl')) openLinked();
@@ -118,15 +120,16 @@ function OutBody({
   const orgs = useQuery({ ...outOrgsQuery(), enabled: orgSel });
   const orgId = orgSel ? (choice.org ?? orgs.data?.[0]?.id ?? null) : null;
   const shown = choice.shown?.tpl === tpl.code ? choice.shown : null;
+  // Параметры чужой ссылки другому шаблону не подставляем.
+  const link = choice.link?.tpl === tpl.code ? choice.link : null;
   const [values, setValues] = useState<DmParamValues>(
-    () =>
-      shown?.params ??
-      outParamsOf(tpl.params, choice.link?.params ?? savedParams(userId, tpl.code)),
+    () => shown?.params ?? outParamsOf(tpl.params, link?.params ?? savedParams(userId, tpl.code)),
   );
   const [errors, setErrors] = useState<Record<string, DmParamProblem>>({});
-  // Прототип рисует результат сразу при открытии вкладки — с последними параметрами пользователя.
+  // Прототип рисует результат сразу при открытии вкладки — с последними параметрами пользователя. По ссылке
+  // запускает человек. ОТКЛОНЕНИЕ: docs/deviations.md#О-250
   const [auto] = useState<DmRunRequest | null>(() =>
-    !shown && outAutoRun(tpl, values, admin)
+    !shown && !link && outAutoRun(tpl, values, admin)
       ? { code: tpl.code, params: outParamsToSend(tpl.params, values), orgId: null, n: 0 }
       : null,
   );
@@ -237,9 +240,7 @@ function OutBody({
                   className={inputClass()}
                   value={tpl.code}
                   data-dm-out-tpl=""
-                  onChange={(e) =>
-                    setOutChoice({ tpl: e.target.value, shown: null, link: undefined })
-                  }
+                  onChange={(e) => setOutChoice({ tpl: e.target.value, shown: null })}
                 >
                   {outTemplateGroups(items, admin).map((g) => (
                     <optgroup key={g.key} label={groupLabel(t, g)}>
