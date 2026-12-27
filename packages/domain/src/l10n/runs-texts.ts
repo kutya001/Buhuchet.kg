@@ -171,7 +171,7 @@ export const RUNS_TEXTS = {
     section: S,
   },
   'runs.what.staff_substitutions': {
-    ru: 'Начинает и завершает замещения сотрудников в их даты и сообщает об этом обоим',
+    ru: 'Закрывает замещения, у которых прошёл последний день, и предложения без ответа; запись — в истории обоих',
     section: S,
   },
   'runs.what.contractors_sync_service_status': {
