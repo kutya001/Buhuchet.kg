@@ -294,7 +294,11 @@ async function changeOwner(
     await endSubstitutionsOfBlocked(
       deps,
       tx,
-      { id: previous.employeeId, userId: previous.userId, shortName: displayName(undefined, previous.fullName) },
+      {
+        id: previous.employeeId,
+        userId: previous.userId,
+        shortName: displayName(undefined, previous.fullName),
+      },
       o.me,
     );
   }

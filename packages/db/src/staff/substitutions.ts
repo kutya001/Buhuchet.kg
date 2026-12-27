@@ -31,7 +31,8 @@ export const actingSql = (column: SQL | { getSQL(): SQL }, employeeId: string): 
  * Столбец «Замещаю»: ответственный `column`, если вошедший сегодня его замещает, — номер или имя; иначе пусто
  * (прототип `isDep`, `empName`).
  */
-export const actingId = (column: SQL | { getSQL(): SQL }): SQL => actingField(column, sql`dep.absent_employee_id::text`);
+export const actingId = (column: SQL | { getSQL(): SQL }): SQL =>
+  actingField(column, sql`dep.absent_employee_id::text`);
 export const actingName = (column: SQL | { getSQL(): SQL }): SQL =>
   actingField(column, sql`dep_who.short_name`);
 const actingField = (column: SQL | { getSQL(): SQL }, field: SQL): SQL =>

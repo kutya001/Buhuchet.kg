@@ -75,7 +75,6 @@ import {
   duplicateFail,
   error,
   feeVisible,
-  ownEmployeeOf,
   scopeSqlOf,
   subjectOf,
   todayOf,

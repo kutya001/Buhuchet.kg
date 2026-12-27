@@ -11,7 +11,7 @@ import {
 } from '@buhuchet/db';
 import { RecordChangedError, type Translate } from '@buhuchet/domain';
 import { z } from 'zod';
-import { checkContractor, ownEmployeeOf, scopeSqlOf } from '../../contractors/common';
+import { checkContractor, scopeSqlOf } from '../../contractors/common';
 import { contractorWriter, updateContractorIn } from '../../contractors/save';
 import { inCallerContext, propose, type AiKindContext, type AiProposalKind } from '../proposals';
 import { defineAiTool, type Tr } from '../tool';

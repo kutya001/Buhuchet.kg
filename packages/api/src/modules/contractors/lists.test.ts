@@ -3,13 +3,7 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import { ApiError, ContractorList, ContractorLists, ContractorSummary } from '@buhuchet/shared';
 import { and, asc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  apiRequest,
-  createStaffFixture,
-  createTestDeps,
-  signIn,
-  TEST_PASSWORD,
-} from '../../testing';
+import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
 import { contractorNoticesJob } from './notices-job';
 
 /**

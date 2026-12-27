@@ -76,7 +76,6 @@ import {
   contractorOut,
   error,
   feeVisible,
-  ownEmployeeOf,
   requireSeats,
   scopeSqlOf,
   subjectOf,

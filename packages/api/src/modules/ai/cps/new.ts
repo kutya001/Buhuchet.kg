@@ -187,7 +187,6 @@ export const cpNewKind: AiProposalKind = {
   },
   async check({ tx, caller, t, today }, lines) {
     const { subject } = caller.access!;
-    const own = ownEmployeeOf(subject);
     const seats = await currentSeats(tx, today);
     const full = seatsShort(seats, 1)
       ? t('ai.cps.why.seats', { занято: seats!.used, всего: seats!.limit })
@@ -466,7 +465,6 @@ export const proposeNewContractorsTool = defineAiTool({
         throw new AiRefusal(t('ai.cps.new.no_seats', { занято: seats!.used, всего: seats!.limit }));
       }
       const { drafts, notes } = await readRows(tx, rows, ctx);
-      const own = ownEmployeeOf(subject);
       const dups = [];
       for (const d of drafts) dups.push(await dupOf(tx, d.inn, subject));
       if (drafts.length === 1 && dups[0]) return { one: dups[0], inn: drafts[0]!.inn };

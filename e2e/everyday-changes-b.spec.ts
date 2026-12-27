@@ -14,16 +14,7 @@ import {
   today,
   uniqueWord,
 } from './everyday';
-import {
-  cardTab,
-  editSection,
-  hire,
-  newOrgOwner,
-  onPhone,
-  signIn,
-  stillElement,
-  uniqueLogin,
-} from './helpers';
+import { cardTab, editSection, hire, newOrgOwner, onPhone, signIn, uniqueLogin } from './helpers';
 import { connectAllTypes } from './orgs';
 import { asOwner, freshInn, manualReport, newContractor } from './reports';
 

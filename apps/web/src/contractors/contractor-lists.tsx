@@ -249,7 +249,9 @@ export function ContractorListsBoxes({ c }: { c: Contractor }) {
               : t('cpl.dg.full', { n: CONTRACTS_MAX })
         }
         onClick={() =>
-          kind === 'contact' ? setContact(openSlot<ContractorContact | null>(null)) : setContract(openSlot<ContractorContract | null>(null))
+          kind === 'contact'
+            ? setContact(openSlot<ContractorContact | null>(null))
+            : setContract(openSlot<ContractorContract | null>(null))
         }
       >
         <Icon name="plus" size="sm" />

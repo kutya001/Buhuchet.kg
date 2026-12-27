@@ -748,7 +748,12 @@ export async function taskTabCounts(
     o,
   ).where(or(sql`${visible}`, sql`${TL.authorId} = ${viewer.employeeId}`, mine));
   const n = (v: unknown) => Number(v ?? 0);
-  return { mine: n(row?.mine), byme: n(row?.byme), overdue: n(row?.overdue), acting: n(row?.acting) };
+  return {
+    mine: n(row?.mine),
+    byme: n(row?.byme),
+    overdue: n(row?.overdue),
+    acting: n(row?.acting),
+  };
 }
 
 /**
