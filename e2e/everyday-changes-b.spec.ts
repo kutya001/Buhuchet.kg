@@ -352,6 +352,8 @@ test.describe('Версия 223: заместитель, «Действует с
     expect(await byPhone(`700${tail}`)).toBe(true);
     expect(await byPhone('505890076')).toBe(true);
 
+    // Последний день с выставленными часами — тест API; здесь срок с запасом на полночь.
+    const soon = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     await card.locator('[data-cpl-add="contract"]').click();
     const form = await dialogOf(page, 'Новый договор');
     await form.locator('[data-cpl-field="no"]').fill('45/26');
@@ -359,10 +361,10 @@ test.describe('Версия 223: заместитель, «Действует с
     await form.locator('[data-cpl-field="endsOn"]').fill('2026-01-09');
     await form.locator('[data-cpl-ok]').click();
     await expect(form.getByText('Раньше даты договора')).toBeVisible();
-    await form.locator('[data-cpl-field="endsOn"]').fill(today());
+    await form.locator('[data-cpl-field="endsOn"]').fill(soon);
     await form.locator('[data-cpl-ok]').click();
     await expect(form).toBeHidden();
-    await expect(card.locator('[data-cpl-soon]')).toContainText('заканчивается сегодня');
+    await expect(card.locator('[data-cpl-soon]')).toBeVisible();
   });
 
   test('(223, п. 15) чужая организация не видит замещения, перемены, контакты и договоры и не перерегистрирует чужого', async ({

@@ -283,15 +283,34 @@ describe.skipIf(!databaseAvailable())('Заместитель на время о
         dueDate: '2026-10-19',
       })
       .returning();
+    const [report] = await f.t.admin.db
+      .insert(schema.reports)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cp.id,
+        reportTypeCode: 't1m',
+        period: 'M',
+        act: 'sub',
+        periodStart: '2026-09-01',
+        dueBase: '2026-10-19',
+        dueDate: '2026-10-19',
+        responsibleEmployeeId: idOf('acc-a'),
+      })
+      .returning();
     const doer = async (day: string) => {
       const data = await withOrgContext(f.deps.db, { orgId: f.a.orgId, kind: 'job' }, (tx) =>
         loadReminderData(tx, day),
       );
-      return data.tasks.find((x) => x.id === task!.id)!.executorId;
+      const due = data.reports.find((x) => x.id === report!.id)!;
+      return [
+        data.tasks.find((x) => x.id === task!.id)!.executorId,
+        due.responsibleId,
+        due.contractorResponsibleId,
+      ];
     };
     await assign('acc-a', 'senior-a', { to: '2026-10-18' });
-    expect(await doer('2026-10-18')).toBe(idOf('senior-a'));
-    expect(await doer('2026-10-19')).toBe(idOf('acc-a'));
+    expect(await doer('2026-10-18')).toEqual(Array(3).fill(idOf('senior-a')));
+    expect(await doer('2026-10-19')).toEqual(Array(3).fill(idOf('acc-a')));
   });
 
   it('задачи отсутствующего: заместитель видит их в «Моих» и отмечает выполненными', async () => {

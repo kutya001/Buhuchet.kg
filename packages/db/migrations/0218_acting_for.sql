@@ -4,7 +4,7 @@
 -- сегодня. Состав столбцов прежний: прежний код незнакомый ключ пропускает, новый код без него считает, что
 -- никого, — для замещений порядок «миграция или выкладка сайта» не важен. Перерегистрации и плановым переменам
 -- нового кода миграция нужна раньше сайта: так и идёт выпуск.
--- Откат — новой миграцией: тела app.request_access из 0195, app.ai_access из 0214 и
+-- Откат — сначала выкладка прежнего сайта, потом новой миграцией: тела app.request_access из 0195, app.ai_access из 0214 и
 -- app.contractor_info_log_benefits из 0217, DROP FUNCTION app.acting_for и app.contractor_telegram_move, DROP COLUMN gked_confirmation.
 --
 -- Кого замещает сотрудник сегодня по Бишкеку. Роль приложения её не зовёт: права на вызов нет ни у кого,
@@ -213,4 +213,6 @@ REVOKE ALL ON FUNCTION app.contractor_telegram_move(uuid, uuid) FROM PUBLIC;--> 
 GRANT EXECUTE ON FUNCTION app.contractor_telegram_move(uuid, uuid) TO buhuchet_app;--> statement-breakpoint
 -- Подтверждение права на режим, данное при планировании: задача переносит его в карточку, если сведения те же.
 ALTER TABLE "contractor_planned_changes" ADD COLUMN "gked_confirmation" jsonb;--> statement-breakpoint
-GRANT UPDATE (gked_confirmation) ON TABLE public.contractor_planned_changes TO buhuchet_app;
+GRANT UPDATE (gked_confirmation) ON TABLE public.contractor_planned_changes TO buhuchet_app;--> statement-breakpoint
+-- Витрина данных читает таблицу по списку столбцов: новый столбец открывается отдельно, как в contractors.
+GRANT SELECT (gked_confirmation) ON TABLE public.contractor_planned_changes TO buhuchet_dm_admin, buhuchet_dm_org;

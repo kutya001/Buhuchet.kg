@@ -237,12 +237,10 @@ export async function keepReregOld(tx: Tx, id: string): Promise<void> {
 export async function dueReregs(
   tx: Tx,
   month: YearMonth,
-): Promise<{ id: string; closing: YearMonth; next: string | null }[]> {
-  const next = alias(contractors, 'rereg_next');
+): Promise<{ id: string; closing: YearMonth }[]> {
   const rows = await tx
-    .select({ id: contractors.id, closing: contractors.closingMonth, next: next.name })
+    .select({ id: contractors.id, closing: contractors.closingMonth })
     .from(contractors)
-    .leftJoin(next, eq(next.previousContractorId, contractors.id))
     .where(
       and(
         isNotNull(contractors.closingMonth),
@@ -251,7 +249,7 @@ export async function dueReregs(
       ),
     )
     .orderBy(contractors.id);
-  return rows.map((r) => ({ id: r.id, closing: r.closing!.slice(0, 7), next: r.next }));
+  return rows.map((r) => ({ id: r.id, closing: r.closing!.slice(0, 7) }));
 }
 
 /** Сообщения о переходе чата, которые не ушли из-за Telegram: задача повторит (до `maxAttempts` попыток). */

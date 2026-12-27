@@ -211,7 +211,10 @@ export async function savePlanned(
         fields: { ...same.fields, ...input.fields },
         reports: null,
         reason: '',
-        gkedConfirmation: input.gkedConfirmation,
+        // Вторая перемена того же месяца права на режим не касалась — подтверждение остаётся; устаревшее
+        // не пройдёт: перед переносом в карточку сверяется подпись сведений.
+        gkedConfirmation:
+          input.gkedConfirmation ?? (same.gkedConfirmation as ContractorGkedConfirmation | null),
       })
       .where(eq(contractorPlannedChanges.id, same.id))
       .returning();

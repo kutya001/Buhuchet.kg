@@ -492,6 +492,10 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     const moved = await created({ gked: '46.34.0' });
     const m = await saved(moved.id, { version: moved.version, ...plan });
     await saved(moved.id, { version: m.version, gked: '47.11.0' });
+    // Вторая перемена на тот же месяц режима не касается: подтверждение остаётся.
+    const twice = await created({ gked: '46.34.0' });
+    const t = await saved(twice.id, { version: twice.version, ...plan });
+    await saved(twice.id, { version: t.version, bizSize: 'medium', since: '2027-01' });
     const mass = await created({ gked: '46.34.0' });
     const res = await call('POST', 'contractors/bulk-params', owner, {
       ids: [mass.id],
@@ -502,6 +506,7 @@ describe.skipIf(!databaseAvailable())('Контрагент: «Действуе�
     expect(res.status, await res.clone().text()).toBe(200);
     await job('2027-01-01T00:03:00Z', plannedChangesJob);
     expect(await stored(asked.id)).toMatchObject({ employeeId: f.a.ownerEmployeeId });
+    expect(await stored(twice.id)).toMatchObject({ employeeId: f.a.ownerEmployeeId });
     expect(await stored(moved.id)).toBeNull();
     expect(await stored(mass.id)).toBeNull();
   });
