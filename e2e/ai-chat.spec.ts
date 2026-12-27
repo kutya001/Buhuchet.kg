@@ -181,3 +181,36 @@ test('(версия 224, П1) одобрение в чате: отмеченна
     await outside.dispose();
   }
 });
+
+test('(версия 224, П1) карточка в чате без окна: снятая строка не записана, «Одобрить» пишет без перехода на сайт', async ({
+  page,
+  baseURL,
+  playwright,
+}) => {
+  test.slow(); // своя организация и вход Claude
+  const origin = new URL(baseURL!).origin;
+  const outside = await playwright.request.newContext({ baseURL: baseURL! });
+  try {
+    await orgWithTypes(page.request, origin, false);
+    await setPolicy(page.request, origin, { aiEnabled: true });
+    await openAiActs(page.request, origin, ['tasks']);
+    const tx: Texts = await dictionary(page.request);
+    const claude = await connectClaude(page.request, outside, origin);
+    const [first, second] = [uniqueWord('Акт'), uniqueWord('Договор')];
+    const card = await claude.card(page, 'propose_tasks', {
+      tasks: [first, second].map((title) => ({ title, due: '2099-12-30' })),
+    });
+    const box = card.getByRole('checkbox', { name: second });
+    await expect(box).toBeEnabled();
+    await box.uncheck();
+    await card.getByRole('button', { name: tx['ai.chat.card_yes']!, exact: true }).click();
+    await expect(card.getByRole('status')).toContainText(tx['ai.chat.written']!.split('{')[0]!);
+    await expect(card.getByRole('button')).toHaveCount(0);
+    const res = await page.request.get('/api/tasks?size=all', { maxRetries: 2 });
+    expect(res.status(), await res.text()).toBe(200);
+    const tasks = (await res.json()) as { items: { title: string }[] };
+    expect(tasks.items.map((x) => x.title)).toEqual([first]);
+  } finally {
+    await outside.dispose();
+  }
+});

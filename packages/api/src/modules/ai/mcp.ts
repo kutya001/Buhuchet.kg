@@ -8,7 +8,15 @@ import type { AppEnv } from '../../env';
 import { apiError } from '../../errors';
 import { subscriptionToday } from '../../subscription-access';
 import type { AppFetch } from './dispatch';
-import { chatApproval } from './chat-approve';
+import {
+  approveCardHtml,
+  CARD_META,
+  CARD_MIME,
+  CARD_TOOL,
+  CARD_URI,
+  cardToolMeta,
+} from './approve-card';
+import { CardAnswer, chatApproval } from './chat-approve';
 import { isTestStand, mcpResource, resourceMetadataUrl, serverTitle, siteOrigin } from './oauth';
 import { registerAiPrompts } from './prompts';
 import { runAiTool, textsOf } from './run-tool';
@@ -67,13 +75,18 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             .filter(Boolean)
             .join(' '),
           // Об изменении списков не сообщаем: иначе Claude держит открытым поток ожидания (LISTEN ниже).
-          capabilities: { tools: { listChanged: false }, prompts: { listChanged: false } },
+          capabilities: {
+            tools: { listChanged: false },
+            prompts: { listChanged: false },
+            resources: { listChanged: false },
+          },
           // Состояние окна одобрения: подпись, срок, тот же человек и подключение (версия 224, П1).
           requestState: { verify: chat.verify },
         },
       );
-      for (const tool of AI_TOOLS) {
-        if (caller.isPlatformAdmin !== (tool.who === 'admin')) continue;
+      const mine = AI_TOOLS.filter((x) => caller.isPlatformAdmin === (x.who === 'admin'));
+      for (const tool of mine) {
+        const changes = !!(tool.write || tool.act || tool.shows);
         server.registerTool(
           tool.name,
           {
@@ -81,10 +94,12 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             description: tool.description,
             inputSchema: openInput(tool.input),
             annotations: {
-              readOnlyHint: !(tool.write || tool.act || tool.shows),
+              readOnlyHint: !changes,
               destructiveHint: false,
               openWorldHint: false,
             },
+            // Ответ инструмента, который ждёт одобрения, программа рисует карточкой с кнопками.
+            ...(changes ? { _meta: cardToolMeta } : {}),
           },
           async (args: Record<string, unknown>, ctx) => {
             const answered = await chat.answer(ctx, tool);
@@ -92,13 +107,47 @@ export function mcpHandler(deps: ApiDeps, fetchApp: AppFetch) {
             const { text, failed, waits } = await runAiTool(deps, fetchApp, caller, tool, args);
             const asked = waits ? await chat.ask(waits, ctx, tool) : null;
             if (asked && 'window' in asked) return asked.window;
-            const full = asked
-              ? `${text}\n\n${t('ai.chat.no_window', { почему: asked.why })}`
-              : text;
-            return { content: [{ type: 'text' as const, text: full }], isError: failed };
+            const more = !asked
+              ? ''
+              : 'card' in asked
+                ? t('ai.chat.card')
+                : t('ai.chat.no_window', { почему: asked.why });
+            const card =
+              asked && waits ? ('card' in asked ? asked.card : chat.info(waits, more)) : null;
+            return {
+              content: [{ type: 'text' as const, text: [text, more].filter(Boolean).join('\n\n') }],
+              isError: failed,
+              ...(card ? { _meta: { [CARD_META]: card } } : {}),
+            };
           },
         );
       }
+      server.registerResource(
+        CARD_TOOL,
+        CARD_URI,
+        { title: t('ai.chat.card_title'), mimeType: CARD_MIME },
+        () => ({
+          contents: [
+            {
+              uri: CARD_URI,
+              mimeType: CARD_MIME,
+              text: approveCardHtml(t, serverTitle(deps)),
+              _meta: { ui: { prefersBorder: true } },
+            },
+          ],
+        }),
+      );
+      server.registerTool(
+        CARD_TOOL,
+        {
+          title: t('ai.chat.card_title'),
+          description: 'Нажатие человека в карточке одобрения. Вызывает только сама карточка.',
+          inputSchema: openInput(CardAnswer),
+          annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+          _meta: { ui: { visibility: ['app'] } },
+        },
+        (args: unknown, ctx) => chat.press(args, ctx, (name) => mine.find((x) => x.name === name)),
+      );
       registerAiPrompts(server, caller, t);
       return server;
     },

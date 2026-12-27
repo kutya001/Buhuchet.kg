@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { expect, type APIRequestContext } from '@playwright/test';
+import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { setPolicy } from './dash';
 
 // Claude играет сам тест: доступ получает методом страницы «Разрешить» (саму страницу проверяет
@@ -122,8 +122,46 @@ export async function connectClaude(
     expect(res.status(), raw).toBe(200);
     return { raw, result: (JSON.parse(raw) as { result: ChatAnswer }).result };
   };
+  /** Прежний протокол: так говорит программа, у которой вместо окна карточка с кнопками. */
+  const old = async <T>(method: string, params: object): Promise<T> => {
+    const raw = await (await send(method, params)).text();
+    return (JSON.parse(/^data: (.+)$/m.exec(raw)?.[1] ?? raw) as { result: T }).result;
+  };
   return {
     send,
+    /**
+     * Карточка одобрения: страница сервера в закрытой рамке, как в чате. Вместо Claude — небольшой посредник:
+     * отдаёт карточке ответ инструмента и передаёт её вызовы серверу (спецификация MCP Apps).
+     */
+    async card(page: Page, name: string, args: object) {
+      const { contents } = await old<{ contents: { text: string }[] }>('resources/read', {
+        uri: 'ui://buhuchet/approve-1',
+      });
+      const result = await old<object>('tools/call', { name, arguments: args });
+      await page.exposeFunction('cardCall', (params: object) => old('tools/call', params));
+      await page.setContent('<iframe sandbox="allow-scripts" style="width:100%;height:600px">');
+      await page.evaluate(
+        ({ html, result }) => {
+          const frame = document.querySelector('iframe')!;
+          const post = (m: object) =>
+            frame.contentWindow!.postMessage({ jsonrpc: '2.0', ...m }, '*');
+          const call = (window as unknown as { cardCall(p: unknown): Promise<object> }).cardCall;
+          addEventListener('message', (e: MessageEvent) => {
+            if (e.source !== frame.contentWindow) return;
+            const m = e.data as { id?: number; method: string; params: unknown };
+            if (m.method === 'ui/initialize') post({ id: m.id, result: { hostCapabilities: {} } });
+            if (m.method === 'ui/notifications/initialized') {
+              post({ method: 'ui/notifications/tool-result', params: result });
+            }
+            if (m.method === 'tools/call')
+              void call(m.params).then((r) => post({ id: m.id, result: r }));
+          });
+          frame.srcdoc = html;
+        },
+        { html: contents[0]!.text, result },
+      );
+      return page.frameLocator('iframe');
+    },
     /** Окно одобрения в чате: что в нём написано и ответ человека с отмеченными строками. */
     async window(name: string, args: object) {
       const { raw, result } = await modern(name, args);

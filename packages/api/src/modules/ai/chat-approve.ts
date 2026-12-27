@@ -16,7 +16,9 @@ import {
   type InputRequiredResult,
   type ServerContext,
 } from '@modelcontextprotocol/server';
+import { z } from 'zod';
 import type { ApiDeps } from '../../deps';
+import { CARD_EXTENSION, CARD_META, type CardData } from './approve-card';
 import { isTestStand, serverTitle, siteOrigin } from './oauth';
 import { proposalKindOf as kindOf } from './proposal-kinds';
 import {
@@ -36,6 +38,7 @@ import type { AiTool, Tr } from './tool';
  * инструмента «нужен ответ человека», программа Claude показывает строки с галочками и присылает нажатие. Ответ
  * приходит от программы, а не от модели, и пишется тем же `acceptProposal`, что «Принять» на сайте: права,
  * доступы, версии и предел дня проверяются заново. Слово «окей» сюда не попадает.
+ * Программе, которая об окне не говорит (прежний протокол), те же строки уходят карточкой (`approve-card.ts`).
  */
 
 /** Больше строк или длиннее текст в окне не прочитать — такое принимают на сайте (прототип `AIW_ROWS`, `AIW_TEXT`). */
@@ -46,6 +49,8 @@ const LABEL_MAX = 300;
 const NOTES_MAX = 1000;
 /** Claude ждёт ответа около полутора минут; запас — на медленную сеть. */
 const TTL_SECONDS = 600;
+/** Карточка остаётся в чате: к ней возвращаются не сразу. Старше — «покажи предложение» даёт новую. */
+const CARD_TTL_SECONDS = 3600;
 /**
  * Узел, куда вернулся вход: подключения на свой компьютер окна не получают — ответить может и сама программа.
  * Кто нажал, сервер доказать не может. ОТКЛОНЕНИЕ: docs/deviations.md#И4-1
@@ -77,6 +82,19 @@ interface ToolReply {
   isError?: boolean;
 }
 
+/** Нажатие в карточке: `look` — только узнать, ждёт ли предложение ещё. */
+export const CardAnswer = z.object({
+  key: z.string().max(8000),
+  action: z.enum(['look', 'accept', 'reject']),
+  lines: z.array(z.string().max(100)).max(LINES_MAX).default([]),
+});
+
+/** Что решил человек — одинаково для окна и карточки. */
+interface Pressed {
+  action: 'accept' | 'decline' | 'cancel';
+  lines?: unknown;
+}
+
 /** Ответ на решение человека; `log` — отказ, о котором в журнале ИИ ещё нет строки. */
 interface Decision {
   text: string;
@@ -84,16 +102,20 @@ interface Decision {
   log?: boolean;
   /** Пока окно было открыто, показанное изменилось: спросить ещё раз. */
   window?: InputRequiredResult;
+  card?: CardData;
 }
 
 /**
  * Что программа сказала о себе в самом запросе. Прежний протокол (2025-11-25, голосовой режим Claude) не говорит
- * ничего — `modern: false`, окна там нет. Имя проверить нельзя: это подсказка и строка журнала, а не право.
+ * ничего — `modern: false`: окна там нет, а карточку покажет тот, кто её умеет. Имя проверить нельзя: это подсказка и строка журнала, а не право.
  */
 function programOf(ctx: ServerContext) {
   const envelope = ctx.mcpReq.envelope as
     | {
-        [CAPABILITIES]?: { elicitation?: { form?: unknown; url?: unknown } };
+        [CAPABILITIES]?: {
+          elicitation?: { form?: unknown; url?: unknown };
+          extensions?: Record<string, unknown>;
+        };
         [CLIENT]?: { name?: unknown; version?: unknown };
       }
     | undefined;
@@ -104,6 +126,7 @@ function programOf(ctx: ServerContext) {
     name: said(envelope?.[CLIENT]?.name),
     version: said(envelope?.[CLIENT]?.version),
     form: !!e && (!!e.form || !e.url),
+    card: !envelope || !!envelope[CAPABILITIES]?.extensions?.[CARD_EXTENSION],
   };
 }
 
@@ -140,17 +163,19 @@ export function chatLineText(
 }
 
 /** Окно вместо ответа инструмента или почему его нет; `null` — сказать нечего (сбой). */
-type Asked = { window: InputRequiredResult } | { why: string } | null;
+type Asked = { window: InputRequiredResult } | { card: CardData } | { why: string } | null;
 
 export function chatApproval(deps: ApiDeps, caller: AiCaller) {
-  const codec = createRequestStateCodec<ChatState>({
-    key: new Uint8Array(
-      hkdfSync('sha256', deps.config.CRON_SECRET, 'buhuchet:ai-chat', 'approve', 32),
-    ),
-    ttlSeconds: TTL_SECONDS,
-    // Ответ действует только у того же человека и того же подключения.
-    bind: () => `${caller.userId}\0${caller.connectionId}`,
-  });
+  /** У окна и карточки ключи разные: состояние одного за другое не выдать. */
+  const codecOf = (use: 'approve' | 'card', ttlSeconds: number) =>
+    createRequestStateCodec<ChatState>({
+      key: new Uint8Array(hkdfSync('sha256', deps.config.CRON_SECRET, 'buhuchet:ai-chat', use, 32)),
+      ttlSeconds,
+      // Ответ действует только у того же человека и того же подключения.
+      bind: () => `${caller.userId}\0${caller.connectionId}`,
+    });
+  const codec = codecOf('approve', TTL_SECONDS);
+  const cards = codecOf('card', CARD_TTL_SECONDS);
 
   /** Сбой не уходит в чат текстом ошибки: он пишется в журнал сервера. */
   async function report(err: unknown, tool: AiTool) {
@@ -171,10 +196,17 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     }));
 
   /** Почему этот вид одобряют на сайте: и до показа окна, и когда на него ответили. */
-  function siteOnly(code: string, on: boolean, t: Tr, ctx: ServerContext): string | null {
+  function siteOnly(
+    code: string,
+    on: boolean,
+    t: Tr,
+    ctx: ServerContext,
+    card: boolean,
+  ): string | null {
     const kind = kindOf(code);
     if (kind?.site) return t(kind.site);
-    if (kind?.siteFromCode && CLAUDE_CODE.test(programOf(ctx).name ?? '')) {
+    // Карточку получает и программа, которая имени не назвала: рассылка — по строгому правилу, на сайте.
+    if (kind?.siteFromCode && (card || CLAUDE_CODE.test(programOf(ctx).name ?? ''))) {
       return t(kind.siteFromCode);
     }
     if (on) return null;
@@ -203,14 +235,17 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     const p = await proposalView(deps, caller, kindOf, id, undefined, { chat: true });
     if (p.state !== 'wait' && p.state !== 'text') return { why: t('ai.prop.over') };
     if (p.stop) return { why: p.stop };
-    const site = siteOnly(p.kind, on, t, ctx);
-    if (site) return { why: site };
     const program = programOf(ctx);
-    if (!program.form || !host || !CHAT_HOSTS.has(host)) {
+    const known = !!host && CHAT_HOSTS.has(host);
+    const card = !program.form;
+    const site = siteOnly(p.kind, on, t, ctx, card);
+    if (site) return { why: site };
+    if (card) {
       // Без этой строки не узнать, что прислала программа человека (проба 27.12.2026).
-      deps.logger.info({ tool: tool.name, host, program }, 'окно одобрения ИИ: программа не умеет');
-      return { why: t('ai.chat.site.program') };
+      const what = known && program.card ? 'карточка' : 'программа не умеет';
+      deps.logger.info({ tool: tool.name, host, program }, `окно одобрения ИИ: ${what}`);
     }
+    if (!known || (card && !program.card)) return { why: t('ai.chat.site.program') };
     const waiting = p.lines.filter((l) => l.state === 'wait');
     if (waiting.length > LINES_MAX) return { why: t('ai.chat.site.many', { n: LINES_MAX }) };
     if (p.limit && !p.limit.left) return { why: t('ai.prop.limit_out', { max: p.limit.max }) };
@@ -253,6 +288,24 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       return { why: t('ai.chat.site.long') };
     }
     const lines = shown.map((l) => l.id);
+    const state: ChatState = {
+      id,
+      tool: tool.name,
+      lines,
+      ...(own?.seal === undefined ? {} : { seal: own.seal }),
+    };
+    if (card) {
+      return {
+        card: {
+          kind: 'ask',
+          key: await cards.mint(state, ctx),
+          url: linkOf(id),
+          notes,
+          rows: shown.map((l, i) => ({ id: l.id, text: texts[i]! })),
+          whole: long,
+        },
+      };
+    }
     const window = inputRequired({
       inputRequests: {
         [ASK]: inputRequired.elicit({
@@ -276,15 +329,18 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
           },
         }),
       },
-      requestState: await codec.mint(
-        { id, tool: tool.name, lines, ...(own?.seal === undefined ? {} : { seal: own.seal }) },
-        ctx,
-      ),
+      requestState: await codec.mint(state, ctx),
     });
     return { window };
   }
 
-  async function decide(state: ChatState, ctx: ServerContext, tool: AiTool): Promise<Decision> {
+  async function decide(
+    state: ChatState,
+    ctx: ServerContext,
+    tool: AiTool,
+    given: Pressed,
+    card: boolean,
+  ): Promise<Decision> {
     const t = await textsOf(deps);
     if (!(await takeRateLimit(deps.db, AI_CALLS, caller.userId)).ok) {
       const { ok } = await takeRateLimit(deps.db, AI_REFUSAL_LOG, caller.userId);
@@ -306,10 +362,7 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
             : t('ai.prop.over'),
       };
     };
-    const given = inputResponse(ctx.mcpReq.inputResponses, ASK);
-    if (state.tool !== tool.name || given.kind !== 'elicit' || given.action === 'cancel') {
-      return waits();
-    }
+    if (state.tool !== tool.name || given.action === 'cancel') return waits();
     const chat = { shown: state.lines };
     const reject = async (): Promise<Decision> => {
       if (!(await rejectProposal(deps, caller, kindOf, state.id, chat))) {
@@ -321,18 +374,19 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
       return { text: t('ai.chat.rejected_part', { no: p.no, n: left, адрес: link }) };
     };
     if (given.action === 'decline') return reject();
-    const raw: unknown = given.content?.[FIELD];
+    const raw = given.lines;
     // «Одобрить» со всеми снятыми галочками — отказ (прототип `aiWinYes`); непонятный ответ ничего не решает.
     if (Array.isArray(raw) && !raw.length) return reject();
     const picked = AiProposalAccept.safeParse({ lines: raw });
     const lines = picked.success ? picked.data.lines.filter((x) => state.lines.includes(x)) : [];
     if (!lines.length) return waits();
     // Пока окно было открыто, владелец мог выключить одобрение в чате.
-    const site = siteOnly((await view()).kind, (await settings()).on, t, ctx);
+    const site = siteOnly((await view()).kind, (await settings()).on, t, ctx, card);
     if (site) return nothing(site);
     if (state.seal !== undefined && (await ownText(state.id))?.seal !== state.seal) {
       const again = await windowOf(state.id, ctx, tool, true);
       if (again && 'window' in again) return { text: '', window: again.window };
+      if (again && 'card' in again) return { text: t('ai.chat.changed'), card: again.card };
       return nothing(again?.why ?? null);
     }
     const done = await acceptProposal(deps, caller, kindOf, state.id, lines, {
@@ -350,6 +404,49 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         .join('\n'),
     };
   }
+
+  /** Решение с записью отказа в журнал; ошибки в чат текстом не уходят. */
+  async function settle(
+    state: ChatState,
+    ctx: ServerContext,
+    tool: AiTool,
+    given: Pressed,
+    card: boolean,
+  ): Promise<Decision> {
+    const t = await textsOf(deps);
+    let out: Decision;
+    try {
+      try {
+        out = await decide(state, ctx, tool, given, card);
+      } catch (err) {
+        out = { text: (await lineRefusal(err, t)).why, failed: true, log: true };
+      }
+      if (out.log) {
+        await logAi(deps, caller, {
+          userName: callerName(caller),
+          connectionId: caller.connectionId,
+          aiName: caller.aiName,
+          section: tool.section,
+          tool: tool.name,
+          title: t(tool.title),
+          args: t('ai.chat.log'),
+          result: 'refused',
+          answer: { t: out.text },
+          open: { k: 'prop', id: state.id },
+        });
+      }
+    } catch (err) {
+      await report(err, tool);
+      out = { text: t('ai.err.failed'), failed: true };
+    }
+    return out;
+  }
+
+  const reply = (text: string, failed = false, card?: CardData): ToolReply => ({
+    content: [{ type: 'text', text }],
+    isError: failed,
+    ...(card ? { _meta: { [CARD_META]: card } } : {}),
+  });
 
   return {
     verify: codec.verify,
@@ -372,34 +469,56 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
     ): Promise<ToolReply | InputRequiredResult | null> {
       const state = ctx.mcpReq.requestState<ChatState>();
       if (state === undefined) return null;
+      const given = inputResponse(ctx.mcpReq.inputResponses, ASK);
+      const out = await settle(
+        state,
+        ctx,
+        tool,
+        given.kind === 'elicit'
+          ? { action: given.action, lines: given.content?.[FIELD] }
+          : { action: 'cancel' },
+        false,
+      );
+      return out.window ?? reply(out.text, out.failed);
+    },
+
+    /** Карточка «только слова»: почему решают на сайте. */
+    info: (id: string, text: string): CardData => ({ kind: 'info', text, url: linkOf(id) }),
+
+    /** Нажатие в карточке. Ключ модель не получает, поэтому сама одобрить не может, даже зная инструмент. */
+    async press(
+      args: unknown,
+      ctx: ServerContext,
+      toolOf: (name: string) => AiTool | undefined,
+    ): Promise<ToolReply> {
       const t = await textsOf(deps);
-      let out: Decision;
-      try {
+      const given = CardAnswer.safeParse(args);
+      const state = given.success
+        ? await cards.verify(given.data.key, ctx).catch(() => null)
+        : null;
+      const tool = state && toolOf(state.tool);
+      if (!given.success || !state || !tool) return reply(t('ai.chat.card_old'), true);
+      const { action, lines } = given.data;
+      if (action === 'look') {
         try {
-          out = await decide(state, ctx, tool);
+          const p = await proposalView(deps, caller, kindOf, state.id, undefined, { chat: true });
+          const open = p.lines.some((l) => l.state === 'wait' && state.lines.includes(l.id));
+          return open
+            ? reply('')
+            : reply('', false, { kind: 'info', text: t('ai.prop.over'), url: linkOf(state.id) });
         } catch (err) {
-          out = { text: (await lineRefusal(err, t)).why, failed: true, log: true };
+          await report(err, tool);
+          return reply(t('ai.err.failed'), true);
         }
-        if (out.window) return out.window;
-        if (out.log) {
-          await logAi(deps, caller, {
-            userName: callerName(caller),
-            connectionId: caller.connectionId,
-            aiName: caller.aiName,
-            section: tool.section,
-            tool: tool.name,
-            title: t(tool.title),
-            args: t('ai.chat.log'),
-            result: 'refused',
-            answer: { t: out.text },
-            open: { k: 'prop', id: state.id },
-          });
-        }
-      } catch (err) {
-        await report(err, tool);
-        out = { text: t('ai.err.failed'), failed: true };
       }
-      return { content: [{ type: 'text', text: out.text }], isError: out.failed ?? false };
+      const out = await settle(
+        state,
+        ctx,
+        tool,
+        action === 'accept' ? { action, lines } : { action: 'decline' },
+        true,
+      );
+      return reply(out.text, out.failed, out.card);
     },
   };
 }
