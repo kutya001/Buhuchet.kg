@@ -171,6 +171,32 @@ describe.skipIf(!databaseAvailable())('Запросы администратор
     expect(tg.every((m) => !m.options?.html)).toBe(true);
   });
 
+  it('накопленные сообщения администратору не задерживают отправку запроса', async () => {
+    await create('acc-a', question('Очередь'));
+    const [last] = await f.t.admin.db
+      .select()
+      .from(schema.telegramOutbox)
+      .where(eq(schema.telegramOutbox.chatId, 7209))
+      .limit(1);
+    const waiting = Array.from({ length: 5 }, (_, n) => `Ждало в очереди ${n}`);
+    await f.t.admin.db.insert(schema.telegramOutbox).values(
+      waiting.map((text) => ({
+        userId: last!.userId,
+        chatId: last!.chatId,
+        kind: last!.kind,
+        text,
+        nextAt: f.deps.clock.now(),
+        createdAt: f.deps.clock.now(),
+      })),
+    );
+    const started = performance.now();
+    await create('acc-a', question('После очереди'));
+    // Ушли все шесть; с секундой между сообщениями одному чату было бы не меньше пяти секунд.
+    const texts = sent().map((m) => m.text);
+    for (const text of waiting) expect(texts).toContain(text);
+    expect(performance.now() - started).toBeLessThan(3000);
+  });
+
   it('предел 20 запросов за час на организацию считает сервер', async () => {
     for (let i = 0; i < 20; i++) await create('acc-b', question(`Вопрос ${i}`));
     const res = await post('owner-b', '/api/requests', question('Лишний'));
