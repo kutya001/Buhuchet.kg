@@ -141,17 +141,29 @@ export async function connectClaude(
         uri: 'ui://buhuchet/approve-1',
       });
       const result = await old<object>('tools/call', { name, arguments: args });
-      await page.exposeFunction('cardCall', (params: object) => old('tools/call', params));
+      const chat = 'https://chat.invalid/';
+      await page.route(`${chat}**`, async (route) => {
+        const asked = route.request();
+        if (asked.method() === 'POST') {
+          await route.fulfill({ json: await old('tools/call', asked.postDataJSON() as object) });
+          return;
+        }
+        await route.fulfill({
+          contentType: 'text/html',
+          body: '<!DOCTYPE html><meta name="viewport" content="width=device-width"><iframe sandbox="allow-scripts" style="width:100%;height:600px"></iframe>',
+        });
+      });
       const reopen = async () => {
-        await page.setContent(
-          '<meta name="viewport" content="width=device-width"><iframe sandbox="allow-scripts" style="width:100%;height:600px">',
-        );
+        await page.goto(chat);
         await page.evaluate(
           ({ html, result }) => {
             const frame = document.querySelector('iframe')!;
             const post = (m: object) =>
               frame.contentWindow!.postMessage({ jsonrpc: '2.0', ...m }, '*');
-            const { cardCall } = window as unknown as { cardCall(p: unknown): Promise<object> };
+            const cardCall = async (body: unknown) =>
+              (await (
+                await fetch('/call', { method: 'POST', body: JSON.stringify(body) })
+              ).json()) as object;
             window.addEventListener('message', (e: MessageEvent) => {
               if (e.source !== frame.contentWindow) return;
               const { id, method, params } = e.data as {
