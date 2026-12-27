@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { FixedClock } from '@buhuchet/adapters';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
-import { UI_TEXTS } from '@buhuchet/domain';
+import { AI_RATE_PER_MINUTE, UI_TEXTS } from '@buhuchet/domain';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../testing';
@@ -569,7 +569,7 @@ describe.skipIf(!databaseAvailable())('Одобрение ИИ в чате', () 
     expect(cardOf((await call({}, { caps: {} })).result!)).toMatchObject({ kind: 'info' });
     const ids = card.rows.map((r) => r.id);
     await admin().delete(schema.rateLimits);
-    for (let i = 0; i < 30; i += 1) await press(card.key, 'look');
+    for (let i = 0; i < AI_RATE_PER_MINUTE; i += 1) await press(card.key, 'look');
     expect(cardOf(await press(card.key, 'accept', ids))).toMatchObject({ kind: 'retry' });
     expect(await titles()).toEqual([]);
     await admin().delete(schema.rateLimits);
