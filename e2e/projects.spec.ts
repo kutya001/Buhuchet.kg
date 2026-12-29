@@ -555,4 +555,83 @@ test.describe('Этап 2: проекты контрагентов', () => {
       })
       .toEqual(['cancelled', 0]);
   });
+
+  test('(228) клиент заплатил снова после возврата по проекту: удалить возврат нельзя, уменьшить — не ниже излишка', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await asOwner(page.request, baseURL);
+    const word = uniqueWord('Повтор');
+    const cp = await newContractor(page.request, origin, {
+      name: `ОсОО «${word}»`,
+      tariffAmount: 0,
+    });
+    const me = (await (await page.request.get('/api/auth/me')).json()) as {
+      employee: { id: string } | null;
+    };
+    const send = async (path: string, data: Record<string, unknown>) => {
+      const res = await page.request.post(path, { headers: { origin }, data });
+      expect(res.status()).toBe(201);
+      return (await res.json()) as { id: string };
+    };
+    const name = `Сопровождение ${word}`;
+    const { id } = await send('/api/projects', {
+      contractorId: cp.id,
+      status: 'in_progress',
+      name,
+      startsOn: '2026-10-01',
+      endsOn: '2099-12-31',
+      description: '',
+      plan: 1_000_000,
+      members: [me.employee!.id],
+      lead: me.employee!.id,
+      works: [],
+    });
+    // Получено 10 000, вернули 5 000, заплатили ещё 3 000: без возврата было бы 13 000 из 10 000.
+    await send(`/api/projects/${id}/payments`, { amount: 1_000_000, date: '2026-10-15' });
+    await send(`/api/projects/${id}/refund`, {
+      amount: 500_000,
+      date: '2026-10-16',
+      note: 'Вернули часть',
+    });
+    await send(`/api/projects/${id}/payments`, { amount: 300_000, date: '2026-10-17' });
+
+    const card = await openProject(page, isMobile, name);
+    await cardTab(page, card, isMobile, 'Оплаты');
+    await card.locator('[data-pt-row]').filter({ hasText: 'возврат' }).click();
+    const win = page.getByRole('dialog').filter({ has: page.locator('[data-pt-window]') });
+    await win.locator('[data-fin-more]').click();
+    await page.getByRole('menuitem', { name: 'Удалить' }).click();
+    const blocked = page
+      .getByRole('dialog')
+      .filter({ has: page.locator('[data-pt-delete-blocked]') });
+    await expect(blocked).toContainText('Удалить нельзя');
+    await expect(blocked).toContainText(
+      /«Получено» станет 13\s000\sсом при стоимости проекта 10\s000\sсом/,
+    );
+    await blocked.getByRole('button', { name: 'Понятно' }).click();
+    await expect(blocked).toBeHidden();
+
+    await win.locator('[data-fin-more]').click();
+    await page.getByRole('menuitem', { name: 'Изменить' }).click();
+    const edit = page.getByRole('dialog').filter({ has: page.locator('[data-pt-edit]') });
+    await edit.locator('[data-pt-amount]').fill('2999');
+    await edit.locator('[data-pt-ok]').click();
+    await expect(edit).toContainText(/Возврат не меньше 3\s000\sсом/);
+    await edit.locator('[data-pt-amount]').fill('3000');
+    await edit.locator('[data-pt-reason]').fill('Вернули меньше');
+    await edit.locator('[data-pt-ok]').click();
+    await expect(edit).toBeHidden();
+    await expect
+      .poll(
+        async () =>
+          (
+            (await (await page.request.get(`/api/projects/${id}`)).json()) as {
+              money: { paid: number } | null;
+            }
+          ).money?.paid,
+      )
+      .toBe(1_000_000);
+  });
 });

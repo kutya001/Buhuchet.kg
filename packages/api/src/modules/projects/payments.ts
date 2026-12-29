@@ -339,6 +339,7 @@ export function projectPaymentWindowHandler(
         locks: { edit, del },
         moved: await movedMarks(tx, 'pt', p, trancheWhere(subject)),
         max: limit ? Math.max(0, limit.max) : null,
+        min: Math.min(amount, limit?.min ?? 0),
         files,
         today: todayOf(deps),
         history: historyOut(id, historyFilesSeen(card.history, filesSeen)),

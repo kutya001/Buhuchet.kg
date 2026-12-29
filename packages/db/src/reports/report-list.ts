@@ -2032,6 +2032,10 @@ export async function getReportCard(
       assignmentNote: assignments.note,
       assignmentEnded: assignments.endedOn,
       placeId: reports.placeId,
+      // Ставки для «Почему не требуется»: у «Разового отчёта» назначения нет — берётся действующее того же вида.
+      naEnRates: sql<
+        AssignmentRate['enRates']
+      >`coalesce(${assignments.enRates}, (select a0.en_rates from assignments a0 where ${reports.assignmentId} is null and a0.contractor_id = ${reports.contractorId} and a0.report_type_code = ${reports.reportTypeCode} and a0.ended_on is null))`,
       ip: sql<boolean>`exists (select 1 from ${ownershipForms} f where f.code = ${contractors.formCode} and f.declaration_for = 'ip')`,
     },
     texts,
@@ -2107,7 +2111,7 @@ export async function getReportCard(
     enZeroIp({
       typeCode: base.type.code,
       ip: Boolean(r.ip),
-      enRates: (r.assignmentEnRates as AssignmentRate['enRates']) ?? [],
+      enRates: (r.naEnRates as AssignmentRate['enRates']) ?? [],
     })
       ? translate(o.t)('report.na.en0')
       : '';

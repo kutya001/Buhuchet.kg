@@ -404,7 +404,7 @@ export interface ProjectPaymentEditInput {
 /**
  * «Сохранить» в окне «Изменить: оплата по проекту» (прототип opEditDlg с `pt`): сумма больше нуля и при
  * заданной стоимости — не больше неё без остальных траншей (`opMax`), у возврата — не больше полученного
- * вместе с ним; дата не позже сегодняшней, причина — если меняются сумма или дата. Уменьшить оплату так,
+ * вместе с ним и не меньше излишка над стоимостью (О-125); дата не позже сегодняшней, причина — если меняются сумма или дата. Уменьшить оплату так,
  * что «Получено» станет меньше нуля, нельзя (docs/deviations.md п. Ф-4). Любое изменение ставит
  * «изменён».
  */
@@ -433,6 +433,11 @@ export async function editProjectPayment(
   });
   if (limit && input.amount > limit.max)
     throw new MoneyRefusedError(limit.code, 400, 'amount', limit.params);
+  // Прежняя сумма проходит: примечание и дату правят и там, где «Получено» уже больше стоимости.
+  if (limit?.min && input.amount < Math.min(limit.min, amount0))
+    throw new MoneyRefusedError('op_project_back_min', 400, 'amount', {
+      min: formatSomWithUnit(Math.min(limit.min, amount0)),
+    });
   // ОТКЛОНЕНИЕ: docs/deviations.md#Ф-4 — «Получено» не уходит ниже нуля.
   if (!payment.back && paid - amount0 + input.amount < 0)
     throw refuse('project_paid_negative', 409, 'amount');
@@ -473,7 +478,7 @@ export async function editProjectPayment(
 /**
  * «Удалить» транш (прототип opDelDlg с `pt`): отметка с причиной, «получено» по проекту уменьшится (у
  * возврата — увеличится). Оплату, без которой «Получено» станет меньше нуля, не удаляют, пока есть
- * возврат (docs/deviations.md п. Ф-4).
+ * возврат (docs/deviations.md п. Ф-4), а возврат — если «Получено» станет больше стоимости (О-125).
  */
 export async function deleteProjectPayment(
   tx: Tx,
@@ -485,9 +490,16 @@ export async function deleteProjectPayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
+  const paid = await projectPaid(tx, project.id);
+  const amount = Number(payment.amount);
   // ОТКЛОНЕНИЕ: docs/deviations.md#Ф-4
-  if (!payment.back && (await projectPaid(tx, project.id)) - Number(payment.amount) < 0)
-    throw refuse('project_paid_negative', 409);
+  if (!payment.back && paid - amount < 0) throw refuse('project_paid_negative', 409);
+  // После возврата клиент заплатил снова: без возврата «Получено» стало бы больше стоимости (прототип v228 `opDelDlg`).
+  if (payment.back && project.plan !== null && paid + amount > Number(project.plan))
+    throw new MoneyRefusedError('project_back_delete_over', 409, undefined, {
+      paid: formatSomWithUnit(paid + amount),
+      amount: formatSomWithUnit(Number(project.plan)),
+    });
   await tx
     .update(projectPayments)
     .set({

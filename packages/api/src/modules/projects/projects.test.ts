@@ -909,7 +909,12 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
     const win = await get(chief, `/api/project-payments/${r}`, (x) =>
       ProjectPaymentWindow.parse(x),
     );
-    expect(win).toMatchObject({ back: true, max: som(10_000), project: { paid: som(6_000) } });
+    expect(win).toMatchObject({
+      back: true,
+      max: som(10_000),
+      min: 0,
+      project: { paid: som(6_000) },
+    });
     expect(
       await refused(
         await call('PUT', `/api/project-payments/${r}`, chief, {
@@ -929,6 +934,39 @@ describe.skipIf(!databaseAvailable())('Проекты контрагентов �
         409,
       ),
     ).toBe('project_paid_negative');
+    // Клиент заплатил снова (версия 228): окно знает нижний предел, прямые запросы получают отказ.
+    const again = await expectStatus(
+      await call('POST', `/api/projects/${id}/payments`, chief, {
+        amount: som(21_000),
+        date: '2026-10-17',
+      }),
+      201,
+    );
+    const { id: extra } = (await again.json()) as { id: string };
+    expect(
+      await get(chief, `/api/project-payments/${r}`, (x) => ProjectPaymentWindow.parse(x)),
+    ).toMatchObject({ min: som(1_000), project: { paid: som(27_000) } });
+    expect(
+      await refused(
+        await call('PUT', `/api/project-payments/${r}`, chief, {
+          version: 1,
+          amount: som(999),
+          date: '2026-10-16',
+          reason: 'x',
+        }),
+        400,
+      ),
+    ).toBe('op_project_back_min');
+    expect(
+      await refused(
+        await call('POST', `/api/project-payments/${r}/delete`, chief, { reason: 'Ошибка' }),
+        409,
+      ),
+    ).toBe('project_back_delete_over');
+    await expectStatus(
+      await call('POST', `/api/project-payments/${extra}/delete`, chief, { reason: 'Ошибка' }),
+      200,
+    );
     // Журнал «Финансовых операций»: «Возврат по проекту» с минусом, итог вкладки — за вычетом возврата.
     await features(f.a.orgId, { ...ON, finops: true });
     try {

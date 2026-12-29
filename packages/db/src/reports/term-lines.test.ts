@@ -19,6 +19,7 @@ import {
   changeReportTerm,
   createAssignment,
   createDueReports,
+  createManualReport,
   createMonthReports,
   placePastReports,
   ReportStateError,
@@ -340,6 +341,63 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
       inA((tx) => getReportCard(tx, id, { t, today: TODAY, scope: undefined }));
     expect((await cardOf(zeroLines[0]!.id))?.naWhy).toBe('ЕН 0 %');
     expect((await cardOf(otherLines[0]!.id))?.naWhy).toBe('');
+  });
+
+  it('ЕН 0 %: «Разовый отчёт» — сразу «Не требуется» с пояснением; у другой ставки и у ОсОО — «К сдаче» (О-125)', async () => {
+    const t = (key: string) => (key === 'report.na.en0' ? 'ЕН 0 %' : key);
+    const manual = async (
+      inn: string,
+      code: string | null,
+      patch: Partial<ContractorFields> = {},
+    ) => {
+      const made = await inA(async (tx) => {
+        const contractorId = await createContractor(
+          tx,
+          a.orgId,
+          fields({ name: `Разовый ${inn}`, inn, regimeCode: 'РЕЖ-03', ...patch }),
+          null,
+        );
+        if (code)
+          await createAssignment(
+            tx,
+            {
+              ...input({ enRates: [{ code, variant: null }] }),
+              contractorId,
+              reportTypeCode: 'enq',
+            },
+            ctx,
+          );
+        return createManualReport(
+          tx,
+          {
+            contractorId,
+            reportTypeCode: 'enq',
+            month: '2025-04-01',
+            eventDate: null,
+            due: '2025-07-21',
+            reasonCode: 'ПРЧ-001',
+            reasonName: 'Пропущен',
+          },
+          { today: TODAY, scope: undefined },
+        );
+      });
+      const steps = await inA((tx) =>
+        tx
+          .select({ from: statusHistory.fromStatus, to: statusHistory.toStatus })
+          .from(statusHistory)
+          .where(eq(statusHistory.entityId, made.id)),
+      );
+      expect(steps).toEqual([{ from: null, to: made.status }]);
+      const card = await inA((tx) =>
+        getReportCard(tx, made.id, { t, today: TODAY, scope: undefined }),
+      );
+      return [made.status, card!.naWhy];
+    };
+    expect(await manual('20304199000131', 'ЕНС-15')).toEqual(['not_required', 'ЕН 0 %']);
+    expect(await manual('20304199000132', 'ЕНС-04')).toEqual(['todo', '']);
+    expect(await manual('02510199910132', 'ЕНС-15', { formCode: 'ФС-01' })).toEqual(['todo', '']);
+    // Вид не назначен: ставки нет — обычный отчёт.
+    expect(await manual('20304199000133', null)).toEqual(['todo', '']);
   });
 
   it('ЕН 0 %: отчёты за прошлые периоды — тоже «Не требуется», а отмеченные при назначении — «Сдан»', async () => {
