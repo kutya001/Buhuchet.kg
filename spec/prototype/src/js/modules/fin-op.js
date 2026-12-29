@@ -102,7 +102,7 @@ function opMax(d){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)],a=opAmt(d);
   if(k==='bonus'||k==='refund')return {max:a+c.free,msg:`Свободный остаток контрагента ${som(c.free)}: сумма может быть не больше ${som(a+c.free)}`};
   if(k==='xfer')return {max:orgHeld(c)+a,msg:`На счёте организации по этому контрагенту ${som(orgHeld(c))}: перевод может быть не больше ${som(orgHeld(c)+a)}`};
   if(k==='fee'&&x.back)return {max:Math.min(c.feeAdv+a,feeAccBal(x.to||'org',x)),msg:`Возврат не больше аванса и остатка на счёте: ${som(Math.min(c.feeAdv+a,feeAccBal(x.to||'org',x)))}`};
-  if(k==='sp'&&x.back){const mx=svcPaid(d.own)+a;return {max:mx,msg:`Возврат не больше полученного по услуге: ${som(mx)}`}}
+  if(k==='sp'&&x.back){const mx=svcPaid(d.own)+a,mn=feeR2(mx-d.own.amount);return {min:mn,minMsg:`Возврат не меньше ${som(mn)}: иначе «Получено» станет больше стоимости услуги. Сначала уменьшите или удалите оплату по ней`,max:mx,msg:`Возврат не больше полученного по услуге: ${som(mx)}`}}
   if(k==='pt'&&d.ref.back){const mx=projPaid(d.own)+a;return {max:mx,msg:`Возврат не больше полученного по проекту: ${som(mx)}`}}
   if(k==='pt'&&d.own.plan){const mx=d.own.plan-(projPaid(d.own)-a);return {max:mx,msg:`Больше планируемой стоимости проекта: транш может быть не больше ${som(mx)}`}}
   if(k==='sp'){const mx=d.own.amount-(svcPaid(d.own)-a);return {max:mx,msg:`Больше стоимости услуги: оплата может быть не больше ${som(mx)}`}}
@@ -131,7 +131,7 @@ function opEditDlg(d){const k=opKind(d),x=d.ref;const L=opLock(d,'edit');if(L)re
       if(acc&&acc!==x.holder)ch.push(`счёт: ${accName(x.holder)} → ${accName(acc)}`);
       const files=[...$('#oe-f',el).files].map(f=>f.name),nch=note!==note0;
       const pp=k==='pay'&&!partPayOn()&&n<a0-0.001&&(()=>{const r=REPORTS.find(y=>y.id===x.report);if(!r||!(r.sum>0)||schedule(r).length>1)return false;const np=r.paid-a0+n;return np>0.001&&np<r.sum-0.001})();
-      const ok=[setErr(el,'oe-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':lim.max!=null&&n>lim.max+0.001?lim.msg:pp?PARTPAY_ERR:k==='corr'&&s1-s0<-0.001&&s0-s1>c.avail+0.001?`Уменьшить остаток можно не больше чем на ${som(c.avail)}: столько денег контрагента не потрачено`:''),
+      const ok=[setErr(el,'oe-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':lim.max!=null&&n>lim.max+0.001?lim.msg:lim.min>0&&n<lim.min-0.001?lim.minMsg:pp?PARTPAY_ERR:k==='corr'&&s1-s0<-0.001&&s0-s1>c.avail+0.001?`Уменьшить остаток можно не больше чем на ${som(c.avail)}: столько денег контрагента не потрачено`:''),
         setErr(el,'oe-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':(['pay','bonus','refund'].includes(k)||x.back)&&CLOSED.has(ym(dt))?'Этот месяц закрыт: перенести операцию в него нельзя':''),
         setErr(el,'oe-why',ch.length&&!why?'Укажите причину: меняется '+ch.map(s=>s.split(/[ :]/)[0]).join(', '):'')].every(Boolean);if(!ok)return;
       if(!ch.length&&!nch&&!files.length){m.close();return toast('Без изменений')}
@@ -148,17 +148,20 @@ function inBlock(o,newTax){const c=CPM[o.cp];const need=o.amount-newTax-c.avail;
   return {min:Math.max(0,o.amount-c.avail),html:`<table class="mini"><thead><tr><th>Оплата налога</th><th>Дата</th><th class="num">Сумма</th></tr></thead><tbody>${pays.map(p=>{const r=REPORTS.find(y=>y.id===p.report);return `<tr class="clk" data-opw="op:${p.id}"><td>${r?esc(repTitle(r)+' · '+r.plabel):esc(p.note||'—')}</td><td>${fmtD(p.date)}</td><td class="num">${fmtM(p.amount)}</td></tr>`}).join('')}</tbody></table>`}}
 function opDelDlg(d){const L=opLock(d,'del');if(L)return toast(L,'lock',true);const v=opView(d),k=v.k,x=d.ref,c=v.c;
   const blk=k==='in'?inBlock(x,0):null;const neg=k==='corr'&&x.amount>0&&x.amount>c.avail+0.001;
+  // Возврат по услуге удалить нельзя, если после него клиент заплатил снова: «Получено» стало бы больше стоимости
+  const ov=k==='sp'&&x.back&&svcPaid(d.own)+x.amount>d.own.amount+0.001;
   const T_=x.back&&['fee','sp'].includes(k)?['Удалить возврат?','Удалить','Возврат удалён']:{bonus:['Отменить списание в бонус?','Отменить списание','Списание отменено'],refund:['Отменить возврат контрагенту?','Отменить возврат','Возврат отменён']}[k]||['Удалить операцию?','Удалить','Операция удалена'];
   const fa=k==='in'?(x.feeAlloc||[]).reduce((a,y)=>a+y.a,0):0;
   const cons=({in:()=>`Деньги уйдут из остатка контрагента${(x.alloc||[]).length?', отчёты из детализации снова будут ждать денег':''}.${fa?` Оплата за обслуживание из этого поступления (${som(fa)}) тоже удалится, долг пересчитается.`:''}`,
     pay:()=>`Сумма вернётся в остаток контрагента, статус оплаты ${v.rep?'отчёта '+esc(T[v.rep.t].short+' · '+v.rep.plabel):'отчёта'} пересчитается.`,bonus:()=>`Сумма вернётся в свободный остаток контрагента, бонус сотрудника ${esc(empName(x.holder))} уменьшится.`,refund:()=>'Сумма вернётся в свободный остаток контрагента.',
     xfer:()=>'Деньги вернутся на счёт организации.',corr:()=>'Остаток контрагента пересчитается.',fee:()=>x.back?'Сумма вернётся в аванс контрагента за обслуживание.':fpAlloc(x).length?`Долг за обслуживание за ${esc(fpAlloc(x).map(y=>ymLabel(y.m)).join(', '))} пересчитается.`:'Аванс за обслуживание уменьшится.',pt:()=>d.ref.back?'«Получено» по проекту увеличится, остаток к получению уменьшится.':'«Получено» по проекту уменьшится.',sp:()=>x.back?'«Получено» по услуге увеличится, бонус сотрудникам пересчитается.':'Статус оплаты услуги пересчитается.'+((d.own&&d.own.bonus||[]).length?' Если услуга перестанет быть оплаченной полностью, бонус сотрудникам по ней вернётся в ожидание.':''),
     svc:()=>{const ps=x.pays.filter(p=>!p.del);return ps.length?`Оплаты по ней (${ps.length} на ${som(sumPays(ps))}) тоже уйдут из итогов.`:''}}[k]||(()=>''))();
-  openModal({form:true,render:()=>({title:blk||neg?'Удалить нельзя':T_[0],sub:`${esc(v.label)} · ${esc(c.name)} · ${som(v.amount)} от ${fmtD(v.date)}`,
+  openModal({form:true,render:()=>({title:blk||neg||ov?'Удалить нельзя':T_[0],sub:`${esc(v.label)} · ${esc(c.name)} · ${som(v.amount)} от ${fmtD(v.date)}`,
     body:blk?`<div class="note warn">${ic('lock')}<span>Из этого поступления уже оплачены налоги: не потрачено только ${som(c.avail)} из ${som(x.amount)}. Сначала измените или удалите оплату налога:</span></div>${blk.html}`
       :neg?`<div class="note warn">${ic('lock')}<span>Эти деньги уже потрачены: на счёте контрагента ${som(c.avail)}. Сначала измените или удалите оплату налога.</span></div>`
+      :ov?`<div class="note warn">${ic('lock')}<span>После возврата клиент заплатил снова: без возврата «Получено» станет ${som(svcPaid(d.own)+x.amount)} при стоимости услуги ${som(d.own.amount)}. Сначала измените или удалите лишнюю оплату.</span></div>`
       :`${k==='bonus'||k==='refund'?`<p style="margin:0">${T_[1]} на ${som(v.amount)}?</p>`:''}<div class="note">${ic('history')}<span>${cons} Запись останется в журнале с отметкой «Удалена».</span></div>${fld('Причина',`<textarea class="inp" id="od-why" style="min-height:64px" placeholder="Например: внесли по ошибке"></textarea>`,{req:true,full:true,id:'od-why'})}`,
-    foot:blk||neg?'<button class="btn cta" data-close>Понятно</button>':`<button class="btn ghost" data-close>Отмена</button><button class="btn danger" id="od-ok">${ic(k==='bonus'||k==='refund'?'history':'trash','sm')}${T_[1]}</button>`,
+    foot:blk||neg||ov?'<button class="btn cta" data-close>Понятно</button>':`<button class="btn ghost" data-close>Отмена</button><button class="btn danger" id="od-ok">${ic(k==='bonus'||k==='refund'?'history':'trash','sm')}${T_[1]}</button>`,
     mount(el,m){if(!$('#od-ok',el))return;$('#od-ok',el).onclick=()=>{const why=val(el,'od-why');if(!setErr(el,'od-why',why?'':'Укажите причину'))return;const mk={at:nowStamp(),by:S.me,why};
       if(d.src==='op'){x.kind=k+'_x';x.xAt=mk.at;x.xBy=S.me;x.xWhy=why;x.xDel=1;
         if(k==='pay'){const r=REPORTS.find(y=>y.id===x.report);if(r)r.paid=Math.max(0,Math.round((r.paid-x.amount)*100)/100)}
