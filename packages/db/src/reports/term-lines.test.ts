@@ -5,7 +5,7 @@ import { createContractor, type ContractorFields } from '../contractors/contract
 import { readHistory } from '../history';
 import { payReport } from '../money/money-tax';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { reports, statusHistory } from '../schema';
+import { contractorPlaces, reports, statusHistory } from '../schema';
 import { getReportCard } from './report-list';
 import { readSpecJson } from '../spec-data';
 import { seedPermissions, seedRoleTemplates } from '../seed';
@@ -20,6 +20,7 @@ import {
   createAssignment,
   createDueReports,
   createMonthReports,
+  placePastReports,
   ReportStateError,
   TermLineExistsError,
   updateAssignment,
@@ -408,6 +409,32 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
         createMonthReports(tx, { contractorId: x.cp, months: ['2026-04'], today: TODAY }),
       );
       expect((await past(x.cp)).map((l) => l.status)).toEqual([status]);
+
+      const place = { from: '2026-04' as const, to: null, types: ['enq'] };
+      const placeId = await inA(async (tx) => {
+        const [row] = await tx
+          .insert(contractorPlaces)
+          .values({
+            orgId: a.orgId,
+            contractorId: x.cp,
+            taxOfficeCode: 'ugns-bishkek-perv',
+            fromMonth: '2026-04-01',
+            reportTypes: ['enq'],
+            createdBy: a.ownerUserId,
+          })
+          .returning({ id: contractorPlaces.id });
+        await placePastReports(tx, {
+          contractorId: x.cp,
+          placeId: row!.id,
+          place,
+          today: TODAY,
+          create: { placeId: row!.id, reason: 'За прошлый период по месту учёта' },
+        });
+        return row!.id;
+      });
+      const byPlace = (await past(x.cp)).filter((l) => l.placeId === placeId);
+      expect(byPlace.length).toBeGreaterThan(0);
+      expect(byPlace.every((l) => l.status === status)).toBe(true);
     }
   });
 

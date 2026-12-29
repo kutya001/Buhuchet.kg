@@ -883,7 +883,8 @@ export async function editServicePayment(
   });
   if (limit && input.amount > limit.max)
     throw new MoneyRefusedError(limit.code, 400, 'amount', limit.params);
-  if (limit?.min && input.amount < limit.min)
+  // Прежняя сумма проходит: примечание и дату правят и там, где «Получено» уже больше стоимости.
+  if (limit?.min && input.amount < Math.min(limit.min, amount0))
     throw new MoneyRefusedError('op_service_back_min', 400, 'amount', {
       min: formatSomWithUnit(limit.min),
     });

@@ -351,6 +351,16 @@ describe.skipIf(!databaseAvailable())(
         const del = await refused(await drop(refundId), 409);
         expect(del.code).toBe('service_back_delete_over');
         expect((await serviceCard(id)).paid).toBe(som(800));
+        // Излишек, накопленный до этой правки: примечание при прежней сумме сохраняется.
+        const cost = (amount: number) =>
+          f.t.admin.db
+            .update(schema.oneOffServices)
+            .set({ amount: amount })
+            .where(eq(schema.oneOffServices.id, id));
+        await cost(som(700));
+        expect((await w()).min).toBe(som(600));
+        await ok(await edit(som(500)));
+        await cost(som(1_000));
         // Ровно до стоимости — можно; лишней оплаты нет — возврат удаляется.
         await ok(await edit(som(300)));
         expect((await serviceCard(id)).paid).toBe(som(1_000));

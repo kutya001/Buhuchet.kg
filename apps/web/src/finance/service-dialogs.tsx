@@ -859,7 +859,7 @@ export function ServicePaymentEditDialog({
           max: formatSomWithUnit(p.max),
         }),
       });
-    if (n < p.min)
+    if (n < Math.min(p.min, p.amount))
       return setErrors({ amount: t('err.op_service_back_min', { min: formatSomWithUnit(p.min) }) });
     if (!date) return setErrors({ date: t('fin.edit.date_required') });
     if (date > p.today) return setErrors({ date: t('fin.edit.date_future') });
