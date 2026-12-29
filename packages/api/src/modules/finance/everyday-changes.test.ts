@@ -319,6 +319,57 @@ describe.skipIf(!databaseAvailable())(
           ).code,
         ).toBe('service_paid_negative');
       });
+
+      it('услуга: после возврата клиент заплатил снова — возврат не удалить и не уменьшить ниже излишка', async () => {
+        const cp = await contractor('Услуга оплачена снова');
+        const id = await service(cp, som(1_000));
+        await servicePay(id, som(1_000));
+        const refundId = await post(`/api/one-off-services/${id}/refunds`, {
+          amount: som(500),
+          date: DAY,
+          reason: 'часть работы не сделана',
+        });
+        const again = await servicePay(id, som(300));
+        const path = `/api/one-off-service-payments/${refundId}`;
+        const w = async () => ServicePaymentWindow.parse(await ok(await call('GET', path, owner)));
+        const edit = async (amount: number) => {
+          const { version } = await w();
+          return apiRequest(f.app, 'PUT', path, owner, {
+            version,
+            amount,
+            date: DAY,
+            reason: 'ошиблись суммой',
+          });
+        };
+        const drop = (payId: string) =>
+          call('POST', `/api/one-off-service-payments/${payId}/delete`, owner, {
+            reason: 'ошибка',
+          });
+        expect((await w()).min).toBe(som(300));
+        const low = await refused(await edit(som(299)), 400);
+        expect(low).toMatchObject({ code: 'op_service_back_min', details: { field: 'amount' } });
+        const del = await refused(await drop(refundId), 409);
+        expect(del.code).toBe('service_back_delete_over');
+        expect((await serviceCard(id)).paid).toBe(som(800));
+        // Излишек, накопленный до этой правки: примечание при прежней сумме сохраняется.
+        const cost = (amount: number) =>
+          f.t.admin.db
+            .update(schema.oneOffServices)
+            .set({ amount: amount })
+            .where(eq(schema.oneOffServices.id, id));
+        await cost(som(700));
+        expect((await w()).min).toBe(som(600));
+        await ok(await edit(som(500)));
+        await cost(som(1_000));
+        // Ровно до стоимости — можно; лишней оплаты нет — возврат удаляется.
+        await ok(await edit(som(300)));
+        expect((await serviceCard(id)).paid).toBe(som(1_000));
+        await ok(await drop(again));
+        expect((await w()).min).toBe(0);
+        await ok(await drop(refundId));
+        const card = await serviceCard(id);
+        expect([card.status, card.paid]).toEqual(['paid', som(1_000)]);
+      });
     });
 
     describe('П1: деньги от контрагента в архиве', () => {

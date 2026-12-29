@@ -421,6 +421,9 @@ export function assignmentRule(
   );
 }
 
+/** Форма собственности контрагента — ИП: для правила «ЕН 0 %» (`enZeroIp`). */
+const IP_FORM = sql<boolean>`${ownershipForms.declarationFor} = 'ip'`;
+
 /** Поля нового отчёта по правилу и периоду. */
 function reportValues(
   rule: EffectiveRule,
@@ -572,7 +575,7 @@ export async function createDueReports(
     .select({
       a: assignments,
       contractorResponsible: contractors.responsibleEmployeeId,
-      ip: sql<boolean>`${ownershipForms.declarationFor} = 'ip'`,
+      ip: IP_FORM,
     })
     .from(assignments)
     .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
@@ -841,9 +844,14 @@ export async function createMonthReports(
   // Без блокировки назначений: контрагент уже взят FOR UPDATE (`changeService`), а правка назначения
   // сначала ждёт контрагента.
   const rows = await tx
-    .select({ a: assignments, contractorResponsible: contractors.responsibleEmployeeId })
+    .select({
+      a: assignments,
+      contractorResponsible: contractors.responsibleEmployeeId,
+      ip: IP_FORM,
+    })
     .from(assignments)
     .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
+    .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
     .innerJoin(reportTypes, eq(reportTypes.code, assignments.reportTypeCode))
     .where(
       and(
@@ -863,7 +871,7 @@ export async function createMonthReports(
     placesOf(tx, [contractorId]),
   ]);
   const own = places.get(contractorId) ?? [];
-  const values = rows.flatMap(({ a, contractorResponsible }) => {
+  const values = rows.flatMap(({ a, contractorResponsible, ip }) => {
     const rule = assignmentRule(
       types.get(a.reportTypeCode)!,
       a,
@@ -885,6 +893,7 @@ export async function createMonthReports(
             responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
             fixedAmount: a.fixedAmount,
             placeId,
+            enZero: enZeroIp({ typeCode: a.reportTypeCode, ip, enRates: a.enRates }),
           }),
         ),
       );
@@ -924,9 +933,14 @@ export async function placePastReports(
   const { contractorId, place, today } = options;
   if (place.types.length === 0) return [];
   const rows = await tx
-    .select({ a: assignments, contractorResponsible: contractors.responsibleEmployeeId })
+    .select({
+      a: assignments,
+      contractorResponsible: contractors.responsibleEmployeeId,
+      ip: IP_FORM,
+    })
     .from(assignments)
     .innerJoin(contractors, eq(contractors.id, assignments.contractorId))
+    .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
     .innerJoin(reportTypes, eq(reportTypes.code, assignments.reportTypeCode))
     .where(
       and(
@@ -960,7 +974,7 @@ export async function placePastReports(
   const has = new Set(existing.map((r) => `${r.code}|${r.start}`));
   const served = periods.get(contractorId) ?? [];
   const items: (PlacePastItem & { value: PgInsertValue<typeof reports> })[] = [];
-  for (const { a, contractorResponsible } of rows) {
+  for (const { a, contractorResponsible, ip } of rows) {
     const info = types.get(a.reportTypeCode);
     if (!info) continue;
     const rule = assignmentRule(
@@ -993,6 +1007,7 @@ export async function placePastReports(
         responsibleEmployeeId: a.responsibleEmployeeId ?? contractorResponsible,
         fixedAmount: a.fixedAmount,
         placeId,
+        enZero: enZeroIp({ typeCode: a.reportTypeCode, ip, enRates: a.enRates }),
       });
       items.push({
         typeCode: a.reportTypeCode,
@@ -1265,12 +1280,22 @@ async function createPastReports(
       : pastStarts(rule, a, context.today, context.calendar)
   ).filter((start) => !context.pastBefore || start < context.pastBefore);
   if (starts.length === 0) return 0;
+  const [form] = await tx
+    .select({ ip: IP_FORM })
+    .from(contractors)
+    .innerJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
+    .where(eq(contractors.id, a.contractorId));
+  // ИП на ставке ЕН 0 % — «Не требуется» и за прошлые периоды; отметка «сданы» сильнее (прототип makeReport, asgDlg).
+  const enZero =
+    !context.mark &&
+    enZeroIp({ typeCode: a.reportTypeCode, ip: form?.ip ?? false, enRates: a.enRates });
   const values = starts.map((start) => {
     const v = reportValues(rule, start, context.calendar, {
       contractorId: a.contractorId,
       assignmentId: a.id,
       responsibleEmployeeId: context.responsible,
       fixedAmount: a.fixedAmount,
+      enZero,
     });
     if (!context.mark) return v;
     return {
@@ -1304,7 +1329,11 @@ async function createPastReports(
       inserted.map((r) => ({
         scale: 'report' as const,
         entityId: r.id,
-        toStatus: context.mark ? ('submitted' as const) : ('todo' as const),
+        toStatus: context.mark
+          ? ('submitted' as const)
+          : enZero
+            ? ('not_required' as const)
+            : ('todo' as const),
         reason: !context.mark
           ? context.texts.past
           : context.confirm

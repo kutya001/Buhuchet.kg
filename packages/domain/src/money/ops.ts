@@ -115,6 +115,8 @@ export function opLock(f: OpLockFacts, act: 'edit' | 'del'): OpLock | null {
  */
 export type OpLimit = {
   max: Tyiyn;
+  /** Не меньше: возврат по услуге, после которого клиент заплатил снова (0 — любой). */
+  min?: Tyiyn;
   code:
     | 'op_pay_over'
     | 'op_free_over'
@@ -161,7 +163,9 @@ export function opAmountLimit(
   }
   if (kind === 'sp' && m.service?.back) {
     const max = m.service.paid + current;
-    return { max, code: 'op_service_back_over', params: { max: som(max) } };
+    // Клиент после возврата заплатил снова: меньший возврат поднял бы «Получено» выше стоимости (прототип v227 `opMax`).
+    const min = Math.max(0, max - m.service.amount);
+    return { max, min, code: 'op_service_back_over', params: { max: som(max) } };
   }
   if (kind === 'sp' && m.service) {
     const max = m.service.amount - (m.service.paid - current);

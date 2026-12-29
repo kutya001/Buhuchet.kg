@@ -883,6 +883,11 @@ export async function editServicePayment(
   });
   if (limit && input.amount > limit.max)
     throw new MoneyRefusedError(limit.code, 400, 'amount', limit.params);
+  // Прежняя сумма проходит: примечание и дату правят и там, где «Получено» уже больше стоимости.
+  if (limit?.min && input.amount < Math.min(limit.min, amount0))
+    throw new MoneyRefusedError('op_service_back_min', 400, 'amount', {
+      min: formatSomWithUnit(limit.min),
+    });
   if (input.date > ctx.today) throw refuse('money_date_future', 400, 'date');
   if (
     closesWithMonth('sp', payment.back) &&
@@ -935,8 +940,14 @@ export async function deleteServicePayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
-  if (!payment.back && (await paidOf(tx, service.id)) < Number(payment.amount))
-    throw refuse('service_paid_negative', 409);
+  const paid = await paidOf(tx, service.id);
+  if (!payment.back && paid < Number(payment.amount)) throw refuse('service_paid_negative', 409);
+  // После возврата клиент заплатил снова: без возврата «Получено» стало бы больше стоимости (прототип v227 `opDelDlg`).
+  if (payment.back && paid + Number(payment.amount) > Number(service.amount))
+    throw new MoneyRefusedError('service_back_delete_over', 409, undefined, {
+      paid: formatSomWithUnit(paid + Number(payment.amount)),
+      amount: formatSomWithUnit(Number(service.amount)),
+    });
   await tx
     .update(oneOffServicePayments)
     .set({

@@ -778,6 +778,8 @@ export const ServicePaymentWindow = z.object({
   moved: MovedMarks,
   /** «Изменить»: сумма не больше этого (прототип `opMax` для `sp`). */
   max: Tyiyn,
+  /** Не меньше этого: у возврата, после которого клиент заплатил снова; тогда его нельзя и удалить (0 — можно). */
+  min: Tyiyn,
   /** Сколько файлов уже приложено; null — блока «Файлы» нет. */
   files: z.number().int().nonnegative().nullable(),
   today: IsoDate,

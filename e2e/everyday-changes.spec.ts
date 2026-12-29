@@ -495,6 +495,64 @@ test.describe('Версия 223: обычные перемены без обхо
     expect((await read<{ paid: number }>(page.request, path)).paid).toBe(0);
   });
 
+  test('(227) клиент заплатил снова после возврата по услуге: удалить возврат нельзя, уменьшить — не ниже излишка', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = await asOwner(page.request, baseURL);
+    const word = uniqueWord('Повтор');
+    const name = `ОсОО «${word}»`;
+    const { id } = await plainCp(page.request, origin, name);
+    const service = await post(page.request, origin, '/api/one-off-services', {
+      contractorId: id,
+      name: `Услуга ${word}`,
+      date: today(),
+      amount: som(1000),
+      performerId: null,
+    });
+    const path = `/api/one-off-services/${service.id}`;
+    const pay = (amount: number) =>
+      post(page.request, origin, `${path}/payments`, { amount, date: today() });
+    await pay(som(1000));
+    await post(page.request, origin, `${path}/refunds`, {
+      amount: som(500),
+      date: today(),
+      reason: 'не сделали часть',
+    });
+    await pay(som(300));
+
+    await page.goto('/app/fin/proj');
+    await searchList(page, '/api/fin/journal', word);
+    await page.locator(`[data-grid] [data-id="svc:${service.id}"]`).getByText(name).first().click();
+    const work = await dialogOf(page, `Услуга ${word}`);
+    const refundMenu = async (item: string) => {
+      await stillElement(work);
+      const row = work.getByRole('row').filter({ hasText: 'возврат' });
+      await row.getByRole('button', { name: 'Действия' }).click();
+      const menu = page.getByRole('menu', { name: 'Действия' });
+      await stillElement(menu);
+      await menu.getByRole('menuitem', { name: new RegExp(`^${item}`) }).click();
+    };
+    await refundMenu('Удалить');
+    const blocked = await dialogOf(page, 'Удалить нельзя');
+    await expect(blocked).toContainText(/клиент заплатил снова/);
+    await blocked.getByRole('button', { name: 'Понятно' }).click();
+    await expect(blocked).toBeHidden();
+
+    await refundMenu('Изменить');
+    const edit = await dialogOf(page, /^Изменить:/);
+    await edit.locator('[data-svc-amount]').fill('299');
+    await edit.locator('[data-svc-ok]').click();
+    await expect(edit).toContainText(/Возврат не меньше 300/);
+    await edit.locator('[data-svc-amount]').fill('300');
+    await edit.locator('[data-svc-reason]').fill('ошиблись суммой');
+    await edit.locator('[data-svc-ok]').click();
+    await expect(edit).toBeHidden();
+    await expect
+      .poll(async () => (await read<{ paid: number }>(page.request, path)).paid)
+      .toBe(som(1000));
+  });
+
   test('(223, п. 13) проект приостанавливают с причиной и продолжают; контрагента меняют в «Изменить», пока нет оплат, после оплаты поле закрыто и прямой запрос — отказ', async ({
     page,
     baseURL,

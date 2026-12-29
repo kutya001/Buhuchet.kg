@@ -21,6 +21,7 @@ import {
   type ServicePaymentWindow,
 } from '@buhuchet/shared';
 import {
+  buttonClass,
   CheckRow,
   Field,
   FormGrid,
@@ -735,6 +736,39 @@ export function ServiceDeleteDialog({
     toast(t(pay?.back ? 'fin.back.del_done' : 'fin.del.done'), { icon: 'trash' });
   };
 
+  const sub = t('fin.del.sub', {
+    kind: t(svc ? 'files.kind.one_off_service' : pay?.back ? 'fin.back.svc' : 'fin.sp.kind'),
+    name: rec.contractor.name,
+    amount,
+    date: formatDateRu(rec.date),
+  });
+
+  // Возврат, после которого клиент заплатил снова: без него «Получено» стало бы больше стоимости.
+  if (pay?.back && pay.min > 0)
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        kind="form"
+        title={t('fin.del.title_blocked')}
+        sub={sub}
+        footer={
+          <button type="button" className={buttonClass('cta')} onClick={onClose}>
+            {t('fin.del.understood')}
+          </button>
+        }
+      >
+        <div data-svc-delete-blocked={pay.id}>
+          <Note tone="warn" icon="lock">
+            {t('err.service_back_delete_over', {
+              paid: formatSomWithUnit(pay.service.paid + pay.amount),
+              amount: formatSomWithUnit(pay.service.amount),
+            })}
+          </Note>
+        </div>
+      </Modal>
+    );
+
   return (
     <Modal
       open={open}
@@ -742,12 +776,7 @@ export function ServiceDeleteDialog({
       kind="form"
       dirty={!!reason}
       title={t(pay?.back ? 'fin.back.del_title' : 'fin.del.title')}
-      sub={t('fin.del.sub', {
-        kind: t(svc ? 'files.kind.one_off_service' : pay?.back ? 'fin.back.svc' : 'fin.sp.kind'),
-        name: rec.contractor.name,
-        amount,
-        date: formatDateRu(rec.date),
-      })}
+      sub={sub}
       footer={
         <FormFooter
           cancel={t('btn.cancel')}
@@ -830,6 +859,8 @@ export function ServicePaymentEditDialog({
           max: formatSomWithUnit(p.max),
         }),
       });
+    if (n < Math.min(p.min, p.amount))
+      return setErrors({ amount: t('err.op_service_back_min', { min: formatSomWithUnit(p.min) }) });
     if (!date) return setErrors({ date: t('fin.edit.date_required') });
     if (date > p.today) return setErrors({ date: t('fin.edit.date_future') });
     const parts: ChangedPart[] = [];
