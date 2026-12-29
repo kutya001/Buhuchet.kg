@@ -132,6 +132,16 @@ describe('предел суммы при изменении (opMax)', () => {
     ).toBe(70_000);
     expect(opAmountLimit('in', 10_000, m)).toBeNull();
   });
+  it('возврат по услуге — не больше полученного и не меньше излишка, если клиент заплатил снова', () => {
+    // Стоимость 1 000, получено 1 000 после возврата 500 и новой оплаты 500: возврат не уменьшить.
+    const back = (paid: number, current: number) =>
+      opAmountLimit('sp', current, { ...m, service: { amount: 100_000, paid, back: true } });
+    expect(back(100_000, 50_000)).toMatchObject({ max: 150_000, min: 50_000 });
+    // Доплатили только часть — уменьшить можно на оставшееся.
+    expect(back(80_000, 50_000)).toMatchObject({ max: 130_000, min: 30_000 });
+    // Новой оплаты нет — любая сумма.
+    expect(back(50_000, 50_000)).toMatchObject({ max: 100_000, min: 0 });
+  });
   it('транш — не больше планируемой стоимости без остальных траншей; без стоимости — любая сумма', () => {
     const pt = opAmountLimit('pt', 50_000, { ...m, project: { plan: 120_000, paid: 80_000 } });
     expect(pt).toMatchObject({ max: 90_000, code: 'op_project_over' });

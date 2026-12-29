@@ -811,6 +811,7 @@ export function servicePaymentWindowHandler(
         locks: { edit, del },
         moved: await movedMarks(tx, 'sp', p, serviceReadScope(subject)),
         max: Math.max(0, limit?.max ?? amount),
+        min: limit?.min ?? 0,
         files,
         today: todayOf(deps),
         history: historyOut(historyFilesSeen(card.history, filesSeen)),

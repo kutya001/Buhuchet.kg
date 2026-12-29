@@ -1,11 +1,11 @@
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from '../context';
 import { createContractor, type ContractorFields } from '../contractors/contractors';
 import { readHistory } from '../history';
 import { payReport } from '../money/money-tax';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { reports } from '../schema';
+import { reports, statusHistory } from '../schema';
 import { getReportCard } from './report-list';
 import { readSpecJson } from '../spec-data';
 import { seedPermissions, seedRoleTemplates } from '../seed';
@@ -19,6 +19,7 @@ import {
   changeReportTerm,
   createAssignment,
   createDueReports,
+  createMonthReports,
   ReportStateError,
   TermLineExistsError,
   updateAssignment,
@@ -338,6 +339,76 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
       inA((tx) => getReportCard(tx, id, { t, today: TODAY, scope: undefined }));
     expect((await cardOf(zeroLines[0]!.id))?.naWhy).toBe('ЕН 0 %');
     expect((await cardOf(otherLines[0]!.id))?.naWhy).toBe('');
+  });
+
+  it('ЕН 0 %: отчёты за прошлые периоды — тоже «Не требуется», а отмеченные при назначении — «Сдан»', async () => {
+    const add = (name: string, inn: string, code: string, patch: Partial<ContractorFields> = {}) =>
+      inA(async (tx) => {
+        const cp = await createContractor(
+          tx,
+          a.orgId,
+          fields({ name, inn, regimeCode: 'РЕЖ-03', ...patch }),
+          null,
+        );
+        return { cp, enRates: [{ code, variant: null }] };
+      });
+    const assign = (x: Awaited<ReturnType<typeof add>>, markPast: boolean, fromMonth: string) =>
+      inA((tx) =>
+        createAssignment(
+          tx,
+          {
+            ...input({ enRates: x.enRates, fromMonth }),
+            contractorId: x.cp,
+            reportTypeCode: 'enq',
+          },
+          { ...ctx, markPast },
+        ),
+      );
+    const past = async (cp: string) =>
+      (await linesOf(cp, 'enq')).filter((l) => l.periodStart < '2026-10-01');
+    const statuses = async (cp: string) => [...new Set((await past(cp)).map((l) => l.status))];
+
+    const zero = await add('ИП Ноль с января', '20304199000121', 'ЕНС-15');
+    await assign(zero, false, '2026-01-01');
+    expect((await past(zero.cp)).length).toBeGreaterThan(1);
+    expect(await statuses(zero.cp)).toEqual(['not_required']);
+    const history = await inA((tx) =>
+      tx
+        .select({ to: statusHistory.toStatus })
+        .from(statusHistory)
+        .where(
+          inArray(
+            statusHistory.entityId,
+            tx.select({ id: reports.id }).from(reports).where(eq(reports.contractorId, zero.cp)),
+          ),
+        ),
+    );
+    expect(history.length).toBeGreaterThan(0);
+    expect(history.every((h) => h.to === 'not_required')).toBe(true);
+
+    const marked = await add('ИП Ноль сдан', '20304199000122', 'ЕНС-15');
+    await assign(marked, true, '2026-01-01');
+    expect(await statuses(marked.cp)).toEqual(['submitted']);
+
+    // Другая ставка и та же ставка не у ИП — «К сдаче».
+    const other = await add('ИП Четыре с января', '20304199000123', 'ЕНС-04');
+    await assign(other, false, '2026-01-01');
+    expect(await statuses(other.cp)).toEqual(['todo']);
+    const firm = await add('ОсОО Ноль', '02510199910109', 'ЕНС-15', { formCode: 'ФС-01' });
+    await assign(firm, false, '2026-01-01');
+    expect(await statuses(firm.cp)).toEqual(['todo']);
+
+    // «Возобновить обслуживание» с созданием отчётов за месяцы и новое место учёта — то же правило.
+    for (const [x, status] of [
+      [zero, 'not_required'],
+      [other, 'todo'],
+    ] as const) {
+      await inA((tx) => tx.delete(reports).where(eq(reports.contractorId, x.cp)));
+      await inA((tx) =>
+        createMonthReports(tx, { contractorId: x.cp, months: ['2026-04'], today: TODAY }),
+      );
+      expect((await past(x.cp)).map((l) => l.status)).toEqual([status]);
+    }
   });
 
   it('чужая организация строку не видит и срок не меняет', async () => {

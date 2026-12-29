@@ -417,6 +417,32 @@ describe.skipIf(!databaseAvailable())('Обращения с сайта: API', (
     expect(tg.sent.filter((m) => m.chatId === CHAT_OWNER)).toHaveLength(1);
   });
 
+  it('повтор после закрытия — новое обращение с уведомлением; закрытое не тронуто, следующий повтор — в новое', async () => {
+    expect((await send()).status).toBe(200);
+    const [old] = await list();
+    // «В работе» — ещё не закрыто: дописывается, как у нового.
+    await done(await act(old!.id, 'take'));
+    expect((await send({ text: 'Уточнение' })).status).toBe(200);
+    expect((await list()).map((x) => [x.id, x.repeats])).toEqual([[old!.id, 1]]);
+    expect(tg.sent.filter((m) => m.chatId === CHAT_OWNER)).toHaveLength(1);
+
+    const closed = await done(await act(old!.id, 'close', { result: 'answered' }));
+    expect(closed.status).toBe('done');
+    expect((await send({ kind: 'q', text: 'Всё-таки нужен учёт' })).status).toBe(200);
+    const fresh = (await list()).filter((x) => x.id !== old!.id);
+    expect(fresh).toMatchObject([{ kind: 'q', status: 'new', repeats: 0 }]);
+    expect(await card(old!.id)).toMatchObject({ status: 'done', version: closed.version });
+    expect(tg.sent.filter((m) => m.chatId === CHAT_OWNER)).toHaveLength(2);
+    expect((await bell(f.a.ownerUserId, 'site_appeal')).map((b) => b.target)).toContain(
+      fresh[0]!.id,
+    );
+
+    expect((await send({ text: 'И ещё' })).status).toBe(200);
+    const all = await list();
+    expect(all).toHaveLength(2);
+    expect(all.find((x) => x.id === fresh[0]!.id)!.repeats).toBe(1);
+  });
+
   it('право и функция: без права — 403, обе функции выключены — 403, чужая организация не видна', async () => {
     await send();
     const [a] = await list();
