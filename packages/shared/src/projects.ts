@@ -378,6 +378,8 @@ export const ProjectPaymentWindow = z.object({
   moved: MovedMarks,
   /** «Изменить»: сумма не больше этого (прототип `opMax` для `pt`); null — стоимость не задана. */
   max: Tyiyn.nullable(),
+  /** Возврат: не меньше этого, больше 0 — удалить нельзя, «Получено» станет больше стоимости (версия 228). */
+  min: Tyiyn,
   /** Сколько файлов уже приложено; null — блока «Файлы» нет. */
   files: z.number().int().nonnegative().nullable(),
   today: IsoDate,

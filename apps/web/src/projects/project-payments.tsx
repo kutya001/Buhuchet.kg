@@ -1026,6 +1026,8 @@ export function ProjectPaymentEditDialog({
           max: formatSomWithUnit(p.max),
         }),
       });
+    if (n < p.min)
+      return setErrors({ amount: t('err.op_project_back_min', { min: formatSomWithUnit(p.min) }) });
     if (!date) return setErrors({ date: t('fin.edit.date_required') });
     if (date > p.today) return setErrors({ date: t('fin.edit.date_future') });
     const parts: ChangedPart[] = [];
@@ -1245,6 +1247,39 @@ export function ProjectPaymentDeleteDialog({
     toast(t('fin.del.done'), { icon: 'trash' });
   };
 
+  const sub = t('fin.del.sub', {
+    kind: t(p.back ? 'fin.pt.back' : 'fin.pt.kind'),
+    name: p.contractor.name,
+    amount,
+    date: formatDateRu(p.date),
+  });
+
+  // Возврат, после которого клиент заплатил снова: без него «Получено» стало бы больше стоимости.
+  if (p.back && p.min > 0)
+    return (
+      <Modal
+        open={open}
+        onClose={onClose}
+        kind="form"
+        title={t('fin.del.title_blocked')}
+        sub={sub}
+        footer={
+          <button type="button" className={buttonClass('cta')} onClick={onClose}>
+            {t('fin.del.understood')}
+          </button>
+        }
+      >
+        <div data-pt-delete-blocked={p.id}>
+          <Note tone="warn" icon="lock">
+            {t('err.project_back_delete_over', {
+              paid: formatSomWithUnit(p.project.paid + p.amount),
+              amount: formatSomWithUnit(p.project.plan ?? 0),
+            })}
+          </Note>
+        </div>
+      </Modal>
+    );
+
   return (
     <Modal
       open={open}
@@ -1252,12 +1287,7 @@ export function ProjectPaymentDeleteDialog({
       kind="form"
       dirty={!!reason}
       title={t('fin.del.title')}
-      sub={t('fin.del.sub', {
-        kind: t(p.back ? 'fin.pt.back' : 'fin.pt.kind'),
-        name: p.contractor.name,
-        amount,
-        date: formatDateRu(p.date),
-      })}
+      sub={sub}
       footer={
         <FormFooter
           cancel={t('btn.cancel')}

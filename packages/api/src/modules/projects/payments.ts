@@ -339,6 +339,7 @@ export function projectPaymentWindowHandler(
         locks: { edit, del },
         moved: await movedMarks(tx, 'pt', p, trancheWhere(subject)),
         max: limit ? Math.max(0, limit.max) : null,
+        min: Math.min(amount, limit?.min ?? 0),
         files,
         today: todayOf(deps),
         history: historyOut(id, historyFilesSeen(card.history, filesSeen)),
@@ -384,7 +385,7 @@ export const projectPaymentEditRoute = createRoute({
     200: { description: 'Сохранено (или без изменений)', content: json(OperationEdited) },
     400: {
       description:
-        'Сумма больше планируемой стоимости без остальных траншей; дата позже сегодня; нет причины',
+        'Сумма больше планируемой стоимости без остальных траншей, у возврата — вне пределов; дата позже сегодня; нет причины',
       content: error,
     },
     401: unauthorized,
@@ -443,7 +444,8 @@ export const projectPaymentDeleteRoute = createRoute({
     403: off('«Вести проекты и разовые услуги»'),
     404: payNotFound,
     409: {
-      description: 'Транш уже удалён или без него «Получено» станет меньше нуля',
+      description:
+        'Транш уже удалён или без него «Получено» станет меньше нуля, а без возврата — больше стоимости',
       content: error,
     },
   },

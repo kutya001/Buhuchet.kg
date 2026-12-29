@@ -149,7 +149,15 @@ describe('предел суммы при изменении (opMax)', () => {
     // Возврат по проекту (П9, Н-84): не больше полученного вместе с самим возвратом.
     expect(
       opAmountLimit('pt', 30_000, { ...m, project: { plan: 120_000, paid: 50_000, back: true } }),
-    ).toMatchObject({ max: 80_000, code: 'op_project_back_over' });
+    ).toMatchObject({ max: 80_000, min: 0, code: 'op_project_back_over' });
+    // Клиент после возврата заплатил снова (версия 228): меньше излишка возврат не сделать.
+    expect(
+      opAmountLimit('pt', 50_000, { ...m, project: { plan: 100_000, paid: 80_000, back: true } }),
+    ).toMatchObject({ max: 130_000, min: 30_000 });
+    // Стоимость не задана — предела снизу нет.
+    expect(
+      opAmountLimit('pt', 50_000, { ...m, project: { plan: null, paid: 80_000, back: true } }),
+    ).toMatchObject({ max: 130_000, min: 0 });
     expect(MONEY_MESSAGES.op_project_back_over).toContain('{max}');
   });
 });

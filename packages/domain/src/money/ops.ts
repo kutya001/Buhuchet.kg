@@ -173,7 +173,9 @@ export function opAmountLimit(
   }
   if (kind === 'pt' && m.project?.back) {
     const max = m.project.paid + current;
-    return { max, code: 'op_project_back_over', params: { max: som(max) } };
+    // То же правило, что у возврата по услуге (прототип v228 `opMax`); без стоимости предела снизу нет.
+    const min = m.project.plan ? Math.max(0, max - m.project.plan) : 0;
+    return { max, min, code: 'op_project_back_over', params: { max: som(max) } };
   }
   if (kind === 'pt' && m.project?.plan) {
     const max = m.project.plan - (m.project.paid - current);

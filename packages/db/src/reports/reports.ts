@@ -3223,6 +3223,19 @@ export async function createManualReport(
   if (clash) throw new ReportExistsError(input.contractorId, input.reportTypeCode);
   const fixed = active?.fixedAmount ?? null;
   const auto = fixed !== null && type.act !== 'sub';
+  // ИП на ставке ЕН 0 % отчёт не сдаёт — и разовый сразу «Не требуется» (прототип adhocDo → makeReport; О-125).
+  const [form] = await tx
+    .select({ ip: IP_FORM })
+    .from(contractors)
+    .leftJoin(ownershipForms, eq(ownershipForms.code, contractors.formCode))
+    .where(eq(contractors.id, input.contractorId));
+  const status: ReportStatus = enZeroIp({
+    typeCode: input.reportTypeCode,
+    ip: form?.ip ?? false,
+    enRates: active?.enRates ?? [],
+  })
+    ? 'not_required'
+    : 'todo';
   const payDue = type.act === 'sub' ? null : rule.payDay === null || event ? due : computed.payDue;
   const [created] = await tx
     .insert(reports)
@@ -3240,6 +3253,7 @@ export async function createManualReport(
       dueDate: due,
       dueManual: event ? due !== computed.due : false,
       payDue,
+      status,
       amount: auto ? fixed : null,
       amountAuto: auto,
       responsibleEmployeeId: cp.responsibleEmployeeId,
@@ -3251,7 +3265,7 @@ export async function createManualReport(
   if (!created) throw new ReportExistsError(input.contractorId, input.reportTypeCode);
   await tx
     .insert(statusHistory)
-    .values({ scale: 'report', entityId: created.id, toStatus: 'todo' });
+    .values({ scale: 'report', entityId: created.id, toStatus: status });
   await tx.insert(reportDueChanges).values({
     reportId: created.id,
     fromDue: null,

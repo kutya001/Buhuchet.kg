@@ -468,6 +468,77 @@ describe.skipIf(!databaseAvailable())('Оплаты по проекту — тр
     expect(await paid(id)).toBe(som(4_000));
   });
 
+  it('(228) клиент заплатил снова после возврата: возврат не удалить и не уменьшить ниже излишка над стоимостью', async () => {
+    const { id } = await project({ name: 'Заплатил снова', plan: som(10_000) });
+    const refund = (projectId: string, amount: number) =>
+      inA(async (tx) =>
+        addProjectRefund(
+          tx,
+          await projectOf(tx, projectId, undefined, true),
+          { amount, date: TODAY, note: 'Вернули' },
+          { today: TODAY },
+        ),
+      );
+    await pay(id, som(10_000));
+    const { id: r } = await refund(id, som(5_000));
+    const { id: again } = await pay(id, som(3_000));
+    // Получено 8 000 из 10 000: без возврата было бы 13 000 — лишние 3 000.
+    await expect(remove(r, 'Ошибка')).rejects.toEqual(
+      expect.objectContaining({
+        code: 'project_back_delete_over',
+        status: 409,
+        params: { paid: formatSomWithUnit(som(13_000)), amount: formatSomWithUnit(som(10_000)) },
+      }),
+    );
+    await expect(edit(r, { amount: som(2_999), reason: 'x' })).rejects.toEqual(
+      expect.objectContaining({
+        code: 'op_project_back_min',
+        status: 400,
+        params: { min: formatSomWithUnit(som(3_000)) },
+      }),
+    );
+    expect(await paid(id)).toBe(som(8_000));
+    await edit(r, { amount: som(3_000), reason: 'Вернули меньше' });
+    expect(await paid(id)).toBe(som(10_000));
+    // Лишнюю оплату удалили — возврат снова можно удалить: ровно стоимость проходит.
+    await remove(again, 'Ошибка');
+    await remove(r, 'Ошибка');
+    expect(await paid(id)).toBe(som(10_000));
+
+    // Стоимость не задана — предела нет.
+    const { id: free } = await project({ name: 'Без стоимости', plan: null });
+    await pay(free, som(10_000));
+    const { id: r2 } = await refund(free, som(5_000));
+    await pay(free, som(30_000));
+    await edit(r2, { amount: som(1), reason: 'Ошибка' });
+    await remove(r2, 'Ошибка');
+    expect(await paid(free)).toBe(som(40_000));
+  });
+
+  it('(228) «Получено» уже больше стоимости (записано раньше): примечание возврата правится, уменьшить его нельзя', async () => {
+    const { id } = await project({ name: 'Старый излишек', plan: som(10_000) });
+    await pay(id, som(10_000));
+    const { id: r } = await inA(async (tx) =>
+      addProjectRefund(
+        tx,
+        await projectOf(tx, id, undefined, true),
+        { amount: som(2_000), date: TODAY, note: '' },
+        { today: TODAY },
+      ),
+    );
+    await db.admin.db.execute(
+      sql`insert into project_payments (org_id, project_id, amount, paid_on)
+        select org_id, project_id, ${som(5_000)}, paid_on from project_payments where id = ${r}`,
+    );
+    await expect(edit(r, { note: 'Аванс' })).resolves.toEqual({ changed: true });
+    await expect(edit(r, { amount: som(1_999), reason: 'x' })).rejects.toEqual(
+      expect.objectContaining({
+        code: 'op_project_back_min',
+        params: { min: formatSomWithUnit(som(2_000)) },
+      }),
+    );
+  });
+
   it('плашка «Осталось получить» учитывает транши', async () => {
     const before = await inA((tx) =>
       projectSummary(tx, { employeeId: null, seeAll: true }, TODAY, true),
