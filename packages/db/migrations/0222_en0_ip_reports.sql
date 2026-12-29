@@ -3,7 +3,9 @@
 -- «К сдаче», хотя отчёт не сдаётся (ст. 426 ч. 5 НК) и должен был сразу получить «Не требуется».
 -- Правило — как `enZeroIp` (packages/domain/src/reports/rates.ts): единый налог (enq, enm), форма ИП, в
 -- назначении только ставка ЕНС-15. Не меняются:
---   • отчёт, созданный до последней смены ставки: тогда ставка была другой, он сдаётся по-настоящему;
+--   • отчёт, созданный до последней смены ставки или формы собственности: тогда правило не действовало, он
+--     сдаётся по-настоящему;
+--   • отчёт контрагента в архиве: в продукте его тоже не меняют;
 --   • отчёт, с которым работали: не «К сдаче», уточнённый, с введённой суммой, деньгами, файлом, своим
 --     сроком, строками расчёта или возвращённый человеком в «К сдаче».
 -- Повторный запуск ничего не находит: статус уже «Не требуется», а возвращённый человеком пропускается.
@@ -24,16 +26,20 @@ BEGIN
       AND a.report_type_code = r.report_type_code
       -- У «Разового отчёта» назначения нет — берётся действующее того же вида.
       AND (a.id = r.assignment_id OR (r.assignment_id IS NULL AND a.ended_on IS NULL))
-      AND c.id = r.contractor_id AND c.org_id = r.org_id
+      AND c.id = r.contractor_id AND c.org_id = r.org_id AND c.service_status <> 'archived'
       AND f.code = c.form_code AND f.declaration_for = 'ip'
       AND jsonb_array_length(a.en_rates) > 0
       AND NOT EXISTS (
         SELECT 1 FROM jsonb_array_elements(a.en_rates) e WHERE e ->> 'code' IS DISTINCT FROM 'ЕНС-15')
-      -- Ставка с тех пор не менялась.
+      -- Ставка и форма собственности с тех пор не менялись.
       AND NOT EXISTS (
         SELECT 1 FROM public.audit_log h
         WHERE h.org_id = a.org_id AND h.entity = 'assignment' AND h.entity_id = a.id::text
           AND h.at > r.created_at AND h.changes @> '[{"field": "enRates"}]'::jsonb)
+      AND NOT EXISTS (
+        SELECT 1 FROM public.audit_log h
+        WHERE h.org_id = c.org_id AND h.entity = 'contractor' AND h.entity_id = c.id::text
+          AND h.at > r.created_at AND h.changes @> '[{"field": "formCode"}]'::jsonb)
       -- С отчётом не работали.
       AND r.paid = 0 AND (r.amount IS NULL OR r.amount_auto) AND r.submitted_on IS NULL
       AND NOT EXISTS (

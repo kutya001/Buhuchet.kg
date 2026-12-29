@@ -8,6 +8,7 @@ import {
   showStats,
   signIn,
   openSearch,
+  stillElement,
 } from './helpers';
 import { asOwner, newContractor } from './reports';
 
@@ -601,8 +602,14 @@ test.describe('Этап 2: проекты контрагентов', () => {
     await cardTab(page, card, isMobile, 'Оплаты');
     await card.locator('[data-pt-row]').filter({ hasText: 'возврат' }).click();
     const win = page.getByRole('dialog').filter({ has: page.locator('[data-pt-window]') });
-    await win.locator('[data-fin-more]').click();
-    await page.getByRole('menuitem', { name: 'Удалить' }).click();
+    const act = async (item: string) => {
+      await stillElement(win);
+      await win.locator('[data-fin-more]').click();
+      const point = page.getByRole('menuitem', { name: item });
+      await stillElement(point);
+      await point.click();
+    };
+    await act('Удалить');
     const blocked = page
       .getByRole('dialog')
       .filter({ has: page.locator('[data-pt-delete-blocked]') });
@@ -613,8 +620,7 @@ test.describe('Этап 2: проекты контрагентов', () => {
     await blocked.getByRole('button', { name: 'Понятно' }).click();
     await expect(blocked).toBeHidden();
 
-    await win.locator('[data-fin-more]').click();
-    await page.getByRole('menuitem', { name: 'Изменить' }).click();
+    await act('Изменить');
     const edit = page.getByRole('dialog').filter({ has: page.locator('[data-pt-edit]') });
     await edit.locator('[data-pt-amount]').fill('2999');
     await edit.locator('[data-pt-ok]').click();

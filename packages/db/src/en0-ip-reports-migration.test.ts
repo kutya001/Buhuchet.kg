@@ -45,7 +45,7 @@ const TEXTS: AssignmentTexts = {
 const ctx = { today: TODAY, scope: undefined, markPast: false, confirm: false, texts: TEXTS };
 
 const input = (code: string): AssignmentInput => ({
-  fromMonth: '2024-01-01',
+  fromMonth: '2022-01-01',
   untilMonth: null,
   responsibleEmployeeId: null,
   rate: null,
@@ -80,7 +80,7 @@ const fields = (patch: Partial<ContractorFields>): ContractorFields => ({
   contractDate: null,
   note: '',
   registration: {},
-  startDate: '2024-01-01',
+  startDate: '2022-01-01',
   firstMonthMode: 'full',
   feeDay: 15,
   paysTo: 'emp',
@@ -157,18 +157,37 @@ describe.skipIf(!databaseAvailable())('Миграция 0222: лишние от�
     await exec(sql`update reports set status = 'in_progress' where id = ${id(5)}`);
     await exec(sql`insert into money_operations (org_id, contractor_id, kind, amount, op_date, holder_kind, report_id)
       values (${org.orgId}, ${zero}, 'pay', 100, '2026-12-01', 'org', ${id(6)})`);
-    const touched = 7;
-    // «Разовый отчёт»: назначения нет, правило то же. Пауза и возобновление (cause) — не работа с отчётом.
-    await exec(sql`update reports set assignment_id = null where id = ${id(7)}`);
+    // Файл отчёта и файл контрагента, прикреплённый к отчёту ссылкой.
+    const file = (n: number, kind: string, source: string) =>
+      exec(sql`insert into files (id, org_id, contractor_id, source_kind, source_id, name, content_type, size_bytes, storage_key, state, created_by)
+        values (${`00000000-0000-4000-8000-00000000022${n}`}, ${org.orgId}, ${zero}, ${kind}, ${source}, 'a.pdf', 'application/pdf', 1,
+          ${`org/${org.orgId}/files/00000000-0000-4000-8000-00000000022${n}`}, 'ready', ${owner})`);
+    await file(1, 'report', id(7));
+    await file(2, 'contractor', zero);
+    await exec(sql`insert into file_links (org_id, file_id, source_kind, source_id, created_by)
+      values (${org.orgId}, '00000000-0000-4000-8000-000000000222', 'report', ${id(8)}, ${owner})`);
+    await exec(sql`with o as (
+        insert into money_operations (org_id, contractor_id, kind, amount, total, op_date, holder_kind)
+        values (${org.orgId}, ${zero}, 'in', 100, 100, '2026-12-01', 'org') returning id, org_id)
+      insert into money_allocations (org_id, operation_id, report_id, amount)
+      select org_id, id, ${id(9)}, 100 from o`);
+    await exec(sql`update reports set revision = 1 where id = ${id(10)}`);
+    await exec(sql`update reports set superseded = true where id = ${id(11)}`);
+    const touched = 12;
+    expect(lines.length).toBeGreaterThan(touched + 2);
+    // «Разовый отчёт»: назначения нет, правило то же. Пауза и возобновление (cause) и сумма, подставленная
+    // из назначения, — не работа с отчётом.
+    await exec(sql`update reports set assignment_id = null where id = ${id(12)}`);
+    await exec(sql`update reports set amount = 100, amount_auto = true where id = ${id(14)}`);
     await exec(sql`insert into status_history (org_id, scale, entity_id, from_status, to_status, cause)
-      values (${org.orgId}, 'report', ${id(8)}, 'not_required', 'todo', 'service')`);
+      values (${org.orgId}, 'report', ${id(13)}, 'not_required', 'todo', 'service')`);
 
     await run();
     const after = await linesOf(zero);
     expect(after.slice(0, touched).map((l) => l.status)).toEqual([
       ...Array<string>(5).fill('todo'),
       'in_progress',
-      'todo',
+      ...Array<string>(6).fill('todo'),
     ]);
     expect(after.slice(0, touched).map((l) => l.version)).toEqual(Array(touched).fill(1));
     const fixed = after.slice(touched);
@@ -215,6 +234,22 @@ describe.skipIf(!databaseAvailable())('Миграция 0222: лишние от�
     const four = await add('ЕНС-04');
     const firm = await add('ЕНС-15', { formCode: 'ФС-01' });
     const switched = await add('ЕНС-04');
+    const archived = await add('ЕНС-15');
+    const reformed = await add('ЕНС-15', { formCode: 'ФС-01' });
+    const mixed = await add('ЕНС-15');
+    const ended = await add('ЕНС-15');
+    for (const cp of [archived, mixed, ended]) await asBefore(cp);
+    await exec(sql`update contractors set service_status = 'archived' where id = ${archived}`);
+    // Форму сменили на ИП после создания отчётов — запись, как у «Изменить» контрагента.
+    await exec(sql`update contractors set form_code = 'ФС-02' where id = ${reformed}`);
+    await exec(sql`insert into audit_log (org_id, entity, entity_id, contractor_id, action, changes, at)
+      values (${org.orgId}, 'contractor', ${reformed}, ${reformed}, 'update',
+        '[{"field": "formCode", "from": "ФС-01", "to": "ФС-02"}]'::jsonb, now() + interval '1 second')`);
+    // Две ставки: 0 % только одна из них. Разовый отчёт при снятом назначении — ставки уже нет.
+    await exec(sql`update assignments set en_rates = en_rates || '[{"code": "ЕНС-04", "variant": null}]'::jsonb
+      where contractor_id = ${mixed}`);
+    await exec(sql`update assignments set ended_on = '2026-12-01' where contractor_id = ${ended}`);
+    await exec(sql`update reports set assignment_id = null where contractor_id = ${ended}`);
     // Ставку сменили на 0 % позже: прежние отчёты сдаются по-настоящему.
     const [asg] = await db.admin.db
       .select()
@@ -228,8 +263,11 @@ describe.skipIf(!databaseAvailable())('Миграция 0222: лишние от�
     await exec(sql`update reports set created_at = now() + interval '1 minute' where id = ${late}`);
 
     await run();
-    expect((await linesOf(four)).every((l) => l.status === 'todo')).toBe(true);
-    expect((await linesOf(firm)).every((l) => l.status === 'todo')).toBe(true);
+    for (const cp of [four, firm, archived, reformed, mixed, ended]) {
+      const own = await linesOf(cp);
+      expect(own.length).toBeGreaterThan(1);
+      expect([...new Set(own.map((l) => l.status))]).toEqual(['todo']);
+    }
     const lines = await linesOf(switched);
     expect(lines.length).toBeGreaterThan(1);
     expect(lines.filter((l) => l.status === 'not_required').map((l) => l.id)).toEqual([late]);
