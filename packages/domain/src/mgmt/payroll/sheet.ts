@@ -162,12 +162,12 @@ export function payVersion(rows: readonly PayRow[], advance: (personId: string) 
   return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
 }
 
-export type PayTotals = Record<'gross' | 'soc' | 'tax' | 'net' | 'firm' | 'top' | 'cost', Tyiyn>;
+export type PaySums = Record<'gross' | 'soc' | 'tax' | 'net' | 'firm' | 'top' | 'cost', Tyiyn>;
 
 /** Итоги строк документа. */
-export function payTotalsOf(rows: readonly Pick<PayRow, keyof PayTotals>[]): PayTotals {
-  const t: PayTotals = { gross: 0, soc: 0, tax: 0, net: 0, firm: 0, top: 0, cost: 0 };
-  for (const r of rows) for (const k of Object.keys(t) as (keyof PayTotals)[]) t[k] += r[k];
+export function payTotalsOf(rows: readonly Pick<PayRow, keyof PaySums>[]): PaySums {
+  const t: PaySums = { gross: 0, soc: 0, tax: 0, net: 0, firm: 0, top: 0, cost: 0 };
+  for (const r of rows) for (const k of Object.keys(t) as (keyof PaySums)[]) t[k] += r[k];
   return t;
 }
 
