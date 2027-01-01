@@ -664,7 +664,13 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
   });
 
   it('закрытый месяц: записать, оплатить, изменить, перевести, сверить и удалить нельзя; долг до начала учёта — можно', async () => {
-    const january = { kind: 'inc' as const, account: 'cash', amount: som(5), fee: 0, note: 'Кэшбэк' };
+    const january = {
+      kind: 'inc' as const,
+      account: 'cash',
+      amount: som(5),
+      fee: 0,
+      note: 'Кэшбэк',
+    };
     const move = await inA((tx) =>
       createFirmMove(tx, { ...january, date: '2027-01-16' as IsoDate }, ctx),
     );
