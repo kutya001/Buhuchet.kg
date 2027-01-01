@@ -35,6 +35,7 @@ export const ClosingCondition = z.object({
   date: IsoDate.optional(),
   sheet: z.enum(['none', 'draft', 'fix', 'ok']).optional(),
   names: z.array(z.string()).optional(),
+  account: z.string().optional(),
 });
 export type ClosingCondition = z.infer<typeof ClosingCondition>;
 
@@ -89,6 +90,15 @@ export const ClosingRow = z.object({
 export type ClosingRow = z.infer<typeof ClosingRow>;
 export const ClosingList = listPageSchema(ClosingRow);
 export type ClosingList = z.infer<typeof ClosingList>;
+
+/**
+ * Закрытые месяцы для экранов отчётов, задач и показателей: кнопка неактивна с причиной заранее. Видит каждый
+ * сотрудник, цифр здесь нет: то же самое говорит отказ при сохранении.
+ */
+export const MgmtClosedMonths = z.object({
+  months: z.array(z.object({ month: Month, open: z.array(Section) })),
+});
+export type MgmtClosedMonths = z.infer<typeof MgmtClosedMonths>;
 
 /** Плашки и строка «Закрыть декабрь: готово 3 из 7» («Главное»). */
 export const ClosingSummary = z.object({

@@ -37,6 +37,7 @@ import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { OperationWindowDialog } from '../finance/operation-window';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
+import { useMonthShut } from '../mgmt/close/month-shut';
 import { PaymentDialog, ReceiptDialog, type ReceiptPreset } from '../money/tax-dialogs';
 import { useMoneyRefresh } from '../money/tax-data';
 import { TaxReminderDialog } from '../finance/tax-reminder';
@@ -57,6 +58,8 @@ import {
   reportMenuEntries,
   reportRollbackEffect,
   reportSub,
+  reportShut,
+  shutActionWhy,
   type ReportActor,
   type ReportMenuRun,
 } from './report-menu';
@@ -515,7 +518,7 @@ export function useReportActions(): {
       run: (rows, done) =>
         open(
           'na',
-          bulkSplit(rows, (r) => naSkipWhy(r, actor.confirmOn)),
+          bulkSplit(rows, (r) => naSkipWhy(r, actor.confirmOn, reportShut(r, actor))),
           done,
         ),
     };
@@ -537,7 +540,9 @@ export function useReportActions(): {
               return void toast(t('report.submit.none'), { bad: true, icon: 'alert' });
             if (ok.length === 1) {
               // Один неоплаченный — сразу причина, окно не открывается (прототип reports.js, bulk).
-              const why = payFirstWhy(t, ok[0]!, actor.taxpay && actor.payFirst);
+              const why =
+                shutActionWhy('submit', ok[0]!, actor) ||
+                payFirstWhy(t, ok[0]!, actor.taxpay && actor.payFirst);
               if (why) return void toast(why, { bad: true, icon: 'lock' });
               return void openDialog(ok[0]!, 'submit');
             }
@@ -640,6 +645,7 @@ export function useReportActions(): {
           confirmOn={actor?.confirmOn ?? false}
           filesOn={actor?.filesOn ?? false}
           payFirst={!!actor?.taxpay && !!actor?.payFirst}
+          shutWhy={(r) => (actor ? shutActionWhy('submit', r, actor) : '')}
           open={batch.open}
           onClose={() => setBatch(closeSlot)}
           onDone={() => {
@@ -817,6 +823,7 @@ function cancelPayEffect(t: ReturnType<typeof useT>, card: ReportCard): string {
 /** Кто действует: права, подтверждение сдачи и «Файлы в карточках» учётной политики. */
 export function useReportActor(): ReportActor | null {
   const { access, employeeId, editor } = useShell();
+  const shut = useMonthShut();
   const isOwner = editor?.isOwner ?? false;
   return useMemo(
     () =>
@@ -831,6 +838,7 @@ export function useReportActor(): ReportActor | null {
             payFirst: access.payFirst,
             inWork: access.inWork ?? false,
             partPay: access.partPay ?? false,
+            shut,
             finAll: editor ? scopeOf(editor.subject, 'fin') === 'all' : false,
             can: {
               changeStatus: access.can('changeStatus'),
@@ -845,7 +853,7 @@ export function useReportActor(): ReportActor | null {
             },
           }
         : null,
-    [access, employeeId, isOwner, editor],
+    [access, employeeId, isOwner, editor, shut],
   );
 }
 

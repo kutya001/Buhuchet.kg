@@ -34,6 +34,10 @@ import { useKpiEntry } from '../../kpi/kpi-entry';
 import { useReportActions } from '../../reports/report-actions';
 import { tabHref } from '../../shell/modules';
 import { useTaskActions } from '../../tasks/task-actions';
+import { setCalendar } from '../cal/data';
+import { firmAccountQuery } from '../money-data';
+import { useMoneyWindows } from '../ops/windows';
+import { usePayWindows } from '../pay/windows';
 import { StatePill } from './close-columns';
 import {
   closingCardQuery,
@@ -116,6 +120,9 @@ export function ClosingCardDialog({
   const reports = useReportActions();
   const tasks = useTaskActions();
   const kpi = useKpiEntry();
+  const windows = useMoneyWindows();
+  const pay = usePayWindows();
+  const client = useQueryClient();
 
   const closed = d?.status === 'closed';
   const show = (x: Tab) => {
@@ -130,6 +137,12 @@ export function ClosingCardDialog({
     onClose();
     router.push(tabHref('ma', to));
   };
+
+  const reconcile = (key: string) =>
+    void client
+      .fetchQuery({ ...firmAccountQuery(key), staleTime: 0 })
+      .then(windows.reconcile)
+      .catch((e: unknown) => toast(failText(e), { bad: true }));
 
   /** Кнопка невыполненного условия (прототип `mcConds`: `b`, `run`, `sec`). */
   const conditionAction = (c: ClosingCondition): { label: string; run: () => void } | null => {
@@ -147,7 +160,7 @@ export function ClosingCardDialog({
         return d.can.pay
           ? {
               label: t(c.sheet === 'none' ? 'mac.go.pay' : 'mac.go.sheet'),
-              run: () => go('pay'),
+              run: () => (c.sheet === 'none' ? go('pay') : pay.sheet(d.month)),
             }
           : null;
       case 'task':
@@ -158,11 +171,19 @@ export function ClosingCardDialog({
       case 'kpi':
         return { label: t('mac.go.show'), run: () => show(CONDITION_TAB[c.key]!) };
       case 'rec':
-        return d.can.edit ? { label: t('mac.go.reconcile'), run: () => go('main') } : null;
+        return d.can.edit && c.account
+          ? { label: t('mac.go.reconcile'), run: () => reconcile(c.account!) }
+          : null;
       case 'acc':
-        return d.can.edit ? { label: t('mac.go.account'), run: () => go('main') } : null;
+        return d.can.edit ? { label: t('mac.go.account'), run: () => windows.noAccount() } : null;
       case 'bill':
-        return { label: t('mac.go.calendar'), run: () => go('cal') };
+        return {
+          label: t('mac.go.calendar'),
+          run: () => {
+            setCalendar({ month: d.month, day: '' });
+            go('cal');
+          },
+        };
       default:
         return null;
     }
@@ -393,6 +414,7 @@ export function ClosingCardDialog({
                   task: tasks.openById,
                   kpi: (x) => void kpi.open(x, d.month),
                   line: (x) => setLine(openSlot(x)),
+                  op: windows.openOp,
                   move: () => actions.move(d),
                 }}
               />
@@ -420,6 +442,8 @@ export function ClosingCardDialog({
       {reports.dialogs}
       {tasks.dialogs}
       {kpi.dialog}
+      {windows.dialogs}
+      {pay.dialogs}
     </>
   );
 }

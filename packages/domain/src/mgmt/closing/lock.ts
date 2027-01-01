@@ -30,6 +30,9 @@ export const sectionClosed = (c: ClosedMonth | undefined, section: ClosingSectio
 export const closedReportMoveAllowed = (from: ReportStatus, to: ReportStatus): boolean =>
   (from === 'submitted' && to === 'needs_fix') || (from === 'needs_fix' && to === 'submitted');
 
+/** Пометка в истории статуса, сменённого в закрытом месяце (Н7а; прототип `mcTag`). */
+export const CLOSED_MONTH_MARK = 'месяц закрыт';
+
 /**
  * Внесённый до закрытия показатель не меняется; пустой можно внести и потом, и поправить внесённое после
  * закрытия: данные за месяц часто приходят к сроку отчёта (прототип `mcKpi`).

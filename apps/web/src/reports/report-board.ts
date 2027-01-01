@@ -5,7 +5,7 @@ import type { Translate } from '../l10n/translate';
 import { boardSumText } from '../lists/board-sum';
 import { payFirstWhy } from '../money/report-money';
 import { statusName } from '../status/status-view';
-import { reportFacts, type ReportActor } from './report-menu';
+import { reportFacts, shutActionWhy, type ReportActor } from './report-menu';
 
 /**
  * Доска отчётов (прототип modules/reports.js, `repKanban`): столбцы — статус сдачи (по умолчанию),
@@ -108,6 +108,12 @@ export function reportMove(
     return { kind: 'responsible', employeeId: to.key };
   }
   if (key !== 'status') return bad(t('report.board.only'));
+  const closed = shutActionWhy(
+    to.key === 'submitted' ? 'submit' : to.key === 'needs_fix' ? '' : 'start',
+    r,
+    actor,
+  );
+  if (closed && to.key !== r.status) return bad(closed);
   if (r.act === 'pay') return bad(t('report.board.pay_only'));
   if (!actor.can.changeStatus) return bad(t('report.menu.no_status'));
   const st = r.status;

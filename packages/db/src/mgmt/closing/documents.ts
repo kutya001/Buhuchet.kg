@@ -168,7 +168,7 @@ export async function closingCheck(
     reportsWaiting: stats.work.reportsWaiting,
     tasksLeft: stats.work.tasksLeft,
     tasksPending: stats.work.tasksPending,
-    unreconciled: checks.reconciled.filter((a) => !a.date || a.date < end).map((a) => a.name),
+    unreconciled: checks.reconciled.filter((a) => !a.date || a.date < end),
     withoutAccount: stats.money.noAccount.count,
     kpiEmpty: stats.kpi.need.length - stats.kpi.filled.size,
     plannedDue: stats.plannedDue,

@@ -634,6 +634,7 @@ export async function revisionRefund(
   const back = Math.min(diff, Math.max(0, paid - self));
   const over = diff - back;
   if (back > 0) {
+    await assertMonthOpen(tx, { section: 'fin', dates: [date] });
     const last = pays.filter((o) => !o.self).at(-1);
     const holder: { holderKind: MoneyHolderKind; holderEmployeeId: string | null } = last
       ? { holderKind: last.holderKind, holderEmployeeId: last.holderEmployeeId }

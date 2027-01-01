@@ -23,6 +23,7 @@ import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { writeHistory } from '../../history';
 import type { ListTexts } from '../../list';
+import { monthLock } from '../closing/month-lock';
 import {
   closedMonths,
   employees,
@@ -213,6 +214,8 @@ export async function saveFirmSettings(
   input: FirmSettingsInput,
   ctx: { today: IsoDate; accounts: readonly FirmAccountInfo[]; t: ListTexts },
 ): Promise<FirmBooks> {
+  // Месяц не закроется, пока проверяется, можно ли сдвинуть дату начала (п. У3-1).
+  await monthLock(tx);
   await ensureFirmBooks(tx, ctx.today);
   const [row] = await tx.select().from(firmSettings).for('update');
   if (!row) throw new Error('firm_settings: строки нет');

@@ -25,6 +25,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
+import { KpiClosedNote } from './kpi-closed-note';
 import { monthQuery, useKpiRefresh } from './kpi-data';
 import { useKpiEntry } from './kpi-entry';
 import { exCellOf, exKey, type KxRef, KxTd, putCells } from './kpi-ex';
@@ -143,6 +144,7 @@ export function KpiMonthTab() {
     <div className="flex flex-col gap-3.5" data-kpi-month={data.month}>
       <KpiPlates />
       {header}
+      <KpiClosedNote months={[data.month]} />
       {body}
       {entry.dialog}
     </div>
