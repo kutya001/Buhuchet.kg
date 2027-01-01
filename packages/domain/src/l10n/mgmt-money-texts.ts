@@ -264,6 +264,12 @@ export const MGMT_MONEY_TEXTS = {
 
   // «Куда поступили»
   'ma.to.label': { ru: 'Куда поступили', section: S },
+  'ma.from.label': { ru: 'С какого счёта выдали', section: S },
+  'ma.from.none': { ru: 'Без движения по счёту фирмы', section: S },
+  'ma.from.hint': {
+    ru: 'Остаток клиента, который уже у сотрудника, списывается без движения по счёту. Со счёта — запишется расход «Бонусы сотрудникам»',
+    section: S,
+  },
   'ma.to.title': { ru: 'Куда поступили деньги', section: S },
   'ma.to.sub': { ru: 'Оплаты услуг и проектов с даты начала учёта', section: S },
   'ma.to.ok': { ru: 'Записать счёт', section: S },
@@ -478,10 +484,7 @@ export const MGMT_MONEY_TEXTS = {
     section: S,
   },
   'ma.set.method_need': { ru: 'Включите хотя бы один метод', section: S },
-  'ma.set.method_used': { ru: 'Назначен: {names}', section: S },
-  'ma.set.usual': { ru: 'Обычная сумма, {unit}', section: S },
   'ma.set.rep_by': { ru: 'Своя сумма для вида отчёта', section: S },
-  'ma.set.rep_by_hint': { ru: 'Пусто — обычная сумма', section: S },
   'ma.met.salary': { ru: 'Оклад', section: S },
   'ma.met.salary_u': { ru: 'сом в месяц', section: S },
   'ma.met.salary_x': {
@@ -542,6 +545,38 @@ export const MGMT_MONEY_TEXTS = {
   'ma.pol.methods': { ru: 'Методы начисления', section: S },
   'ma.pol.set': { ru: 'Настроить', section: S },
   'ma.pol.steps': { ru: 'Продолжить по шагам: осталось {n}', section: S },
+
+  'ma.bar.mln': { ru: '{n} млн', section: S },
+  'ma.bar.k': { ru: '{n} тыс.', section: S },
+  'ma.wiz.who_hint': {
+    ru: 'Сейчас всё видит только владелец. Откройте нужное бухгалтеру или помощнику: это галочки его роли, их можно поменять в «Сотрудники» → «Роли». Свой расчётный листок каждый видит всегда.',
+    section: S,
+  },
+  'ma.set.num_bad': { ru: 'Введите число больше нуля', section: S },
+  'ma.set.pct_bad': { ru: 'Не больше 100 %', section: S },
+  'ma.set.method_locked': {
+    ru: '{text}. Назначен: {names}, поэтому выключить нельзя',
+    section: S,
+  },
+  'ma.set.usual_short': { ru: '{unit}, обычно', section: S },
+  'ma.set.by_ph': { ru: 'обычная', section: S },
+  'ma.pol.owner': { ru: 'Меняет только владелец', section: S },
+  'ma.pre.sub': { ru: 'Деньги, расходы и зарплата вашей фирмы', section: S },
+  'ma.pre.text': {
+    ru: 'Видно, сколько у фирмы своих денег, какая прибыль и кому сколько платить. Налог и взносы с зарплаты платформа считает сама. Настройка занимает около 10 минут.',
+    section: S,
+  },
+  'ma.pre.example': { ru: 'Пример расчёта зарплаты', section: S },
+  'ma.pre.example_x': {
+    ru: 'Введите сумму и посмотрите, что удержат и сколько это стоит фирме',
+    section: S,
+  },
+  'ma.pre.how': {
+    ru: 'Чтобы включить, отметьте функцию и нажмите «Сохранить».',
+    section: S,
+  },
+  'ma.pre.on': { ru: 'Включить', section: S },
+  'ma.pre.owner': { ru: 'Включает владелец организации.', section: S },
 
   // Дополнительные столбцы (О2, О7): сначала скрыты
   'ma.yes': { ru: 'Да', section: S },

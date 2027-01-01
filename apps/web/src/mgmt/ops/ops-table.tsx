@@ -280,7 +280,7 @@ function OpsGrid(props: OpsTableProps) {
     [extra],
   );
   const k = filters.k;
-  const kind = k?.type === 'enum' && k.values.length === 1 ? (k.values[0] ?? null) : null;
+  const kind = k?.type === 'enum' && k.vals.length === 1 ? (k.vals[0] ?? null) : null;
   return (
     <div data-ma-ops="" className="flex min-w-0 flex-col gap-3.5">
       {plates ? (
@@ -289,7 +289,7 @@ function OpsGrid(props: OpsTableProps) {
           kind={kind}
           onKind={(next) => {
             const rest = Object.fromEntries(Object.entries(filters).filter(([c]) => c !== 'k'));
-            setFilters(next ? { ...rest, k: { type: 'enum', values: [next] } } : rest);
+            setFilters(next ? { ...rest, k: { type: 'enum', vals: [next] } } : rest);
           }}
         />
       ) : null}

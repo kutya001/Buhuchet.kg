@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDateRu, formatSomWithUnit, type FirmMoveKind } from '@buhuchet/domain';
+import { formatDateRu, formatSomWithUnit, searchText, type FirmMoveKind } from '@buhuchet/domain';
 import type { FirmOp, FirmPick } from '@buhuchet/shared';
 import { Box, buttonClass, Icon, inputClass, Modal, type IconName } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -128,7 +128,6 @@ const PICK_TEXTS = {
   bill: ['ma.pick.bill', 'ma.pick.bill_sub', 'ma.pick.bill_none'],
   bon: ['ma.pick.bon', 'ma.pick.bon_sub', 'ma.pick.bon_none'],
 } as const;
-const norm = (s: string) => s.toLowerCase().replaceAll('ё', 'е');
 
 /** Кто, за что, какой счёт, кому: нажали на строку — открылась её форма. */
 export function PickDialog({
@@ -159,7 +158,9 @@ export function PickDialog({
               : x.sub
             : '';
   const items = query.data ?? [];
-  const shown = items.filter((x) => norm(`${x.title} ${x.sub}`).includes(norm(q.trim())));
+  const shown = items.filter((x) =>
+    searchText(`${x.title} ${x.sub}`).includes(searchText(q.trim())),
+  );
   return (
     <Modal
       open={open}

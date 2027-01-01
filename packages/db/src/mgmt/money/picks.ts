@@ -1,9 +1,4 @@
-import {
-  canAcceptFeePayment,
-  firmExpenseLeft,
-  type IsoDate,
-  type Tyiyn,
-} from '@buhuchet/domain';
+import { canAcceptFeePayment, firmExpenseLeft, type IsoDate, type Tyiyn } from '@buhuchet/domain';
 import { and, asc, eq, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { feeLedgers } from '../../fees/fees';
@@ -33,11 +28,14 @@ export interface FirmPickRow {
   contractorId: string | null;
   due: IsoDate | null;
   sum: Tyiyn;
+  /** Бонус: сколько из остатка ещё у фирмы (со стоимости обслуживания без списанного). */
+  firm: Tyiyn;
 }
 const row = (x: Partial<FirmPickRow> & Pick<FirmPickRow, 'kind' | 'id' | 'title' | 'sum'>) => ({
   sub: '',
   contractorId: null,
   due: null,
+  firm: 0,
   ...x,
 });
 
@@ -84,7 +82,9 @@ export async function pickServices(
         })
         .from(oneOffServices)
         .innerJoin(contractors, eq(contractors.id, oneOffServices.contractorId))
-        .where(and(isNull(oneOffServices.deletedAt), ne(contractors.serviceStatus, 'archived'), o.scope))
+        .where(
+          and(isNull(oneOffServices.deletedAt), ne(contractors.serviceStatus, 'archived'), o.scope),
+        )
         .orderBy(asc(oneOffServices.serviceDate), asc(oneOffServices.id))
     : [];
   const proj = o.projects
@@ -130,9 +130,9 @@ export async function pickServices(
 /** «Какой счёт оплатили?»: неоплаченные счета поставщиков, сначала самые срочные. */
 export async function pickBills(tx: Tx): Promise<FirmPickRow[]> {
   const categories = new Map(
-    (await tx.select({ id: firmCategories.id, name: firmCategories.name }).from(firmCategories)).map(
-      (x) => [x.id, x.name],
-    ),
+    (
+      await tx.select({ id: firmCategories.id, name: firmCategories.name }).from(firmCategories)
+    ).map((x) => [x.id, x.name]),
   );
   const suppliers = new Map(
     (await tx.select({ id: firmSuppliers.id, name: firmSuppliers.name }).from(firmSuppliers)).map(
@@ -164,7 +164,9 @@ export async function pickBonuses(tx: Tx): Promise<FirmPickRow[]> {
     people.map((p) => p.id),
   );
   return people.flatMap((p) => {
-    const sum = balances.get(p.id)?.bal ?? 0;
-    return sum > 0 ? [row({ kind: 'bon', id: p.id, title: p.name, sum })] : [];
+    const b = balances.get(p.id);
+    return b && b.bal > 0
+      ? [row({ kind: 'bon', id: p.id, title: p.name, sum: b.bal, firm: b.svc - b.out })]
+      : [];
   });
 }

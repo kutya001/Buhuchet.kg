@@ -111,6 +111,7 @@ export function AccountDialog({
           <Box>
             <MiniTable
               label={t('ma.card.month')}
+              empty={t('ma.load_error')}
               phoneCards={false}
               columns={[
                 { key: 'month', label: t('ma.card.month') },

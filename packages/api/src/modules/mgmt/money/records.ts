@@ -674,6 +674,7 @@ async function settingsView(tx: Tx, ctx: FirmCtx) {
     today: ctx.today,
     tariff: s.tariff,
     tariffs: s.tariffs,
+    reportTypes: s.reportTypes,
     payDay: s.payDay,
     methods: s.methods,
     methodUse: s.methodUse,

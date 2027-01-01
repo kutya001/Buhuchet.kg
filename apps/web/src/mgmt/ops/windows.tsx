@@ -9,7 +9,7 @@ import type {
   FirmPick,
 } from '@buhuchet/shared';
 import { useToast } from '@buhuchet/ui';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { openContractorCard } from '../../contractors/card-store';
 import { useFeeDialogs } from '../../fees/fee-dialogs';
 import { ServicePayDialog } from '../../finance/service-dialogs';
@@ -123,7 +123,9 @@ export function useMoneyWindows(): MoneyWindows & { dialogs: ReactNode } {
   const canEdit = access.can('maEdit');
   const payView = access.can('payView');
   const outCard = useRef(pay.outCard);
-  outCard.current = pay.outCard;
+  useEffect(() => {
+    outCard.current = pay.outCard;
+  }, [pay.outCard]);
 
   const windows = useMemo<MoneyWindows>(
     () => ({
@@ -269,7 +271,10 @@ export function useMoneyWindows(): MoneyWindows & { dialogs: ReactNode } {
         const { row } = e;
         if (row.kind === 'bon')
           return (
-            <BonusOutDialog employee={{ id: row.id, fullName: row.title, bal: row.sum }} {...p} />
+            <BonusOutDialog
+              employee={{ id: row.id, fullName: row.title, bal: row.sum, firm: row.firm }}
+              {...p}
+            />
           );
         const target = {
           id: row.id,
