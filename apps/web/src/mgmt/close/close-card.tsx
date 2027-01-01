@@ -251,36 +251,38 @@ export function ClosingCardDialog({
         {!d && !error ? <div aria-busy="true" className="min-h-60" /> : null}
         {d ? (
           <div className="flex flex-col gap-3.5" data-mac-doc={d.id}>
-            <KeyValues
-              items={[
-                { id: 'month', label: t('mac.kv.month'), value: monthCap(d.month) },
-                {
-                  id: 'state',
-                  label: t('mac.kv.state'),
-                  value: <StatePill t={t} state={d.state} />,
-                },
-                closed
-                  ? { id: 'by', label: t('mac.kv.by'), value: d.closedBy ?? '—' }
-                  : {
-                      id: 'cond',
-                      label: t('mac.kv.conditions'),
-                      value: t('mac.of', { n: d.progress.done, total: d.progress.total }),
-                    },
-                ...(closed && d.closedOn
-                  ? [{ id: 'on', label: t('mac.kv.date'), value: formatDateRu(d.closedOn) }]
-                  : []),
-                {
-                  id: 'rep',
-                  label: t('mac.sn.rep'),
-                  value: t('mac.of', {
-                    n: d.figures.reportsDone,
-                    total: d.figures.reportsDone + d.figures.reportsOpen,
-                  }),
-                },
-                { id: 'task', label: t('mac.sn.task'), value: String(d.figures.tasksDone) },
-                { id: 'cp', label: t('mac.sn.cp'), value: String(d.figures.contractors) },
-              ]}
-            />
+            <div className="rounded-xl border border-line bg-raised px-4 py-3">
+              <KeyValues
+                items={[
+                  { id: 'month', label: t('mac.kv.month'), value: monthCap(d.month) },
+                  {
+                    id: 'state',
+                    label: t('mac.kv.state'),
+                    value: <StatePill t={t} state={d.state} />,
+                  },
+                  closed
+                    ? { id: 'by', label: t('mac.kv.by'), value: d.closedBy ?? '—' }
+                    : {
+                        id: 'cond',
+                        label: t('mac.kv.conditions'),
+                        value: t('mac.of', { n: d.progress.done, total: d.progress.total }),
+                      },
+                  ...(closed && d.closedOn
+                    ? [{ id: 'on', label: t('mac.kv.date'), value: formatDateRu(d.closedOn) }]
+                    : []),
+                  {
+                    id: 'rep',
+                    label: t('mac.sn.rep'),
+                    value: t('mac.of', {
+                      n: d.figures.reportsDone,
+                      total: d.figures.reportsDone + d.figures.reportsOpen,
+                    }),
+                  },
+                  { id: 'task', label: t('mac.sn.task'), value: String(d.figures.tasksDone) },
+                  { id: 'cp', label: t('mac.sn.cp'), value: String(d.figures.contractors) },
+                ]}
+              />
+            </div>
             {closed ? (
               <AccessBox
                 d={d}

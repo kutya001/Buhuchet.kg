@@ -26,7 +26,7 @@ import {
   ReportCard,
   ReportList,
 } from '@buhuchet/shared';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   apiRequest,
@@ -827,6 +827,20 @@ describe.skipIf(!databaseAvailable())(
       expect((await failure(await expectStatus(await close('2026-09'), 409))).code).toBe(
         'month_close_taken',
       );
+      // С «Учётом» месяц закрывают документом (01.01.2027, Н9): кнопки нет, прямой запрос — отказ.
+      const mgmt = (on: boolean) =>
+        f.t.admin.db
+          .update(schema.orgSettings)
+          .set({
+            features: sql`${schema.orgSettings.features} || ${JSON.stringify({ mgmt: on })}::jsonb`,
+          })
+          .where(eq(schema.orgSettings.orgId, f.a.orgId));
+      await mgmt(true);
+      expect(await months()).toMatchObject({ toClose: '2026-07', canClose: false });
+      expect((await failure(await expectStatus(await close('2026-07'), 409))).code).toBe(
+        'month_close_mgmt',
+      );
+      await mgmt(false);
       await expectStatus(await close('2026-07'), 200);
       expect(await months()).toMatchObject({ toClose: '2026-08', canClose: true });
       await expectStatus(await close('2026-08'), 200);
