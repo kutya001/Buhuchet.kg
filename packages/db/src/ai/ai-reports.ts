@@ -9,6 +9,7 @@ import {
 import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
+import { monthLock } from '../mgmt/closing/month-lock';
 import { ReportRefusedError } from '../reports/report-submit';
 import { lockReport, ReportChangedError, ReportStateError } from '../reports/reports';
 import {
@@ -164,6 +165,7 @@ export async function restoreReportStatus(
   ctx: { scope: SQL | undefined; inWork: boolean; reason: string },
 ): Promise<void> {
   const r = await lockUndone(tx, id, undo.to, reportStatusValues, ctx.scope);
+  (await monthLock(tx)).assertReport(r);
   const { from } = undo;
   if (!REPORT_STATUSES.includes(from.status))
     throw new ReportRefusedError(id, 'report_step_invalid');
@@ -198,6 +200,11 @@ export async function restoreReportFields(
   const keys = Object.keys(undo.to) as (keyof ReportFieldValues & string)[];
   const r = await lockUndone(tx, id, undo.to, (x) => reportFieldValues(x, keys), scope);
   const { from } = undo;
+  if (from.dueDate !== undefined) {
+    const lock = await monthLock(tx);
+    lock.assertReport(r);
+    lock.assert('rep', from.dueDate);
+  }
   if (from.dueDate !== undefined && !OPEN_REPORT_STATUSES.has(r.status)) {
     throw new ReportStateError(id, 'not_open');
   }

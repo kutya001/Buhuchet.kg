@@ -1247,6 +1247,13 @@ describe.skipIf(!databaseAvailable())('Предложения ИИ и «Сооб
       propose_contractor_reports: 'cp_types',
       propose_contractor_service: 'cp_pause',
       propose_service_fee: 'cp_fee',
+      propose_firm_expense: 'ma_exp',
+      propose_firm_payment: 'ma_pay',
+      propose_firm_move: 'ma_move',
+      calculate_payroll: 'ma_calc',
+      propose_premium: 'ma_prem',
+      propose_absence: 'ma_prem',
+      propose_payout: 'ma_out',
     });
     const named = staff.filter((x) => x.name.startsWith('propose_') && !x.act);
     expect(named).toEqual([]);

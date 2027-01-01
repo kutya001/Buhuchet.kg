@@ -122,7 +122,7 @@ const OP_CONTRACTOR_KEYS = CONTRACTOR_EXTRA_KEYS.filter((k) => k !== 'c_cont' &&
 const OP_SUPPLIER_KEYS = SUPPLIER_EXTRA_KEYS.filter((k) => k !== 's_adv');
 
 /** Контрагенты, чьи ИНН, телефон и договор видит сотрудник: имя в операции — деньги фирмы, его видят все. */
-async function visibleClients(
+export async function visibleClients(
   tx: Tx,
   ids: readonly (string | null)[],
   where: SQL | null | undefined,

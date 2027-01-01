@@ -14,6 +14,13 @@ export const AI_KIND_TEXT: Readonly<Record<string, UiTextKey>> = {
   rep_due: 'ai.prop.kind.rep_due',
   rep_resp: 'ai.prop.kind.rep_resp',
   rep_make: 'ai.prop.kind.rep_make',
+  ma_exp: 'ai.prop.kind.ma_exp',
+  ma_pay: 'ai.prop.kind.ma_pay',
+  ma_move: 'ai.prop.kind.ma_move',
+  ma_prem: 'ai.prop.kind.ma_prem',
+  ma_abs: 'ai.prop.kind.ma_abs',
+  ma_ok: 'ai.prop.kind.ma_ok',
+  ma_out: 'ai.prop.kind.ma_out',
 };
 
 /** Значок вида предложения (прототип `AI_KIND`); у незнакомого — общий. */
@@ -29,4 +36,11 @@ export const AI_KIND_ICON: Readonly<Record<string, IconName>> = {
   rep_due: 'calendar',
   rep_resp: 'user',
   rep_make: 'file',
+  ma_exp: 'coins',
+  ma_pay: 'coins',
+  ma_move: 'coins',
+  ma_prem: 'user',
+  ma_abs: 'calendar',
+  ma_ok: 'file',
+  ma_out: 'coins',
 };

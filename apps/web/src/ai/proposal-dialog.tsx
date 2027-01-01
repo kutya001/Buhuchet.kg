@@ -271,6 +271,7 @@ export function ProposalDialog({
           </Note>
         ))}
         {p.note ? <Note icon="info">{p.note}</Note> : null}
+        {p.table ? <ProposalTable table={p.table} title={p.title} /> : null}
         <ProposalExtra p={p} act={act} />
       </div>
       {form && LineForm ? (
@@ -283,6 +284,31 @@ export function ProposalDialog({
         />
       ) : null}
     </Modal>
+  );
+}
+
+/** Что одобряют целиком: ведомость или список выплат с итогом (доработки 01.01.2027, П14). */
+function ProposalTable({
+  table,
+  title,
+}: {
+  table: NonNullable<AiProposal['table']>;
+  title: string;
+}) {
+  return (
+    <div className="grid gap-2" data-ai-table="">
+      <MiniTable
+        label={title}
+        empty=""
+        columns={table.head.map((label, i) => ({ key: `c${i}`, label, numeric: i > 0 }))}
+        rows={table.rows.map((cells, r) => ({
+          key: String(r),
+          total: r === table.rows.length - 1,
+          cells: Object.fromEntries(cells.map((v, i) => [`c${i}`, v])),
+        }))}
+      />
+      {table.note ? <Note icon="info">{table.note}</Note> : null}
+    </div>
   );
 }
 

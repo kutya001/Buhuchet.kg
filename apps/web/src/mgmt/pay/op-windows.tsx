@@ -1,6 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
+import { usePayOpener } from './windows';
 
 /** Окна «Выплатить зарплату», «Выплатить аванс», «Уплатили налог», карточка выплаты. */
 export interface PayWindows {
@@ -11,9 +12,14 @@ export interface PayWindows {
   dialogs: ReactNode;
 }
 
-const nothing = () => undefined;
-
-/** Место окон выплат: сами окна — у вкладки «Зарплата» (поток 2). */
+/** Окна выплат для вкладки «Операции»: сами окна — у вкладки «Зарплата». */
 export function usePayWindows(): PayWindows {
-  return { pay: nothing, advance: nothing, tax: nothing, outCard: nothing, dialogs: null };
+  const { api, create, dialogs } = usePayOpener();
+  return {
+    pay: () => void create.list('pay'),
+    advance: () => void create.list('adv'),
+    tax: () => api.open({ w: 'taxPick' }),
+    outCard: (id) => api.open({ w: 'out', id }),
+    dialogs,
+  };
 }

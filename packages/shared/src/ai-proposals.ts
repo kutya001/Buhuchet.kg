@@ -112,6 +112,14 @@ export const AiProposal = z.object({
       video: z.string().nullable(),
     })
     .nullable(),
+  /** Ведомость и выплата фирмы целиком: её видят до «Принять» (доработки 01.01.2027, П14). */
+  table: z
+    .object({
+      head: z.array(z.string()),
+      rows: z.array(z.array(z.string())),
+      note: z.string(),
+    })
+    .nullable(),
   lines: z.array(AiProposalLine),
 });
 export type AiProposal = z.infer<typeof AiProposal>;

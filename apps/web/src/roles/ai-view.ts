@@ -58,7 +58,13 @@ export interface AiGroup {
 const groupOf = (act: AiAction) => {
   const { section } = AI_ACTION_RULES[act];
   // Стоимость обслуживания — о контрагенте, хотя раздел чтения у неё «Плата за обслуживание».
-  return section === 'cps' || act === 'cp_fee' ? 'cps' : section === 'rep' ? 'rep' : 'other';
+  return section === 'cps' || act === 'cp_fee'
+    ? 'cps'
+    : section === 'rep'
+      ? 'rep'
+      : section.startsWith('ma_')
+        ? 'ma'
+        : 'other';
 };
 
 /** Почему доступы пока не действуют: ИИ выключен у организации или у роли нет права «Подключать свой ИИ». */

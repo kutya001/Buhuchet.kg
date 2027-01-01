@@ -26,6 +26,7 @@ import {
 import type { Db, Tx } from '../client';
 import { withOrgContext } from '../context';
 import { writeHistory } from '../history';
+import { monthLock } from '../mgmt/closing/month-lock';
 import { orgIds } from '../organizations';
 import {
   assignmentRule,
@@ -255,6 +256,7 @@ export async function redueOpenReports(
     catalog?: DueCatalog;
   },
 ): Promise<number> {
+  const lock = await monthLock(tx);
   const query = tx
     .select({ r: reports, a: assignments })
     .from(reports)
@@ -265,6 +267,7 @@ export async function redueOpenReports(
         eq(reports.superseded, false),
         eq(reports.dueManual, false),
         scopeSql(scope),
+        lock.openSql('rep', reports.dueDate),
       ),
     );
   const rows = options.write ? await query.for('update', { of: reports }) : await query;
@@ -311,6 +314,7 @@ export async function redueOpenReports(
       }
       continue;
     }
+    if (lock.shut('rep', d.due)) continue;
     changed++;
     if (!options.write) continue;
     await tx

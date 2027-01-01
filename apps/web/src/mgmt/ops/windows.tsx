@@ -1,6 +1,6 @@
 'use client';
 
-import type { FirmMoveKind } from '@buhuchet/domain';
+import { firmMoveTextKey, formatSomWithUnit, type FirmMoveKind } from '@buhuchet/domain';
 import type {
   FirmAccountCard,
   FirmExpenseCard,
@@ -145,7 +145,8 @@ export function useMoneyWindows(): MoneyWindows & { dialogs: ReactNode } {
             supplierId: e.supplier?.id ?? null,
             account: last?.accountKey ?? undefined,
             date: last?.date ?? e.dueOn ?? undefined,
-            note: e.note,
+            ...(e.supplier ? { note: e.note } : { name: e.note }),
+            what: `${e.category.name} ${formatSomWithUnit(e.amount)}`,
             linkKind: 'expense',
             linkId: e.id,
           },
@@ -164,6 +165,7 @@ export function useMoneyWindows(): MoneyWindows & { dialogs: ReactNode } {
                   account: v.accountKey,
                   date: v.date,
                   note: v.note,
+                  what: `${t(firmMoveTextKey(v.kind))} ${formatSomWithUnit(v.amount)}`,
                   linkKind: 'move',
                   linkId: v.id,
                 },
