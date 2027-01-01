@@ -158,7 +158,10 @@ export function newsMdBlocks(source: string): NewsMdBlock[] {
       continue;
     }
     if ((m = HEADING.exec(line))) {
-      blocks.push({ type: m[1]!.length === 1 ? 'h4' : 'h5', spans: newsMdSpans(m[2]!.trimStart()) });
+      blocks.push({
+        type: m[1]!.length === 1 ? 'h4' : 'h5',
+        spans: newsMdSpans(m[2]!.trimStart()),
+      });
       i++;
       continue;
     }
@@ -173,7 +176,11 @@ export function newsMdBlocks(source: string): NewsMdBlock[] {
       blocks.push({ type: 'quote', spans: newsMdSpans(quote.join(' ')) });
       continue;
     }
-    if (TABLE_ROW.test(line) && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!.trimStart())) {
+    if (
+      TABLE_ROW.test(line) &&
+      i + 1 < lines.length &&
+      TABLE_RULE.test(lines[i + 1]!.trimStart())
+    ) {
       const head = cellsOf(line);
       i += 2;
       const rows: NewsSpan[][][] = [];
