@@ -4,6 +4,7 @@ import {
   getTask,
   insertSeriesTask,
   lockSeries,
+  monthLock,
   orgIds,
   seriesForRun,
   seriesNext,
@@ -127,6 +128,13 @@ export async function stepSeries(
     return 'finished';
   }
   if (step.kind === 'make') {
+    // Месяц задачи закрыт в «Учёте»: её уже не ставят, серия идёт дальше.
+    if ((await monthLock(tx)).shut('task', step.date)) {
+      const skipped = { lastDate: step.date, made: row.made };
+      if (step.finish) await finishSeries(tx, s, today);
+      else await setSeriesFacts(tx, s.id, { nextDate: seriesNext(s, skipped, today) });
+      return step.finish ? 'finished' : 'none';
+    }
     const made = await insertSeriesTask(tx, s, step.date, 'series_make');
     if (!made) return 'none';
     const after = { lastDate: step.date, made: row.made + 1 };

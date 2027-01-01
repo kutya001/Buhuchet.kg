@@ -30,6 +30,7 @@ import {
 import { and, asc, count, eq, inArray, ne, sql, type SQL, isNotNull, or } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { monthLock } from '../mgmt/closing/month-lock';
 import { flushInfoLog } from './contractor-info';
 import { gkedIndexOf } from '../platform-dicts/gked';
 import { FEE_DEBT, feeDebtTable, feeSubject, saveFeeLate } from '../fees/fees';
@@ -1825,6 +1826,8 @@ export async function updateContractor(
       // Дата сдвинута раньше — за добавленные месяцы начисления по ставке этих месяцев; досчитанное за
       // месяцы, чей срок оплаты прошёл, получает срок «ближайший день оплаты», в истории — долг «было →
       // стало» (доработки 10.12.2026, блок 2, пункты 6–8; прототип v202 `cpSetStart` + `feeMarkLate`).
+      // Закрытый месяц «Учёта» внутри сдвига: его начисления изменились бы.
+      (await monthLock(tx)).assertBetween('cp', current.startDate, patch.startDate);
       const fee = feeToday ? await feeSubject(tx, id, scope) : null;
       await shiftFirstPeriod(tx, id, current.startDate, patch.startDate);
       changes.push({ field: 'startReason', to: patch.startReason ?? '' });

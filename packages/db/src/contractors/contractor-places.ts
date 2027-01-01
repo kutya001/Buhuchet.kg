@@ -16,6 +16,7 @@ import {
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
+import { monthLock } from '../mgmt/closing/month-lock';
 import { createDueReports, placePastReports, type PlacePastItem } from '../reports/reports';
 import {
   assignments,
@@ -272,6 +273,7 @@ export async function savePlace(
           eq(reports.placeId, placeId),
           eq(reports.superseded, false),
           inArray(reports.status, [...OPEN_REPORT_STATUSES]),
+          (await monthLock(tx)).openSql('rep', reports.dueDate),
         ),
       )
       .orderBy(reports.periodStart, reports.id)

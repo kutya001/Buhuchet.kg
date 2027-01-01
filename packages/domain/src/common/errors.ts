@@ -1,4 +1,4 @@
-import type { MonthSection } from '../mgmt/constants';
+import { monthClosedText, type MonthSection } from '../mgmt/constants';
 import type { YearMonth } from './months';
 
 /**
@@ -23,16 +23,18 @@ export class RecordChangedError extends Error {
 /**
  * Месяц закрыт документом «Учёт» → «Закрытие месяца» (или отчётом о списаниях бонусов): запись раздела за этот
  * месяц менять нельзя (доработки 01.01.2027, Н4, Н8). Бросает единственная проверка `assertMonthOpen`; API
- * отвечает 409 `month_closed` с текстом словаря и разделом.
+ * отвечает 409 `mgmt_month_closed` с текстом ошибки и разделом; `month_closed` занят отчётом о списаниях. Бот и ИИ
+ * показывают тот же текст.
  */
 export class MonthClosedError extends Error {
-  readonly code = 'month_closed';
+  readonly code = 'mgmt_month_closed';
 
   constructor(
     readonly section: MonthSection,
     readonly month: YearMonth,
+    text = monthClosedText(section, month),
   ) {
-    super(`Месяц закрыт: ${month}, раздел ${section}`);
+    super(text);
     this.name = 'MonthClosedError';
   }
 }
