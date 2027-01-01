@@ -1,6 +1,6 @@
 'use client';
 
-import { formatDateRu, sumOf } from '@buhuchet/domain';
+import { sumOf } from '@buhuchet/domain';
 import type { MgmtTarget } from '@buhuchet/shared';
 import { buttonClass, Modal } from '@buhuchet/ui';
 import { useT } from '../l10n/provider';
@@ -91,7 +91,3 @@ export function ListDialog({
     </Modal>
   );
 }
-
-/** «за декабрь 2026 · срок 25.12.2026». */
-export const withDate = (hint: string, date: string | null) =>
-  [date ? formatDateRu(date) : '', hint].filter(Boolean).join(' · ');
