@@ -22,6 +22,8 @@ export const FILE_KIND_ICONS: Readonly<Record<FileSourceKind, string>> = {
   task: 'task',
   indicator_value: 'gauge',
   lead: 'building',
+  firm_expense: 'wallet',
+  pay_terms: 'users',
 };
 
 /**

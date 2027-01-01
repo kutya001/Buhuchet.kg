@@ -53,6 +53,7 @@ export async function ipSelfDict(
 
 /** Запись Админки: поля, версия и число ИП с этими УГНС (столбец «ИП»). */
 export interface AdminAvgWage extends AvgWageValue {
+  fullAmount: number | null;
   version: number;
   ips: number;
 }
@@ -69,6 +70,7 @@ const wageFields = {
   offices: avgWages.offices,
   from: avgWages.validFrom,
   amount: avgWages.amount,
+  fullAmount: avgWages.fullAmount,
   source: avgWages.source,
   note: avgWages.note,
   verify: avgWages.verify,
@@ -152,10 +154,13 @@ export const newAvgWageKey = () =>
 export const newIpSelfRateKey = (from: string) => `ip-self-${from}`;
 
 /** Кратко для истории: «г. Бишкек с 01.01.2026: 28 829 сом» строит экран из этих полей. */
-const wageBrief = (w: Pick<AvgWageValue, 'place' | 'from' | 'amount'>): HistoryValue => ({
+const wageBrief = (
+  w: Pick<AvgWageValue, 'place' | 'from' | 'amount' | 'fullAmount'>,
+): HistoryValue => ({
   place: w.place,
   from: w.from,
   amount: w.amount,
+  fullAmount: w.fullAmount ?? null,
 });
 const rateBrief = (r: Pick<IpSelfRateValue, 'from' | 'rate'>): HistoryValue => ({
   from: r.from,
@@ -168,6 +173,7 @@ const WAGE_FIELDS = [
   'offices',
   'from',
   'amount',
+  'fullAmount',
   'source',
   'note',
   'verify',
@@ -202,6 +208,7 @@ const wageRow = (v: AvgWageValue) => ({
   offices: [...new Set(v.offices)],
   validFrom: v.from,
   amount: v.amount,
+  fullAmount: v.fullAmount,
   source: v.source.trim(),
   note: v.note.trim(),
   verify: v.verify,

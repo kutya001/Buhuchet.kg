@@ -194,6 +194,7 @@ const BIZ_INFO: Readonly<
   files: ['nav.files', 'nav.desc.files', 2],
   // «Вывод», «Шаблоны», «API Токены», «Ссылки» (доработки 11.12.2026, этап 1; прототип v207 `dmTabs`).
   dm: ['nav.dm', 'nav.desc.dm_org', 4],
+  ma: ['nav.mgmt', 'nav.desc.ma', 8],
   staff: ['nav.staff', 'nav.desc.staff', 3],
   dicts: ['nav.dicts', 'nav.desc.dicts', 3],
   // «Основное», «Учётная политика», «Настройки», «Сайт» (доработки 20.12.2026, сайт П3).
@@ -277,6 +278,7 @@ const MODULE_API: Readonly<
     tasks: inSec('tasks'),
     files: inSec('files'),
     dm: (x) => x.sec === 'datamart' && !isAdminPath(x.p),
+    ma: inSec('mgmt'),
     staff: inSec('staff', 'roles'),
     dicts: (x) => x.sec === 'dicts' || (x.sec === 'platform-dicts' && !isAdminPath(x.p)),
     // Сайт организации (доработки 20.12.2026) — вкладка «Сайт»; обращения с него — у контрагентов.
@@ -325,6 +327,7 @@ const TZ: Readonly<Record<TdocModuleMode, Readonly<Record<string, string>>>> = {
     tasks: 'Модуль «Задачи»',
     files: 'Модуль «Файловый менеджер»',
     dm: 'Модуль «Витрина данных»',
+    ma: 'Доработки 01.01.2027: управленческий учёт и зарплата',
     staff: 'Модуль «Сотрудники»',
     dicts: 'Модуль «Справочники»',
     org: 'Модуль «Моя организация»',

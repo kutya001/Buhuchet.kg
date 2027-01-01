@@ -82,6 +82,20 @@ export const HISTORY_ENTITIES = [
   'dm_link',
   // Обращение с сайта и сообщение контрагента (доработки 20.12.2026, сайт П8, П9): карточка «История».
   'site_appeal',
+  // «Управленческий учёт» (доработки 01.01.2027): расходы, движения, поставщики, плановые платежи и настройки
+  // фирмы; документ начисления, ведомость и условия оплаты (их записи видит только право на зарплату —
+  // политика `audit_log_pay_read`); закрытие месяца.
+  'firm_expense',
+  'firm_move',
+  'firm_supplier',
+  'firm_category',
+  'firm_reconciliation',
+  'firm_recurring',
+  'firm_settings',
+  'pay_sheet',
+  'pay_list',
+  'pay_terms',
+  'month_closing',
 ] as const;
 export type HistoryEntity = (typeof HISTORY_ENTITIES)[number];
 

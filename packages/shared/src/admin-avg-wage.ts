@@ -23,6 +23,13 @@ export const AvgWageForm = z.object({
     .int()
     .max(AVG_WAGE_MAX_SOM * 100)
     .nullable(),
+  /** «Полная средняя» для зарплаты в «Учёте»; поля нет (старая страница) — значение остаётся. */
+  fullAmount: z
+    .number()
+    .int()
+    .max(AVG_WAGE_MAX_SOM * 100)
+    .nullable()
+    .optional(),
   source: text(AVG_WAGE_LIMITS.source),
   note: text(AVG_WAGE_LIMITS.note),
   verify: z.boolean(),
@@ -40,6 +47,7 @@ export const AdminAvgWage = z.object({
   offices: z.array(z.string()),
   from: IsoDate,
   amount: Tyiyn.nullable(),
+  fullAmount: Tyiyn.nullable(),
   source: z.string(),
   note: z.string(),
   verify: z.boolean(),

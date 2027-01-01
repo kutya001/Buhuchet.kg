@@ -106,6 +106,11 @@ export const OUTBOX_KINDS = [
   'stand_in',
   'info_change',
   'contract_end',
+  // «Управленческий учёт» (доработки 01.01.2027, П10, И4): сотруднику — «расчётный листок готов», тем, кто
+  // видит деньги фирмы (maView), — «оплатить до», тем, кто видит зарплату (payView), — конец стажировки.
+  'ma_slip',
+  'ma_due',
+  'ma_intern',
 ] as const;
 export type OutboxKind = (typeof OUTBOX_KINDS)[number];
 

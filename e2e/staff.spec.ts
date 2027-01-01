@@ -648,7 +648,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
 
     // Группы — в порядке меню модулей, «Общие права» последней.
     const groups = form.locator('[data-permission-group]');
-    await expect(groups).toHaveCount(13);
+    await expect(groups).toHaveCount(14);
     expect(
       await groups.evaluateAll((els) => els.map((el) => el.getAttribute('data-permission-group'))),
     ).toEqual([
@@ -660,6 +660,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       'tasks',
       'files',
       'dm',
+      'ma',
       'staff',
       'dicts',
       'kb',
@@ -680,7 +681,7 @@ test.describe('Этап 1: сотрудники и роли (экраны)', () 
       await expect(tasks).toHaveAttribute('data-open', '');
     } else {
       // На ПК все группы раскрыты; шире 1100 px — в две колонки.
-      await expect(form.locator('[data-permission-group][data-open]')).toHaveCount(13);
+      await expect(form.locator('[data-permission-group][data-open]')).toHaveCount(14);
       // Обе рамки — в одном кадре: окно появляется с масштабом (bu-pop), и две отдельные
       // boundingBox() на медленной машине попадают в разные кадры анимации.
       await expect

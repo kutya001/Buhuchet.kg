@@ -33,6 +33,7 @@ describe('модули в меню — как mods() прототипа', () => 
       'tasks',
       'files',
       'dm',
+      'ma',
       'staff',
       'dicts',
       'org',
@@ -70,6 +71,13 @@ describe('модули в меню — как mods() прототипа', () => 
       'org',
       'kb',
     ]);
+  });
+
+  it('«Управленческий учёт» — с «Видеть деньги и отчёты фирмы» или «Видеть зарплату всех» и при включённой функции', () => {
+    expect(menuModules(role('maView'), all)).toContain('ma');
+    expect(menuModules(role('payView'), all)).toContain('ma');
+    expect(menuModules(role('payRun', 'maEdit', 'maClose'), all)).not.toContain('ma');
+    expect(menuModules(owner, without('mgmt'))).not.toContain('ma');
   });
 
   it('«Финансовые операции» — только когда в них есть что делать', () => {

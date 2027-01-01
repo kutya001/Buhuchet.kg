@@ -1,6 +1,11 @@
 import { HTTPException } from 'hono/http-exception';
 import { ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
-import { RecordChangedError, RecordNotFoundError, RequestKeyConflictError } from '@buhuchet/domain';
+import {
+  MonthClosedError,
+  RecordChangedError,
+  RecordNotFoundError,
+  RequestKeyConflictError,
+} from '@buhuchet/domain';
 import { ApiError, parseListQuery, type ListQuery, type ListQueryParams } from '@buhuchet/shared';
 
 export function apiError(code: string, message: string, details?: unknown): ApiError {
@@ -40,6 +45,16 @@ export function recordErrorResponse(
     return {
       status: 409,
       body: apiError('request_key_conflict', 'Этот запрос уже выполнен с другими данными'),
+    };
+  }
+  // Закрытый месяц (доработки 01.01.2027, Н4): один отказ всем методам записи.
+  if (err instanceof MonthClosedError) {
+    return {
+      status: 409,
+      body: apiError(err.code, err.message, {
+        section: err.section,
+        month: err.month,
+      }),
     };
   }
   if (queryTimedOut(err)) {

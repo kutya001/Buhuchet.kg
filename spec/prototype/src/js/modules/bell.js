@@ -37,10 +37,10 @@ function bellCp(c,o){if(c)bellPutAll(bellCpTo(c),{cp:c.id,...o})}
 // Задачи и возврат отчёта — как сообщения Telegram о событиях (продукт: queueTelegramEvents): себе не пишется, заблокированному тоже,
 // переключатели профиля «Ручные задачи» и «Возврат моих отчётов на исправление» (до 17.11.2026 — «Регулярные задачи по отчётам», ключ regtasks прежний)
 const BELL_TASK={new:'Новая задача',conf:'Ждёт подтверждения',ok:'Задача подтверждена',rework:'Задача на доработке',cancel:'Задача отменена',
-  start:'Задача взята в работу',done:'Задача выполнена'};
+  start:'Задача взята в работу',done:'Задача выполнена',move:'Срок задачи перенесён'};
 function bellTo(to,k){const u=EM[to];return !!u&&to!==S.me&&u.active!==false&&tgNotifyOn(u,k)}
 function bellTask(t,ev,to,why){to=t&&to===t.exec?depNow(to):to;if(!t||!bellTo(to,'tasks'))return;
-  bellPut(to,{kind:'tasks',ev:'task_'+ev,cp:t.cp||null,open:{k:'task',id:t.id},text:`${BELL_TASK[ev]}: ${t.title}${why?`. Причина: ${why}`:''}`,key:bellOnce(`task_${ev}:${t.id}`)})}
+  bellPut(to,{kind:'tasks',ev:'task_'+ev,cp:t.cp||null,open:{k:'task',id:t.id},text:`${BELL_TASK[ev]}: ${t.title}${why?ev==='move'?`, ${why}`:`. Причина: ${why}`:''}`,key:bellOnce(`task_${ev}:${t.id}${ev==='move'?t.date:''}`)})}
 function bellFix(r){const to=r&&depNow(r.resp);if(!r||!bellTo(to,'regtasks'))return;
   bellPut(to,{kind:'reports',ev:'report_fix',cp:r.cp,open:{k:'report',id:r.id},text:`На исправление: ${tgRepName(r)}${r.fixWhy?`. Причина: ${r.fixWhy}`:''}`,key:bellOnce(`report_fix:${r.id}`)})}
 

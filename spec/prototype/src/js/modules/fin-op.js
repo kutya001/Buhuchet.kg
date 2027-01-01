@@ -31,11 +31,12 @@ function opPerm(d){const k=opKind(d);return k==='bonus'?'bonus':k==='fee'?'tarif
 function opLock(d,act){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)];
   if(opDelOf(d))return d.own&&d.own.del?'Услуга удалена':'Операция удалена';
   if(k==='back')return 'Операцию создала система (возврат по уточнённому расчёту): вручную она не изменяется и не удаляется';
+  const mc=mcDate(x.date,mcOpK(k));if(mc)return mc;
   const p=opPerm(d);if(!(can(p)||(c.archived&&['bonus','refund'].includes(k)&&can('archiveRest'))))return `Только просмотр: нужно право «${permTitle(p)}»`;
   // Долг из архива принимают и правят по обычным правилам (доработки 26.12.2026, П1); закрыты только перевод на счёт сотрудника и сама услуга
   if(c.archived&&k==='xfer')return 'Контрагент в архиве: перевод на счёт сотрудника закрыт';
   if(c.archived&&k==='svc')return 'Контрагент в архиве: саму услугу не меняют, оплату по ней принять и поправить можно';
-  if((['pay','bonus','refund'].includes(k)||x.back&&['fee','sp'].includes(d.src))&&CLOSED.has(ym(x.date)))return 'Месяц закрыт: внесите корректирующую запись';
+  if((['pay','bonus','refund'].includes(k)||x.back&&['fee','sp'].includes(d.src))&&monShut(ym(x.date),mcOpK(k)))return 'Месяц закрыт: внесите корректирующую запись';
   if(k==='fee'&&x.op){if(act==='del')return 'Эта оплата — часть общего поступления: уберите её через «Изменить» или удалите поступление целиком';if(!can('money'))return 'Эта оплата — часть общего поступления: его изменяет сотрудник с правом «Учёт денег и оплата налогов»'}
   return ''}
 // Поля операции так, как их вводили
@@ -132,7 +133,7 @@ function opEditDlg(d){const k=opKind(d),x=d.ref;const L=opLock(d,'edit');if(L)re
       const files=[...$('#oe-f',el).files].map(f=>f.name),nch=note!==note0;
       const pp=k==='pay'&&!partPayOn()&&n<a0-0.001&&(()=>{const r=REPORTS.find(y=>y.id===x.report);if(!r||!(r.sum>0)||schedule(r).length>1)return false;const np=r.paid-a0+n;return np>0.001&&np<r.sum-0.001})();
       const ok=[setErr(el,'oe-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':lim.max!=null&&n>lim.max+0.001?lim.msg:lim.min>0&&n<lim.min-0.001?lim.minMsg:pp?PARTPAY_ERR:k==='corr'&&s1-s0<-0.001&&s0-s1>c.avail+0.001?`Уменьшить остаток можно не больше чем на ${som(c.avail)}: столько денег контрагента не потрачено`:''),
-        setErr(el,'oe-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':(['pay','bonus','refund'].includes(k)||x.back)&&CLOSED.has(ym(dt))?'Этот месяц закрыт: перенести операцию в него нельзя':''),
+        setErr(el,'oe-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':(['pay','bonus','refund'].includes(k)||x.back)&&CLOSED.has(ym(dt))?'Этот месяц закрыт: перенести операцию в него нельзя':mcDate(dt,mcOpK(k))),
         setErr(el,'oe-why',ch.length&&!why?'Укажите причину: меняется '+ch.map(s=>s.split(/[ :]/)[0]).join(', '):'')].every(Boolean);if(!ok)return;
       if(!ch.length&&!nch&&!files.length){m.close();return toast('Без изменений')}
       if(k==='pay'){const r=REPORTS.find(y=>y.id===x.report);if(r)r.paid=Math.max(0,Math.round((r.paid-a0+n)*100)/100)}

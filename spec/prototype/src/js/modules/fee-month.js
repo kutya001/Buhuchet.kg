@@ -51,8 +51,8 @@ function feeRateDo(c,s){const cur=ym(TODAY),e=c.tariffs.find(t=>t.from===s.from)
   feeMarkLate(c,b0);touch(c);
   log('cp',c.id,`${e?`Изменена ставка с ${ymG(s.from)}: ${was} → ${som(s.n)} ${feePer({per:s.per})}`:`Новая ставка ${som(s.n)} ${feePer({per:s.per})} с ${ymG(s.from)}`}${s.from<=cur?' (задним числом)':''}${s.pre?`; начисления и за месяцы до заведения в программе, с ${ymG(c.start.slice(0,7))}`:''}${s.why?'. Причина: '+s.why:''}. Долг за обслуживание: ${som(I.d0)} → ${som(I.d1)}`,c.id);return I}
 function feeRateDlg(c,o={}){if(!c)return;const cur=ym(TODAY),has=c.tariffs.length,ct=curTariff(c)||c.tariffs.slice().sort((a,b)=>a.from<b.from?1:-1)[0];
-  const st={sum:ct?String(ct.amount):'',per:ct?ct.per||'M':'M',from:o.from||(has?(o.list?cur:addMonths(cur,1)):maxIso(feeMin(c),feeMin(c))),why:'',pre:false};
-  if(!has&&st.from>addMonths(cur,1))st.from=feeMin(c);
+  const st={sum:ct?String(ct.amount):'',per:ct?ct.per||'M':'M',from:o.from||(has?(o.list?cur:addMonths(cur,1)):maxIso(feeMin(c),mcMin('fee'))),why:'',pre:false};
+  if(!has&&st.from>addMonths(cur,1))st.from=maxIso(feeMin(c),mcMin('fee'));
   const early=feeEarly(c)&&!c.feeFromStart;
   const ex=()=>c.tariffs.find(t=>t.from===st.from);
   const mut=x=>{const n=parseNum(st.sum);if(isNaN(n)||n<0||!st.from)return;feeRateMut(x,{...st,n})};
@@ -73,7 +73,7 @@ function feeRateDlg(c,o={}){if(!c)return;const cur=ym(TODAY),has=c.tariffs.lengt
       $('#tf-sum',el).oninput=e=>{st.sum=e.target.value;upd()};$('#tf-per',el).onchange=e=>{st.per=e.target.value;upd()};$('#tf-from',el).oninput=e=>{st.from=e.target.value;upd()};$('#tf-why',el).oninput=e=>{st.why=e.target.value};
       if($('#tf-pre',el))$('#tf-pre',el).onchange=e=>{st.pre=e.target.checked;upd()};upd();
       $('#tf-ok',el).onclick=()=>{const n=parseNum(st.sum),min=feeMin(c,st.pre),e=ex(),why=st.why.trim();
-        const ok=[setErr(el,'tf-sum',isNaN(n)||n<0?'Введите сумму: 0 или больше':''),setErr(el,'tf-from',!st.from?'Укажите месяц':st.from<min?`Не раньше: ${ymLabel(min)} — с этого месяца идут начисления${early&&!st.pre?'. Раньше — отметьте «Начислить и за месяцы до заведения»':''}`:''),setErr(el,'tf-why',needWhy()&&!why?'Укажите причину':'')].every(Boolean);if(!ok)return;
+        const ok=[setErr(el,'tf-sum',isNaN(n)||n<0?'Введите сумму: 0 или больше':''),setErr(el,'tf-from',!st.from?'Укажите месяц':st.from<min?`Не раньше: ${ymLabel(min)} — с этого месяца идут начисления${early&&!st.pre?'. Раньше — отметьте «Начислить и за месяцы до заведения»':''}`:mcFrom(st.from,'fee')),setErr(el,'tf-why',needWhy()&&!why?'Укажите причину':'')].every(Boolean);if(!ok)return;
         if(e&&Math.abs(e.amount-n)<0.001&&(e.per||'M')===st.per&&!st.pre){mm.close();return toast('Изменений нет')}
         const I=feeRateDo(c,{n,per:st.per,from:st.from,pre:st.pre,why,note:o.list?'Указана в списке контрагентов':''});
         mm.close();refreshAll();const dd=feeR2(I.d1-I.d0);toast(`${e?'Ставка изменена':o.list?'Стоимость обслуживания указана':'Ставка добавлена в журнал'}${dd?`: долг за обслуживание ${dd>0?'вырос':'уменьшился'} на ${som(Math.abs(dd))}`:''}`)}}})});
@@ -122,7 +122,7 @@ function feeOffDlg(c,m,on){const st={why:'',rep:true,del:false};const tasks=on?f
         mm.close();refreshAll();toast(on?`${ymLabel(m)} — без обслуживания${feeOffRTxt(r).replace(/; /g,', ')}`:`Обслуживание за ${ymLabel(m)} возвращено${r.back?`, отчётов к сдаче: ${r.back}`:''}`)}}})});
 }
 // «Месяцы без обслуживания»: галочки от начала обслуживания до 12 месяцев вперёд, так отмечается будущий месяц или несколько сразу
-function feeOffListDlg(c){const end=addMonths(ym(TODAY),12),ms=[];for(let m=c.start.slice(0,7);m<=end;m=addMonths(m,1))if(inService(c,m))ms.push(m);
+function feeOffListDlg(c){const end=addMonths(ym(TODAY),12),ms=[];for(let m=c.start.slice(0,7);m<=end;m=addMonths(m,1))if(inService(c,m)&&!mcFrom(m,'fee'))ms.push(m);
   const st={sel:new Set(ms.filter(m=>feeOffM(c,m))),why:'',rep:true,del:false};const onL=()=>ms.filter(m=>st.sel.has(m)&&!feeOffM(c,m));const ch=()=>ms.filter(m=>st.sel.has(m)!==feeOffM(c,m));
   const mut=x=>ch().forEach(m=>{if(st.sel.has(m)){x.feeOff[m]={};delete x.feeOwn[m]}else delete x.feeOff[m]});
   openModal({form:true,size:'mid',render:mm=>({title:'Месяцы без обслуживания',sub:esc(c.name),
@@ -154,7 +154,7 @@ function feeOwnDlg(c,m,rate){const o=feeOwnM(c,m),t=tariffAt(c,m),st={sum:o?Stri
         mm.close();refreshAll();toast(rate?'Сумма за месяц снова по ставке':`Своя сумма за ${ymLabel(m)}: ${som(n)}`)}}})});
 }
 // Меню «…» строки месяца в «Начисления и оплаты»
-function feeMonMenu(b,c,m){const it=[];
+function feeMonMenu(b,c,m){if(mcNo(mcWhy(m,'fee')))return;const it=[];
   if(feeOffOk(c))it.push(feeOffM(c,m)?{label:'Вернуть обслуживание за этот месяц',icon:'play',run:()=>feeOffDlg(c,m,false)}:{label:'Без обслуживания в этом месяце',icon:'pause',sub:'нет начисления, отчётов и задач месяца',run:()=>feeOffDlg(c,m,true)});
   if(feeOwnOk(c,m))it.push({label:feeOwnM(c,m)?'Изменить свою сумму':'Своя сумма за этот месяц',icon:'edit',run:()=>feeOwnDlg(c,m)});
   if(feeOwnM(c,m)&&can('tariff')&&!c.archived)it.push({label:'Вернуть сумму по ставке',icon:'refresh',run:()=>feeOwnDlg(c,m,true)});

@@ -1,3 +1,6 @@
+import { monthClosedText, type MonthSection } from '../mgmt/constants';
+import type { YearMonth } from './months';
+
 /**
  * Запись изменили после того, как пользователь её открыл: его версия устарела, сохранять поверх
  * нельзя (ТЗ «Общие правила для всей платформы»). API отвечает 409 `record_changed`, интерфейс
@@ -14,6 +17,25 @@ export class RecordChangedError extends Error {
   ) {
     super(`Запись изменена другим пользователем: ${entity} ${id}, версия ${currentVersion}`);
     this.name = 'RecordChangedError';
+  }
+}
+
+/**
+ * Месяц закрыт документом «Учёт» → «Закрытие месяца» (или отчётом о списаниях бонусов): запись раздела за этот
+ * месяц менять нельзя (доработки 01.01.2027, Н4, Н8). Бросает единственная проверка `assertMonthOpen`; API
+ * отвечает 409 `mgmt_month_closed` с текстом ошибки и разделом; `month_closed` занят отчётом о списаниях. Бот и ИИ
+ * показывают тот же текст.
+ */
+export class MonthClosedError extends Error {
+  readonly code = 'mgmt_month_closed';
+
+  constructor(
+    readonly section: MonthSection,
+    readonly month: YearMonth,
+    text = monthClosedText(section, month),
+  ) {
+    super(text);
+    this.name = 'MonthClosedError';
   }
 }
 

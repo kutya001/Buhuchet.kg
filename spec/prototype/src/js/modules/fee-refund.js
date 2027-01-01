@@ -18,7 +18,7 @@ function refundDlg(o){const lk=[];openModal({form:true,render:()=>({title:o.titl
     ${fld('Файл: расходный чек',`${feat('files')?fPickRow(lk,'bk-lk'):''}<input class="inp" type="file" id="bk-f" multiple>`,{full:true,id:'bk-f'})}</div>`,
   foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="bk-ok">${ic('refresh','sm')}Вернуть</button>`,
   mount(el,m){fPickBind(el,'bk-lk',o.cp,lk);$('#bk-ok',el).onclick=()=>{const n=parseNum(val(el,'bk-sum')),dt=val(el,'bk-date'),acc=val(el,'bk-acc'),why=val(el,'bk-why'),bal=o.bal?o.bal(acc):null;
-    if(![setErr(el,'bk-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':n>o.max+0.001?o.maxMsg:''),setErr(el,'bk-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':CLOSED.has(ym(dt))?'Этот месяц закрыт':''),
+    if(![setErr(el,'bk-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':n>o.max+0.001?o.maxMsg:''),setErr(el,'bk-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':monShut(ym(dt),'fee')?mcDate(dt,'fee')||'Этот месяц закрыт':''),
       setErr(el,'bk-acc',bal!=null&&!isNaN(n)&&n<=o.max+0.001&&n>bal+0.001?`На этом счёте не хватает денег: осталось ${som(Math.max(0,bal))}`:''),setErr(el,'bk-why',why?'':'Укажите причину')].every(Boolean))return;
     o.run({amount:feeR2(n),date:dt,to:acc,note:why,files:[...$('#bk-f',el).files].map(x=>x.name)},lk);m.close();refreshAll();toast('Возврат записан','refresh')}}})})}
 function feeBackDlg(c){if(!feeBackOk(c))return;const ps=FEEPAYS.filter(f=>f.cp===c.id&&!f.del&&!f.back).sort((a,b)=>a.date<b.date?1:-1),acc=(ps[0]&&ps[0].to)||'org',accs=fpTo().slice();[...new Set(ps.map(f=>f.to||'org'))].forEach(t=>{if(!accs.some(a=>a[0]===t))accs.unshift([t,fpToName(t)])});
@@ -27,4 +27,4 @@ function feeBackDlg(c){if(!feeBackOk(c))return;const ps=FEEPAYS.filter(f=>f.cp==
 const svcBackOk=s=>can('projects')&&!s.del&&svcPaid(s)>0.001;
 function svcBackDlg(s){const got=feeR2(svcPaid(s));if(!svcBackOk(s))return;
   refundDlg({title:'Возврат по услуге',sub:`${esc(s.name)} · ${esc(CPM[s.cp].name)}`,max:got,hint:`Получено по услуге: ${som(got)}`,maxMsg:`Не больше полученного: ${som(got)}`,accs:[['org','Счёт организации']],acc:'org',cp:s.cp,
-    run:(x,lk)=>{x.files.forEach(n=>FUP.add(n));const p={id:s.id+'p'+(s.pays.length+1),back:true,amount:x.amount,date:x.date,note:x.note,by:S.me,_ca:nowStamp(),files:x.files};s.pays.push(p);log('s',s.id,`Возврат по услуге ${som(x.amount)}. Причина: ${x.note}`,s.cp,{sub:p.id});fPickSave(p,lk,'s',s.id,s.cp,p.id)}})}
+    run:(x,lk)=>{x.files.forEach(n=>FUP.add(n));const p={id:s.id+'p'+(s.pays.length+1),back:true,amount:x.amount,date:x.date,note:x.note,by:S.me,_ca:nowStamp(),files:x.files,...maBackAcc(s)};s.pays.push(p);log('s',s.id,`Возврат по услуге ${som(x.amount)}. Причина: ${x.note}`,s.cp,{sub:p.id});fPickSave(p,lk,'s',s.id,s.cp,p.id)}})}
