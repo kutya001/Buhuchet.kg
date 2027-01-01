@@ -11,7 +11,6 @@ import {
   type IsoDate,
   type RecurFreq,
   type RecurMove,
-  type RecurRule,
   type Translate,
   type Tyiyn,
   type YearMonth,
@@ -30,7 +29,7 @@ import {
 import { systemCategory } from './calendar';
 import { firmAccountColumns, firmAccounts } from '../money/accounts';
 import { FIRM_ENTITIES, lockFirmBooks } from '../money/common';
-import { assertOpsOpen } from '../money/lock';
+import { assertMonthOpen } from '../closing';
 import { recurringOf } from './book';
 import { MgmtPlanRefusedError } from './refused';
 import { listTexts } from './texts';
@@ -153,14 +152,6 @@ const createdChanges = (f: RecurringFields) =>
     field: k,
     to: f[k],
   }));
-
-const ruleOf = (r: RecurringFields): RecurRule => ({
-  freq: r.frequency,
-  fromMonth: r.fromMonth ? monthOf(r.fromMonth) : null,
-  day: r.day,
-  startDate: r.startDate,
-  until: r.until,
-});
 
 async function insertRecurring(
   tx: Tx,
@@ -369,7 +360,7 @@ export async function skipRecurring(
   const row = await lockRecurring(tx, id, o.version);
   const time = recurTimeOf(recurringOf(row), o.key, since);
   if (!time) throw new MgmtPlanRefusedError('time', 400, 'key');
-  await assertOpsOpen(tx, [time.due]);
+  await assertMonthOpen(tx, { section: 'ops', dates: [time.due] });
   if (!o.back && (await recurringPaid(tx, id, o.key))) throw new MgmtPlanRefusedError('paid', 409);
   const skipped = o.back
     ? row.skipped.filter((k) => k !== o.key)

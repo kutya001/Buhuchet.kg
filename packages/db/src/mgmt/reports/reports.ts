@@ -44,13 +44,13 @@ import { CONTRACTOR_EXTRA_KEYS, contractorExtras, type ExtraCells } from '../ext
 import { ensureFirmBooks } from '../money/books';
 import { lockFirmBooks } from '../money/common';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
-import { assertOpsOpen, opsLock } from '../money/lock';
+import { assertMonthOpen, readClosedMonths } from '../closing';
+import { sectionClosed } from '@buhuchet/domain';
 import { loadFirmMoney, type FirmMoneyView } from './accounts';
 import { loadFirmBook, type FirmBookData, type FirmBookOptions } from './book';
 import { ledgerEntry, type EntryView, type MgmtTargetView } from './calendar';
 import { extraColumns } from './columns';
 import { MgmtPlanRefusedError } from './refused';
-import { listTexts } from './texts';
 
 /*
  * «Отчёты» (доработки 01.01.2027, П12, М1–М7; прототип v229 modules/mgmt-rep.js): прибыль, движение денег, что
@@ -434,7 +434,7 @@ export async function firmPlanReport(tx: Tx, o: PeriodOptions & { canEdit: boole
   const plan = await planOf(tx, months);
   const list = months.map((m) => firmProfit(book, m, o.t));
   const forecast = firmForecast(book, money.total, o.t);
-  const open = one && o.canEdit ? !(await opsLock(tx, [`${one}-01`], listTexts(o.t))) : false;
+  const open = one && o.canEdit ? !sectionClosed((await readClosedMonths(tx)).get(one), 'ops') : false;
   return {
     rows: book.categories
       .map((c) => ({
@@ -474,7 +474,7 @@ export async function saveFirmPlan(
   const { startsOn, orgId } = await lockFirmBooks(tx, ctx.today);
   if (o.month < monthOf(startsOn) || o.month > monthOf(ctx.today))
     throw new MgmtPlanRefusedError('past', 400, 'month');
-  await assertOpsOpen(tx, [`${o.month}-01`]);
+  await assertMonthOpen(tx, { section: 'ops', month: o.month });
   const was = await planOf(tx, [o.month]);
   if (planStamp(was) !== o.stamp) throw new RecordChangedError('firm_plan', orgId, 0);
   const known = await tx.select({ id: firmCategories.id }).from(firmCategories);
