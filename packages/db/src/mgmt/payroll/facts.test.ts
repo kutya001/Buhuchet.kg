@@ -5,7 +5,6 @@ import { createContractor, type ContractorFields } from '../../contractors/contr
 import { createOrganization, type CreatedOrganization } from '../../organizations';
 import {
   contractorResponsibleLog,
-  contractors,
   employees,
   feePayments,
   orgSettings,
