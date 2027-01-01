@@ -11,8 +11,13 @@ const shift = (month: string, n: number) => {
   const [y, m] = month.split('-').map(Number) as [number, number];
   return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
 };
-const NOW = today().slice(0, 7);
-const PREV = shift(NOW, -1);
+// Месяцы считаются перед каждым тестом: файл мог загрузиться до полуночи последнего дня.
+let NOW = '';
+let PREV = '';
+test.beforeEach(() => {
+  NOW = today().slice(0, 7);
+  PREV = shift(NOW, -1);
+});
 /** Сумма на экране: пробел между тысячами бывает неразрывным. */
 const sum = (text: string) => new RegExp(text.replace(/ /g, '[\\s\\u00a0\\u202f]'));
 
@@ -359,4 +364,60 @@ test('(доработки 01.01.2027, П6, П7, К7) стажёр: принят�
   await expect(fire).toBeHidden();
   await expect(card.locator('[data-pay-act="hire"], [data-pay-act="prem"]')).toHaveCount(0);
   expect((await person()).dismissal).toEqual({ date: today() });
+});
+
+test('(доработки 01.01.2027, П9, К5, Л5) ведомость частями: сняли человека, выплатили, потом остаток', async ({
+  page,
+  baseURL,
+}) => {
+  test.slow();
+  const { send, read, worker } = await firm(page, new URL(baseURL!).origin);
+  await worker('Первая Айжан', 30_000);
+  await worker('Второй Бакыт', 40_000);
+  const { id } = await send('post', '/api/mgmt/pay/sheets', {});
+  const { version, print } = await read<{ version: number; print: string }>(
+    `/api/mgmt/pay/sheets/${id}`,
+  );
+  await send('post', `/api/mgmt/pay/sheets/${id}/approve`, { version, print });
+  const made = await send('post', '/api/mgmt/pay/lists', { kind: 'pay', month: PREV });
+
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Выплаты');
+  await page
+    .locator('[data-pay-grid]')
+    .getByText(/^Ведомость №/)
+    .first()
+    .click();
+  const list = page.locator('[data-pay-list]');
+  const pay = async () => {
+    await page.locator('[data-pay-list-pay]').click();
+    await page
+      .getByRole('dialog', { name: /^Отметить выплату/ })
+      .getByRole('button', { name: 'Выплатить' })
+      .click();
+  };
+  const paid = async () =>
+    (
+      await read<{ rows: { name: string; out: unknown }[] }>(`/api/mgmt/pay/lists/${made.id}`)
+    ).rows.flatMap((r) => (r.out ? [r.name] : []));
+  const second = list.getByRole('checkbox', { name: 'Второй Бакыт' });
+  await second.uncheck();
+  await pay();
+  await expect(list).toContainText('осталось');
+  await expect(list).toContainText('Наличные');
+  const stage = async () => (await read<{ stage: string }>(`/api/mgmt/pay/sheets/${id}`)).stage;
+  // Снятый остался в ведомости, а документ месяца выплачен частично.
+  await expect.poll(stage).toBe('partial');
+  expect(await paid()).toEqual(['Первая Айжан']);
+
+  // Остаток — из той же ведомости, выплаченной строки уже не снять.
+  await second.check();
+  await pay();
+  await expect(page.locator('[data-pay-list-pay]')).toHaveCount(0);
+  await expect.poll(stage).toBe('paid');
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await sub(page, 'Документы начисления');
+  await expect(page.locator('[data-pay-grid]')).toContainText('Выплачена');
+  expect((await paid()).sort()).toEqual(['Второй Бакыт', 'Первая Айжан']);
 });
