@@ -49,7 +49,7 @@ function kxParse(rows){const res={nw:[],chg:[],same:0,errs:[],months:new Set()};
   const one=(ri,j,c,i,m,raw)=>{if(i.archived)return err(ri,j,'показатель в архиве',c,raw);if(m>ym(TODAY))return err(ri,j,'месяц ещё не начался',c,raw);if(!kCanVal(i,c,m))return err(ri,j,'показатель не ведётся у контрагента',c,raw);
     const v=typeof raw==='number'?kParse(i,String(raw).replace('.',',')):kParse(i,raw);if(v==null||Number.isNaN(v))return err(ri,j,'не число',c,raw);
     const k0=c.id+'|'+i.id+'|'+m;if(seen.has(k0))return;seen.add(k0);res.months.add(m);
-    const o=kVal(c.id,i.id,m);const k=KMI[c.id+'|'+m];const it={c,i,m,v,old:o?o.v:null,chk:!!(o&&k&&k.status==='Проверено'),ref:kxRef(ri,j),row:ri+1};
+    const o=kVal(c.id,i.id,m);if(mcKpi(o,m)&&o.v!==v)return err(ri,j,'месяц закрыт: внесённое не меняется',c,raw);const k=KMI[c.id+'|'+m];const it={c,i,m,v,old:o?o.v:null,chk:!!(o&&k&&k.status==='Проверено'),ref:kxRef(ri,j),row:ri+1};
     if(!o)res.nw.push(it);else if(o.v===v)res.same++;else res.chg.push(it)};
   const body=f=>rows.slice(1).forEach((r,k)=>{const ri=k+1;if(!r||r.every(kxBlank))return;const c=cpOf(r,ri);if(c)f(r,ri,c)});
   if(pi>=0){const ms=head.map((h,j)=>{if(j===ci||j===pi||kxBlank(h)||key(j)||hn[j]==='итог')return null;const m=kxMon(h);if(!m){err(0,j,'заголовок столбца — не месяц',null,h);return null}return m});

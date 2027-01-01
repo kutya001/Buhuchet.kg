@@ -79,9 +79,14 @@ export const BELL_TARGETS = [
   'ai_prop',
   // Роли открыли действие ИИ (П13; прототип v221 `ai_act`): «Мой ИИ» → «Доступы» (номер — сотрудник).
   'ai_act',
+  // «Управленческий учёт» (доработки 01.01.2027; прототип v229 `ma`): вкладка модуля (`cal` — платёжный
+  // календарь, `pay` — зарплата, `close` — закрытие месяца). Листок самому сотруднику ведёт в `profile`.
+  'ma',
 ] as const;
 export type BellTarget = (typeof BELL_TARGETS)[number];
 export const BELL_REPORT_TABS = ['week', 'overdue', 'wait'] as const;
+/** Вкладки «Учёта», которые открывает строка колокольчика (`ma` / `cal`). */
+export const BELL_MA_TABS = ['main', 'ops', 'pay', 'cal', 'debt', 'rep', 'close', 'dict'] as const;
 /** Вкладка задач строки «Задачи на сегодня»: мои задачи (`tasks_tab` / `mine`). */
 export const BELL_TASK_TABS = ['mine'] as const;
 

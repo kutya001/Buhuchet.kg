@@ -215,7 +215,7 @@ function feePayDlg(c,edit,pre){if(!c)return;const own={};if(edit)fpAlloc(edit).f
       fPickBind(el,'fp-lk',c.id,st.lk,()=>edit?edit.lk||[]:[]);if($('#fp-rcpt-x',el))$('#fp-rcpt-x',el).onclick=()=>{st.rcpt=null;mm.draw()};if($('#fp-rcpt-back',el))$('#fp-rcpt-back',el).onclick=()=>{st.rcpt=pre.file;mm.draw()};
       $('#fp-ok',el).onclick=()=>{const {t,d}=calc();const bad=Object.entries(st.rows).some(([m,v])=>v<0||v>left(m)+0.001);
         if(!setErr(el,'fp-sum',isNaN(t)||t<=0?'Введите сумму больше нуля':bad?'В строке месяца сумма больше долга за этот месяц':d>t+0.001?`Распределено больше суммы на ${som(d-t)}`:arc&&t>Math.max(debt,edit?edit.amount:0)+0.001?`Не больше долга: ${som(debt)}`:arc&&!edit&&t-d>0.001?'Контрагент в архиве: распределите всю сумму по месяцам':''))return;
-        if(!setErr(el,'fp-date',!st.date?'Укажите дату':st.date>TODAY?'Дата не может быть позже сегодняшней':''))return;
+        if(!setErr(el,'fp-date',!st.date?'Укажите дату':st.date>TODAY?'Дата не может быть позже сегодняшней':mcDate(st.date,'fee')))return;
         // Чек из «Отправленных файлов» принимается здесь, одним действием с оплатой (16.11, блок 1); его уже принял или отклонил другой — оплата без него
         const rc=edit?{file:null,warn:''}:pgRcptSave(pre,!!st.rcpt,`оплате за обслуживание от ${fmtD(st.date)}`,'оплата сохранена');
         const alloc=Object.entries(st.rows).filter(([,v])=>v>0).sort((a,b)=>a[0]<b[0]?-1:1).map(([m,a])=>({m,a})),files=[...$('#fp-f',el).files].map(x=>x.name);files.forEach(n=>FUP.add(n));

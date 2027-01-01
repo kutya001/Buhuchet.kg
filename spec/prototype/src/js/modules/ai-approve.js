@@ -33,25 +33,27 @@ function aiWinWhy(w){const p=AI_PROPS.find(x=>x.id===w.p),c=aiConnOf(S.me);retur
 function aiWinYes(w,on){const no=t=>({t:`Ничего не записано. ${t}.`,no:1}),y=aiWinWhy(w);if(y)return no(y);const p=AI_PROPS.find(x=>x.id===w.p),D=aiRowDef(p),L=on.filter(i=>w.ids.includes(i));
   if(!w.ids.length)return no(aiSiteWhy(p)||'Строки уже изменились');if(!L.length)return aiWinNo(w);
   if(p.kind==='cast'&&tgCastCount(p.rows[0].to)!==w.n){w.used=true;return {again:1,t:`Число получателей изменилось: было ${w.n}, стало ${tgCastCount(p.rows[0].to)}. Ничего не отправлено, показываю окно заново.`}}
+  // Ведомость или выплата изменились после показа: ничего не записывается, показывается новая (доработки 01.01.2027, П14)
+  const rd=D.redo&&D.redo(p.rows[w.ids[0]]);if(rd){w.used=true;aiPropRej(p,'Данные изменились после показа');const q=aiPropNew(...rd.prop,{note:p.note||''});return {again:1,p:q,t:rd.t}}
   const bad=L.map(i=>({i,w:D.why(p.rows[i],p)})).filter(x=>x.w);w.used=true;
   const n=aiPropApply(p,L,false,true),late=L.filter(i=>!p.rows[i].ok&&!bad.some(b=>b.i===i)).length,name=i=>aiWinTxt(p,i).slice(0,90);
   const x=[...bad.map(b=>`Не записано: ${name(b.i)}. Причина: ${b.w}`),late?`Ждут до завтра строк: ${late}. ${aiLimTxt()}`:'',p.rows.some(r=>!r.ok&&!r.skip)&&!late&&p.st==='wait'?`Остались строки, которые дополняют на сайте: ${p.rows.filter(r=>!r.ok&&!r.skip).length}`:''].filter(Boolean).join('. ');
   if(!n)return {no:1,t:'Ничего не записано.',x};
-  return {t:p.kind==='cast'?`Рассылка поставлена в очередь, получателей: ${w.n}.`:`Записано: ${n}.`,x,links:[{l:'Посмотреть, что изменено',o:{k:'prop',id:p.id}}]}}
+  return {t:p.kind==='cast'?`Рассылка поставлена в очередь, получателей: ${w.n}.`:D.done?D.done(p.rows[L[0]]):`Записано: ${n}.`,x,links:[D.next&&D.next(p.rows[L[0]]),{l:'Посмотреть, что изменено',o:{k:'prop',id:p.id}}].filter(Boolean)}}
 function aiWinNo(w){const y=aiWinWhy(w);if(y)return {no:1,t:`Ничего не записано. ${y}.`};w.used=true;const p=AI_PROPS.find(x=>x.id===w.p);aiPropRej(p,'Отказ в чате');return {t:`Предложение № ${aiPropNo(p)} отклонено, ничего не записано.`}}
 
 /* Окно Claude (пример). Подписи кнопок рисует сама программа, поэтому здесь они условные */
 function aiWinDlg(p,done){const w=aiWinNew(p),D=aiRowDef(p),cast=p.kind==='cast',off=new Set();let fin=false;const end=r=>{fin=true;m.close();refreshAll();done(r)};
   const m=openModal({size:'mid',kb:'aiWin',noMax:true,onClose(){if(!fin){fin=true;done({t:`Ответа нет, поэтому ничего не записано. Предложение № ${aiPropNo(p)} ждёт до ${fmtD(aiPropTill(p))}.`,links:[{l:'Показать карточку ещё раз',o:{k:'say',ask:'show',q:`Покажи предложение № ${aiPropNo(p)}`}},{l:'Открыть «Предложение от ИИ»',o:{k:'prop',id:p.id}}]})}},render:()=>({title:'Пример: карточка в Claude',sub:'Так программа спрашивает разрешение прямо в чате',body:`<div class="cl aiw"><div class="cl-card"><b class="aiw-t">${AIV.test?'ТЕСТ. ':''}${aiSrv()}: ${esc(AIW_T[p.kind]||p.title)}</b>
-      <p>${esc(p.title)} · ${cast?`получателей: ${w.n}`:`строк: ${w.ids.length}`}</p>${p.note?`<p>${esc(p.note)}</p>`:''}
-      ${cast||D.win?`<div class="aiw-x">${esc(aiWinTxt(p,w.ids[0]))}</div>`:`<div class="aiw-l">${w.ids.map(i=>`<label class="aiw-r"><input type="checkbox" class="ck" data-aiw="${i}" ${off.has(i)?'':'checked'}><span>${esc(aiWinTxt(p,i))}</span></label>`).join('')}</div>`}
+      <p>${esc(p.title)}${D.htm?'':` · ${cast?`получателей: ${w.n}`:`строк: ${w.ids.length}`}`}</p>${p.note?`<p>${esc(p.note)}</p>`:''}
+      ${D.htm?D.htm(p):cast||D.win?`<div class="aiw-x">${esc(aiWinTxt(p,w.ids[0]))}</div>`:`<div class="aiw-l">${w.ids.map(i=>`<label class="aiw-r"><input type="checkbox" class="ck" data-aiw="${i}" ${off.has(i)?'':'checked'}><span>${esc(aiWinTxt(p,i))}</span></label>`).join('')}</div>`}
       <div class="row aiw-f"><button type="button" class="btn" id="aw-no">Отклонить</button><button type="button" class="btn cl-b" id="aw-ok">Одобрить</button></div></div></div>
       <div class="note">${ic('info')}<span>Иногда ${AI_NAME} показывает вместо карточки своё окно, подписи кнопок в нём другие. Нажали «Одобрить» — ${cast?'сообщение уйдёт один раз':'отмеченные строки запишутся, остальные отклонятся'}. Ничего не нажали — предложение подождёт ${AI_PROP_DAYS} дней.</span></div>`,
     foot:'<div class="grow"></div><button class="btn ghost" data-close>Закрыть без ответа</button>',
     mount(el){$$('[data-aiw]',el).forEach(b=>b.onchange=()=>b.checked?off.delete(+b.dataset.aiw):off.add(+b.dataset.aiw));$('#aw-no',el).onclick=()=>end(aiWinNo(w));$('#aw-ok',el).onclick=()=>end(aiWinYes(w,w.ids.filter(i=>!off.has(i))))}})});return m}
 
 /* Действие «Показать предложение»: по номеру или последнее ждущее. Словом «окей» ничего не записывается — окно показывается снова */
-const AI_SHOW={sec:'',q:'Показать предложение',run(x){const t=String(x.text||''),no=(/(?:№|номер|предложени\S*)\s*(\d+)/i.exec(t)||[])[1],L=aiWaitList(),p=no?L.find(y=>aiPropNo(y)===no):L[0];
+const AI_SHOW={sec:'',q:'Показать предложение',run(x){const t=String(x.text||''),no=(/(?:№|номер|предложени\S*)\s*(\d+)/i.exec(t)||[])[1],L=aiWaitList();let p=no?L.find(y=>aiPropNo(y)===no):L[0];{const D=p&&aiRowDef(p),r=D&&D.redo&&p.rows[0]&&!p.rows[0].ok&&!aiPropWhy(p)&&D.redo(p.rows[0]);if(r){aiPropRej(p,'Данные изменились после показа');p=aiPropNew(...r.prop,{note:p.note||''})}}
   if(!p)return {args:t,rows:[],n:0,t:no?`Предложения № ${no} среди ждущих нет: оно записано, отклонено или срок вышел.`:'Ждущих предложений нет.'};
   const s=aiSiteWhy(p);return {args:`Предложение № ${aiPropNo(p)}`,rows:[],n:1,p:s?null:p,t:s?`Предложение № ${aiPropNo(p)}: ${p.title}. ${s}.`:`Показываю предложение № ${aiPropNo(p)} ещё раз. Одобряет только кнопка в карточке, словом «окей» ничего не записывается.`,links:s?[{l:p.kind==='msg'?'Открыть «Сообщение клиенту»':'Открыть «Предложение от ИИ»',o:{k:'prop',id:p.id},cta:1}]:null}}};
 const AI_OKEY=/^(ок|окей|окay|okay|ok|да|давай|хорошо|согласен|согласна|одобряю|подтверждаю|записывай|отправляй)([ ,.!]|$)|(покажи|открой).*предложени/;

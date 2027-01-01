@@ -374,6 +374,7 @@ export const STAFF_TEXTS = {
   'roles.group.tasks': { ru: 'Задачи', section: 'Роли' },
   'roles.group.files': { ru: 'Файловый менеджер', section: 'Роли' },
   'roles.group.dm': { ru: 'Витрина данных', section: 'Роли' },
+  'roles.group.ma': { ru: 'Управленческий учёт', section: 'Роли' },
   'roles.group.staff': { ru: 'Сотрудники', section: 'Роли' },
   'roles.group.dicts': { ru: 'Справочники', section: 'Роли' },
   'roles.group.kb': { ru: 'База знаний', section: 'Роли' },

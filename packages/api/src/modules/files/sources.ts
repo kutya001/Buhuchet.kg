@@ -21,6 +21,7 @@ import {
   type FileSourceKind,
   type HistoryEntity,
 } from '@buhuchet/domain';
+import { firmExpenseFiles, payTermFiles } from '../mgmt/files';
 import { scopeSqlOf } from '../contractors/common';
 import { feePaymentFiles } from '../fees/files';
 import { operationFiles, serviceFileSources } from '../finance/files';
@@ -260,4 +261,6 @@ export const FILE_SOURCES: Readonly<Record<FileSourceKind, FileListSource>> = {
   task: { ...taskFileSource, list: taskFilesList },
   indicator_value: { ...indicatorValueSource, list: indicatorFilesList },
   lead: leadSource,
+  firm_expense: firmExpenseFiles,
+  pay_terms: payTermFiles,
 };

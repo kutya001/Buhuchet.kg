@@ -55,6 +55,7 @@ const MODULE_KEYS: Readonly<Record<HelpSpot['module'], string>> = {
   tasks: 'nav.tasks',
   files: 'nav.files',
   dm: 'nav.dm',
+  ma: 'nav.mgmt',
   staff: 'nav.staff',
   dicts: 'nav.dicts',
   org: 'nav.org',

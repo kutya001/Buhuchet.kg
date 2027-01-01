@@ -87,7 +87,7 @@ function obApply(){const p=WL.plan||obPlan();const on=[],off=[];
   ORG.onboard=Object.assign(ORG.onboard||{},{done:true,later:false,at:nowStamp(),by:S.me,answers:{...WL.ans}});
   ckBase();refreshAll();ckSoon();return {on,off}}
 // Окно после включения функции: польза и «Пройти урок»
-function featOnDlg(keys){keys=[].concat(keys);const k0=keys[0];const info=KBUI.features[k0]||{};const g=keys.map(k=>(KBUI.features[k]||{}).g).find(Boolean);
+function featOnDlg(keys){keys=[].concat(keys);if(keys.includes('mgmt')&&maOwner())return maOnDlg();const k0=keys[0];const info=KBUI.features[k0]||{};const g=keys.map(k=>(KBUI.features[k]||{}).g).find(Boolean);
   openModal({noMax:true,size:'mid',render:()=>({title:keys.length===1?`Функция «${esc(featName(k0))}» включена`:`Включено функций: ${keys.length}`,
     body:keys.map(k=>`<div class="wl-mod sm"><span class="wl-ic">${ic('ok')}</span><div class="grow"><b>${esc(featName(k))}</b><p>${esc((KBUI.features[k]||{}).benefit||'')}</p></div></div>`).join('')+`<p class="muted" style="margin:0">Уроки по ${keys.length===1?'этой функции':'этим функциям'} появились в «Базе знаний» у всех сотрудников с отметкой «Новое».</p>`,
     foot:`<button class="btn ghost" data-close>Позже</button>${g?`<button class="btn cta" id="fo-learn">${ic('play','sm')}Пройти урок</button>`:''}`,
