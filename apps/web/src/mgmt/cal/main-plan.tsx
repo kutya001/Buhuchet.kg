@@ -28,20 +28,22 @@ export function MainPlanBars() {
   const query = useQuery(mainPlanQuery);
   const go = useOpenCalendar();
   return (
-    <Box title={t('mar.main.title')}>
-      <QueryGate query={query}>
-        {(data) => (
-          <MonthBars
-            months={data.months.map((m) => m.month)}
-            income={data.months.map((m) => m.in)}
-            expense={data.months.map((m) => m.out)}
-            legend={{ in: t('mar.main.in'), out: t('mar.main.out') }}
-            onPick={(month) => go({ view: 'm', month })}
-          />
-        )}
-      </QueryGate>
-      <span className="text-[12px] text-muted">{t('mar.main.hint')}</span>
-    </Box>
+    <div data-main-plan-bars="">
+      <Box title={t('mar.main.title')}>
+        <QueryGate query={query}>
+          {(data) => (
+            <MonthBars
+              months={data.months.map((m) => m.month)}
+              income={data.months.map((m) => m.in)}
+              expense={data.months.map((m) => m.out)}
+              legend={{ in: t('mar.main.in'), out: t('mar.main.out') }}
+              onPick={(month) => go({ view: 'm', month })}
+            />
+          )}
+        </QueryGate>
+        <span className="text-[12px] text-muted">{t('mar.main.hint')}</span>
+      </Box>
+    </div>
   );
 }
 

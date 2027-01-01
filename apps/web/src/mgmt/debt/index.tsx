@@ -92,7 +92,10 @@ export function MgmtDebt() {
               <span className="text-[13px] text-muted">
                 {t('mar.debt.asof', { date: formatDateRu(data.today) })}
               </span>
-              <div className="grid grid-cols-4 gap-3 max-[1100px]:grid-cols-2 max-md:gap-2">
+              <div
+                data-debt-sums=""
+                className="grid grid-cols-4 gap-3 max-[1100px]:grid-cols-2 max-md:gap-2"
+              >
                 <SumCard
                   id="in"
                   icon="dn"
@@ -162,6 +165,7 @@ export function MgmtDebt() {
         <span className="grow" />
         <button
           type="button"
+          data-debt-suppliers=""
           className={linkButtonClass()}
           onClick={() => router.push(tabHref('ma', 'dict'))}
         >

@@ -446,6 +446,17 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
   'a-dm': { module: 'dm' },
   // Модуль «ИИ» (доработки 25.12.2026, П12).
   'a-ai': { module: 'ai' },
+  // «Управленческий учёт» (доработки 01.01.2027; прототип v229): все шаги — «Посмотреть»; права — в
+  // справочнике (`perm`), функция — `featk`.
+  mapol: { module: 'org' },
+  mamoney: { module: 'ma' },
+  maops: { module: 'ma' },
+  mapay: { module: 'ma' },
+  maexp: { module: 'ma' },
+  madebt: { module: 'ma' },
+  madict: { module: 'ma' },
+  marep: { module: 'ma' },
+  maclose: { module: 'ma' },
 };
 
 /**
@@ -486,5 +497,6 @@ export const KB_READY_MODULES: ReadonlySet<string> = new Set<MenuModuleId>([
   'ai',
   // «Витрина данных» (общий план 20.11): у организаций и в Админке.
   'dm',
-  // «Управленческий учёт» (v229): модуль и девять шагов урока добавляет общая сборка, когда готовы экраны.
+  // «Управленческий учёт» (доработки 01.01.2027, прототип v229).
+  'ma',
 ]);
