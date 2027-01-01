@@ -2,6 +2,7 @@ import type { BotMessage, IsoDate, YearMonth } from '@buhuchet/domain';
 import { and, asc, eq, isNotNull, lt, ne, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { monthLock } from '../mgmt/closing/month-lock';
 import {
   enableContractorPage,
   getContractorPage,
@@ -124,6 +125,7 @@ export async function linkRereg(
     .set({ previousContractorId: o.oldId, oneSum: o.oneSum })
     .where(eq(contractors.id, o.newId));
   if (o.closing) {
+    (await monthLock(tx)).assertFrom('cp', o.closing);
     await tx
       .update(contractors)
       .set({

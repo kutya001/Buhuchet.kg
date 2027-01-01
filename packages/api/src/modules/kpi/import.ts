@@ -11,6 +11,7 @@ import {
   loadKpiData,
   loadMonths,
   lockKpi,
+  monthLock,
   releaseRateLimit,
   saveIndicatorValues,
   takeRateLimit,
@@ -524,6 +525,7 @@ async function planOf(
     name: byId.get(i.id)!.name,
     type: byId.get(i.id)!.type,
   }));
+  const closed = await monthLock(tx);
   const plan = planImport(rows, {
     book: data.book,
     indicators,
@@ -535,6 +537,7 @@ async function planOf(
     valueOf: data.valueOf,
     checked: (cid, m) => checked.has(`${cid}|${m}`),
     currentMonth: current,
+    locked: (cid, ind, m) => closed.valueShut(m, data.valueRow(cid, ind, m)),
   });
   return { plan, data, records: used, indicators: byId };
 }

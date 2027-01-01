@@ -1,6 +1,11 @@
 import { HTTPException } from 'hono/http-exception';
-import { ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
-import { RecordChangedError, RecordNotFoundError, RequestKeyConflictError } from '@buhuchet/domain';
+import { ClosingBusyError, ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
+import {
+  MonthClosedError,
+  RecordChangedError,
+  RecordNotFoundError,
+  RequestKeyConflictError,
+} from '@buhuchet/domain';
 import { ApiError, parseListQuery, type ListQuery, type ListQueryParams } from '@buhuchet/shared';
 
 export function apiError(code: string, message: string, details?: unknown): ApiError {
@@ -28,6 +33,19 @@ export function recordErrorResponse(
       body: apiError('record_changed', 'Запись изменена другим пользователем', {
         version: err.currentVersion,
       }),
+    };
+  }
+  // Закрытый месяц «Учёта» (правила v229 Н6): отказ один для экрана, импорта и массовых действий.
+  if (err instanceof MonthClosedError) {
+    return {
+      status: 409,
+      body: apiError(err.code, err.message, { section: err.section, month: err.month }),
+    };
+  }
+  if (err instanceof ClosingBusyError) {
+    return {
+      status: 409,
+      body: apiError(err.code, 'Сейчас сохраняются другие записи. Повторите через минуту'),
     };
   }
   if (err instanceof RecordNotFoundError) {

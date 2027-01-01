@@ -20,6 +20,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import { assertRefundCovered, bankNamesOf, feeShort } from '../fees/fees';
 import { writeHistory } from '../history';
@@ -130,6 +131,10 @@ export async function writeOff(
   ctx: { today: IsoDate },
 ): Promise<{ id: string }> {
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
+  await assertMonthOpen(tx, {
+    section: input.kind === 'bonus' ? 'pay' : 'fin',
+    dates: [input.date],
+  });
   if (input.kind === 'bonus' && holderOf(c, false).holderKind !== 'employee') {
     throw new MoneyRefusedError('writeoff_org');
   }
@@ -195,6 +200,7 @@ export async function transferToEmployee(
 ): Promise<{ id: string }> {
   if (c.archived) throw new MoneyRefusedError('contractor_archived');
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
+  await assertMonthOpen(tx, { section: 'fin', dates: [input.date] });
   const { available, orgHeld: held } = await contractorFunds(tx, c.id);
   const max = Math.min(held, available);
   if (!c.responsibleEmployeeId || max <= 0) throw new MoneyRefusedError('xfer_not_allowed');
@@ -315,6 +321,7 @@ export async function correctReceipt(
   if (op.cancelledAt) throw new MoneyRefusedError('op_deleted');
   if (c.archived) throw new MoneyRefusedError('op_archived');
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
+  await assertMonthOpen(tx, { section: 'fin', dates: [input.date] });
   if (input.sign === '-') {
     const [available, corr] = await Promise.all([availableOf(tx, c.id), correctionsSum(tx, op.id)]);
     const limit = correctionMinusLimit(available, Number(op.amount), corr);
@@ -479,6 +486,7 @@ export async function deleteOperation(
   const { movedTo } = ctx;
   if (op.cancelledAt) throw new MoneyRefusedError('op_deleted');
   if (op.kind === 'back') throw new MoneyRefusedError('op_system');
+  await assertMonthOpen(tx, { section: op.kind === 'bonus' ? 'pay' : 'fin', dates: [op.opDate] });
   const block = await operationDeleteBlock(tx, op, ctx.t);
   if (block) {
     throw new MoneyRefusedError(block.code, 409, undefined, {

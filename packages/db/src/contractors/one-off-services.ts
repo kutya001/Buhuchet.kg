@@ -27,6 +27,7 @@ import {
   serviceBonusesOf,
   type ServiceBonusRow,
 } from '../finance/bonuses';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import { monthClosed } from '../finance/finance-journal';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
@@ -159,6 +160,10 @@ export async function createOneOffService(
   if (!c) throw refuse('service_contractor_invalid', 400, 'contractor');
   if (c.archived) throw refuse('contractor_archived', 409);
   throwProblems(serviceProblems({ name: input.name, date: input.date, amount: input.amount }));
+  await assertMonthOpen(tx, {
+    section: 'fee',
+    dates: [input.date, input.paidNow ? ctx.today : null],
+  });
   const text = cleanText(input.name, input.description);
   await checkPerformer(tx, input.performerEmployeeId, null);
   const [row] = await tx
@@ -496,6 +501,13 @@ export async function editOneOffService(
   if (service.deletedAt) throw refuse('service_deleted', 409);
   if (service.version !== input.version)
     throw new RecordChangedError('one_off_service', service.id, service.version);
+  // Исполнителя, описание и бонусы правят и в закрытом месяце; стоимость, дату и контрагента — нет.
+  if (
+    input.amount !== Number(service.amount) ||
+    input.date !== service.serviceDate ||
+    (input.contractorId && input.contractorId !== contractor.id)
+  )
+    await assertMonthOpen(tx, { section: 'fee', dates: [service.serviceDate, input.date] });
   const target =
     input.contractorId && input.contractorId !== contractor.id
       ? await newContractorOf(tx, service.id, input.contractorId, ctx.scope)
@@ -605,7 +617,11 @@ export async function deleteOneOffService(
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
   const pays = await tx
-    .select({ amount: oneOffServicePayments.amount, back: oneOffServicePayments.back })
+    .select({
+      amount: oneOffServicePayments.amount,
+      back: oneOffServicePayments.back,
+      date: oneOffServicePayments.paidOn,
+    })
     .from(oneOffServicePayments)
     .where(
       and(
@@ -613,6 +629,10 @@ export async function deleteOneOffService(
         sql`${oneOffServicePayments.deletedAt} is null`,
       ),
     );
+  await assertMonthOpen(tx, {
+    section: 'fee',
+    dates: [service.serviceDate, ...pays.map((p) => p.date)],
+  });
   await tx
     .update(oneOffServices)
     .set({
@@ -706,6 +726,7 @@ export async function addServicePayment(
       )!;
     }
   }
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const paid = await paidOf(tx, service.id);
   const left = Number(service.amount) - paid;
   if (!ctx.back && left <= 0) throw refuse('service_paid_full', 409);
@@ -868,6 +889,7 @@ export async function editServicePayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   if (payment.version !== input.version)
     throw new RecordChangedError('one_off_service_payment', payment.id, payment.version);
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn, input.date] });
   const amount0 = Number(payment.amount);
   if (!(Number.isInteger(input.amount) && input.amount > 0))
     throw refuse('op_amount_required', 400, 'amount');
@@ -940,6 +962,7 @@ export async function deleteServicePayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn] });
   const paid = await paidOf(tx, service.id);
   if (!payment.back && paid < Number(payment.amount)) throw refuse('service_paid_negative', 409);
   // После возврата клиент заплатил снова: без возврата «Получено» стало бы больше стоимости (прототип v227 `opDelDlg`).

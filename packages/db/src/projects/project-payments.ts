@@ -15,6 +15,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import { createdByMe, replayed, requestBody } from '../request-key';
@@ -107,6 +108,7 @@ export async function addProjectPayment(
       )!;
     }
   }
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const paid = await projectPaid(tx, project.id);
   const refusal = projectPayRefusal({ status: project.status as ProjectStatus, plan, paid });
   if (refusal) throw refuse(refusal, 409);
@@ -194,6 +196,7 @@ export async function addProjectRefund(
     }
   }
   ctx.fresh?.();
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const paid = await projectPaid(tx, project.id);
   const problem = projectRefundProblem(input.amount, paid);
   if (problem)
@@ -417,6 +420,7 @@ export async function editProjectPayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   if (payment.version !== input.version)
     throw new RecordChangedError('project_payment', payment.id, payment.version);
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn, input.date] });
   const amount0 = Number(payment.amount);
   if (!(Number.isInteger(input.amount) && input.amount > 0))
     throw refuse('op_amount_required', 400, 'amount');
@@ -490,6 +494,7 @@ export async function deleteProjectPayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn] });
   const paid = await projectPaid(tx, project.id);
   const amount = Number(payment.amount);
   // ОТКЛОНЕНИЕ: docs/deviations.md#Ф-4

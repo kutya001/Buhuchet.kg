@@ -48,6 +48,7 @@ export * from './admin/techdocs';
 export * from './common/history';
 export * from './common/status';
 export * from './common/errors';
+export * from './mgmt/closing/lock';
 export * from './auth/session';
 export * from './auth/device';
 export * from './auth/reset';
