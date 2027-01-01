@@ -482,6 +482,7 @@ export const FirmSettingsView = z.object({
   steps: z.array(z.enum(FIRM_SETUP_STEPS)),
   /** Есть закрытый месяц: дату начала менять нельзя. */
   hasClosed: z.boolean(),
+  booksClosed: z.boolean(),
   /** Позже этого месяца начать нельзя: за него утверждён документ начисления. */
   maxMonth: Month,
   isOwner: z.boolean(),

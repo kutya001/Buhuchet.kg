@@ -16,6 +16,7 @@ import {
   payOuts,
   payTerms,
   payWorkers,
+  closedMonths,
 } from '../../schema';
 import { seedPermissions, seedRoleTemplates } from '../../seed';
 import { readSpecJson } from '../../spec-data';
@@ -666,6 +667,25 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
       expect(JSON.stringify(shut)).not.toContain(contractor.inn);
       expect(JSON.stringify(shut)).not.toContain(contractor.phone);
     }
+  });
+
+  it('прежнее закрытие «Финансов» остатки на начало не держит, дату начала — держит', async () => {
+    await expect(
+      inA(async (tx) => {
+        await tx.insert(closedMonths).values({ month: '2027-01-01' });
+        const save = async (input: object) =>
+          saveFirmSettings(
+            tx,
+            { version: (await ensureFirmBooks(tx, TODAY)).version, ...input },
+            { ...ctx, accounts: await firmAccounts(tx, texts) },
+          );
+        const was = (await firmOpenings(tx)).get('cash') ?? 0;
+        await save({ openings: [{ account: 'cash', opening: was + 1 }] });
+        expect((await firmOpenings(tx)).get('cash')).toBe(was + 1);
+        await expect(save({ month: '2027-02' })).rejects.toEqual(refused('firm_start_closed'));
+        throw new Error('откат');
+      }),
+    ).rejects.toThrow('откат');
   });
 
   it('закрытый месяц: записать, оплатить, изменить, перевести, сверить и удалить нельзя; долг до начала учёта — можно', async () => {
