@@ -35,6 +35,8 @@ export interface KxRef {
   offSince: YearMonth | null;
   value: number | null;
   editable: boolean;
+  /** Месяц закрыт в «Учёте» (версия 229): почему внесённое не меняется; пустое внести можно. */
+  shut?: string;
 }
 
 /**
@@ -49,10 +51,18 @@ export function cellText(type: IndicatorType, value: number | null): string {
 
 /** Можно ли вносить значение (прототип `kCellOk`): показатель не в архиве и ведётся, месяц не позже текущего. */
 export const cellOk = (x: KxRef, current: YearMonth) =>
-  !x.archived && x.state !== 'off' && x.month <= current;
+  !x.archived && !cellShut(x) && x.state !== 'off' && x.month <= current;
+
+/**
+ * Внесённое в закрытом месяце (прототип `mcKpi`). Когда значение внесено, таблица не знает: поправить внесённое
+ * уже после закрытия даёт окно значения.
+ */
+export const cellShut = (x: KxRef): string => (x.value !== null && x.shut) || '';
 
 /** Почему ячейку не изменить (прототип `kNoWhy`, `kRoWhy`). */
 export function cellWhy(t: Translate, x: KxRef, current: YearMonth): string {
+  const shut = cellShut(x);
+  if (shut) return shut;
   if (cellOk(x, current)) return t('kpi.readonly_cell');
   if (x.month > current) return t('kpi.ex.month_future');
   if (x.offSince) return t('kpi.off_since', { month: monthGenName(t, x.offSince) });

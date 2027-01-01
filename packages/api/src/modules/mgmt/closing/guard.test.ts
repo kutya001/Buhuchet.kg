@@ -154,6 +154,17 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: отказ �
         }),
       );
     expect(await put(indicator, 2000)).toBe(SHUT);
+    const entry = await apiRequest(
+      f.app,
+      'GET',
+      `/api/kpi/entry?contractorId=${cp}&month=2026-09`,
+      owner,
+    );
+    const { items } = (await entry.json()) as {
+      items: { indicator: { id: string }; locked: boolean }[];
+    };
+    const locked = (id: string) => items.find((x) => x.indicator.id === id)!.locked;
+    expect([locked(indicator), locked(empty)]).toEqual([true, false]);
     expect(await put(empty, 500)).toBe(200);
     expect(await put(indicator, 2000, '2026-10')).toBe(200);
   });
@@ -242,6 +253,9 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: отказ �
       expect(await step(id, 'rollback', { to: 'todo', reason: 'Сдан по ошибке' })).toBe(SHUT);
       expect(await step(id, 'not-required')).toBe(SHUT);
       expect(await step(id, 'reject')).toBe(200);
+      // Пометка — для истории: причиной исправления она не становится.
+      const seen = await apiRequest(f.app, 'GET', `/api/reports/${id}`, owner);
+      expect(((await seen.json()) as { fix: { reason: string | null } }).fix.reason).toBeNull();
       expect(await step(id, 'submit', { date: '2026-10-18', amount: 90_000 })).toBe(SHUT);
       expect(await step(id, 'submit', { date: '2026-10-18', amount: 100_000 })).toBe(200);
       expect(await marks(id)).toEqual([
@@ -299,7 +313,7 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: отказ �
         date: '2026-09-28',
         items: [{ id: revision!.id, version: (await row(revision!.id)).version, amount: 60_000 }],
       });
-      expect(await bulk.json()).toMatchObject({ done: 0, skipped: 1 });
+      expect(await bulk.json()).toMatchObject({ done: 0, skippedShut: 1 });
       expect(await send('2026-10-18')).toBe(200);
     });
   });

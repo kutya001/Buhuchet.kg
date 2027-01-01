@@ -28,6 +28,7 @@ import { useShell } from '../shell/context';
 import { KpiClosedNote } from './kpi-closed-note';
 import { monthQuery, useKpiRefresh } from './kpi-data';
 import { useKpiEntry } from './kpi-entry';
+import { useMonthShut } from '../mgmt/close/month-shut';
 import { exCellOf, exKey, type KxRef, KxTd, putCells } from './kpi-ex';
 import { columnSub, monthName, totalText } from './kpi-format';
 import { KpiPlates } from './kpi-plates';
@@ -295,6 +296,7 @@ function MonthTable({
   const cols = data.indicators;
   const view = useViewSettings('kpi.month');
   const [pick, setPick] = useState<{ col: KpiColumn; anchor: HTMLElement } | null>(null);
+  const shut = useMonthShut();
   const at = (r: number, c: number): KxRef | null => {
     const row = rows[r];
     const col = cols[c];
@@ -312,6 +314,7 @@ function MonthTable({
       offSince: cell.offSince,
       value: cell.value,
       editable: row.editable,
+      shut: shut('kpi', data.month),
     };
   };
   const {
