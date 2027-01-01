@@ -62,6 +62,7 @@ import {
   updateFirmSupplier,
   type FirmExpenseInput,
 } from './index';
+import { firmOpenings } from './books';
 
 /*
  * Деньги фирмы на настоящей базе (ТЗ «Доработки 01.01.2027», П2–П4): движение по счетам, частичная оплата
@@ -115,6 +116,7 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
   let employeeId = '';
   let contractorId = '';
   let rent = '';
+  let otherCategory = '';
   const run =
     (org: () => CreatedOrganization) =>
     <T>(fn: Parameters<typeof withOrgContext<T>>[2]) =>
@@ -198,6 +200,9 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
     );
     rent = (await inA((tx) => firmFormData(tx, ctx))).categories.find(
       (c) => c.name === 'Аренда',
+    )!.id;
+    otherCategory = (await inA((tx) => firmFormData(tx, ctx))).categories.find(
+      (c) => c.id !== rent,
     )!.id;
   });
 
@@ -699,7 +704,11 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
       inA((tx) => deleteFirmExpense(tx, id, { version: c.version, reason: 'x' }, ctx)),
     ).rejects.toEqual(closed);
     await expect(pay(open.id, { amount: som(1), date: '2027-01-20' })).rejects.toEqual(closed);
-    const edit = async (expenseId: string, month: YearMonth) => {
+    const edit = async (
+      expenseId: string,
+      month: YearMonth,
+      more: { categoryId?: string; spread?: number } = {},
+    ) => {
       const was = await card(expenseId);
       return inA((tx) =>
         updateFirmExpense(
@@ -714,6 +723,7 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
             note: 'Правка',
             spread: 1,
             dueOn: was.dueOn,
+            ...more,
           },
           ctx,
         ),
@@ -724,6 +734,8 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
     await expect(edit(march.id, '2027-01')).rejects.toEqual(closed);
     expect(await card(march.id)).toMatchObject({ editLock: null, lock: expect.any(String) });
     await edit(march.id, '2027-03');
+    // Статья делит и деньги января, которыми за расход заплатили.
+    await expect(edit(march.id, '2027-03', { categoryId: otherCategory })).rejects.toEqual(closed);
     await expect(
       inA((tx) => createFirmMove(tx, { ...january, date: '2027-01-20' }, ctx)),
     ).rejects.toEqual(closed);
@@ -734,6 +746,21 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
       inA((tx) => saveFirmReconciliation(tx, 'cash', { date: '2027-01-31', bank: 0 }, view)),
     ).rejects.toEqual(closed);
     await bill({ month: '2027-01', beforeStart: true, supplierName: 'Старый долг' });
+    // Остатки на начало: менять нельзя, те же самые — можно.
+    const openings = async (opening: number) =>
+      inA(async (tx) =>
+        saveFirmSettings(
+          tx,
+          {
+            version: (await ensureFirmBooks(tx, TODAY)).version,
+            openings: [{ account: 'cash', opening }],
+          },
+          { ...ctx, accounts: await firmAccounts(tx, texts) },
+        ),
+      );
+    const opening = await inA(async (tx) => (await firmOpenings(tx)).get('cash') ?? 0);
+    await expect(openings(opening + 1)).rejects.toEqual(refused('firm_start_closed'));
+    await openings(opening);
     await expect(
       inA(async (tx) =>
         saveFirmSettings(
@@ -743,6 +770,22 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
         ),
       ),
     ).rejects.toEqual(refused('firm_start_closed'));
+
+    // Разложенный расход входит в прибыль каждого своего месяца: закрыт любой — ни разложить, ни собрать.
+    const wide = await expense({ amount: som(30), spread: 3 });
+    await inA((tx) =>
+      tx.insert(monthClosings).values({
+        month: '2027-04-01',
+        status: 'closed',
+        closedAt: sql`now()` as never,
+        totals: {} as never,
+      }),
+    );
+    await expect(expense({ amount: som(31), spread: 2 })).rejects.toEqual(closed);
+    await expect(edit(march.id, '2027-03', { spread: 2 })).rejects.toEqual(closed);
+    await expect(edit(wide.id, '2027-03', { spread: 1 })).rejects.toEqual(closed);
+    expect((await card(wide.id)).editLock).toBeTruthy();
+    await edit(march.id, '2027-03', { spread: 1 });
   });
 
   it('чужая организация не видна', async () => {

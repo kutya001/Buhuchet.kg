@@ -75,6 +75,7 @@ export function AccountsPart({ setup }: { setup: Setup }) {
   return (
     <>
       <Hint>{t('ma.set.openings', { date: formatDateRu(`${draft.month || view.month}-01`) })}</Hint>
+      {view.hasClosed ? <Note>{t('ma.set.since_closed')}</Note> : null}
       <FormGrid>
         {view.accounts.map((a) => (
           <TextField
@@ -85,6 +86,7 @@ export function AccountsPart({ setup }: { setup: Setup }) {
             hint={a.sub}
             money
             placeholder="0"
+            disabled={view.hasClosed}
             value={draft.openings[a.key] ?? ''}
             error={errors[a.key]}
             onChange={(v) => edit({ openings: { ...draft.openings, [a.key]: v } })}

@@ -10,7 +10,7 @@
 
 | Раздел | Методы (`packages/db/src`) | По какой дате |
 | --- | --- | --- |
-| Операции «Учёта» (`ops`) | `mgmt/money`: `createFirmExpense`, `updateFirmExpense`, `payFirmExpense`, `deleteFirmExpense`, `createFirmMove`, `deleteFirmMove`, `saveFirmReconciliation`, `assignFirmAccount`; `mgmt/reports`: `skipRecurring`, `saveFirmPlan` | дата денег и месяц расхода, прежние и новые |
+| Операции «Учёта» (`ops`) | `mgmt/money`: `createFirmExpense`, `updateFirmExpense`, `payFirmExpense`, `deleteFirmExpense`, `createFirmMove`, `deleteFirmMove`, `saveFirmReconciliation`, `assignFirmAccount`; `mgmt/reports`: `skipRecurring`, `saveFirmPlan` | дата денег и месяц расхода, прежние и новые; у разложенного — все его месяцы; при смене статьи — и даты оплат |
 | Деньги клиентов (`fin`) | `money/money-tax`: `createReceipt`, `payReport`, `cancelPayment`; `finance`: `writeOff`, `transferToEmployee`, `correctReceipt`, `deleteOperation`, `editOperation`, `editReceipt`, `revisionRefund`, `moveOperation` | дата операции, прежняя и новая |
 | Обслуживание, услуги, проекты (`fee`) | `fees`: `addTariff`, `editTariff`, `withdrawTariff`, `deleteTariff`, `markFeeOff`, `markFeeOwn`, `setFeeFirstMonth`, `createFeePayment`, `createFeeRefund`; `finance-edit`: `editFeePayment`, `deleteFeePayment`; `one-off-services`: создание, правка и удаление услуги и её оплат; `project-payments`: создание, возврат, правка и удаление оплаты | дата оплаты; у ставки — «с какого месяца» |
 | Зарплата и бонусы (`pay`) | `mgmt/payroll`: ведомости (`createPaySheet`, `recalcPaySheet`, `editPaySheet`, `approvePaySheet`, `startPayFix`, `cancelPayFix`, `deletePaySheet`), выплаты (`createPayList`, `editPayList`, `deletePayList`, `payPayList`, `cancelPayOut`), налог (`payPayrollTax`, `cancelPayrollTax`), «Удержать» (`withholdOverpaid`, `cancelWithhold`), условия, увольнение, премии, отсутствия, табель, больничный; `finance/bonuses`: `writeOffBonus`, `undoBonusWriteoff` | месяц ведомости и дата выплаты |
@@ -37,6 +37,6 @@
 | `insertIndicator`, `reorderIndicators`, `deleteIndicator`, `writeTargets` | список показателей; с внесёнными значениями показатель не удаляется |
 | `createSeries`, `updateSeries`, `setSeriesFacts` | правило повтора; сами задачи проверяются |
 | Справочники фирмы, `addRecurring`, `updateRecurring`, `deleteRecurring` | план и названия: записанные деньги прежние |
-| `saveFirmSettings`, `savePayDay` | дату начала учёта при закрытом месяце не меняет сам метод (`hasClosed`) |
+| `saveFirmSettings`, `savePayDay` | дату начала учёта и остатки на начало при закрытом месяце не меняет сам метод (`hasClosed`) |
 | `closeMonth` («Списания в бонус») | у фирм с «Учётом» закрывает документ: метод отвечает отказом |
 | Предложения и журнал ИИ | это ещё не запись: «Принять» проходит через методы первой таблицы |

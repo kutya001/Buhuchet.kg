@@ -5,6 +5,7 @@ import {
   firmExpenseLeft,
   firmExpenseOverdue,
   firmExpensePaid,
+  firmExpenseMonths,
   firmExpenseShare,
   firmExpenseStatus,
   firmPayProblem,
@@ -47,6 +48,10 @@ describe('Расходы и долги поставщикам — как в пр
       ['2026-10', '2026-11', '2026-12', '2027-01', '2027-02'].map((m) => firmExpenseShare(e, m)),
     ).toEqual([0, 33_333, 33_333, 33_334, 0]);
     expect(firmExpenseShare({ ...e, beforeStart: true }, '2026-11')).toBe(0);
+    expect(firmExpenseMonths({ ...e, beforeStart: true })).toEqual([]);
+    // Месяцы расхода — ровно те, где есть его доля.
+    expect(firmExpenseMonths(e).every((m) => firmExpenseShare(e, m) > 0)).toBe(true);
+    expect(firmExpenseMonths(e)).toHaveLength(e.spread);
   });
 
   it.each(fixture.suppliers.map((s) => [s.id, s] as const))('поставщик %s', (id, s) => {

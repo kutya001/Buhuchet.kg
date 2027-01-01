@@ -1,6 +1,6 @@
 import type { IsoDate } from '../../common/dates';
 import type { Tyiyn } from '../../common/money';
-import { monthOf, type YearMonth } from '../../common/months';
+import { addMonths, monthOf, type YearMonth } from '../../common/months';
 
 /*
  * Расходы фирмы и долги поставщикам (ТЗ «Доработки 01.01.2027», П3, П4; прототип modules/mgmt-core.js —
@@ -73,6 +73,16 @@ export function firmExpenseShare(
   if (k < 0 || k >= n) return 0;
   const part = Math.round(e.amount / n);
   return k === n - 1 ? e.amount - part * (n - 1) : part;
+}
+
+/** Месяцы, в прибыль которых входит расход: разложенный вперёд — несколько, долг до начала учёта — ни одного. */
+export function firmExpenseMonths(e: {
+  month: YearMonth;
+  spread: number;
+  beforeStart: boolean;
+}): YearMonth[] {
+  if (e.beforeStart) return [];
+  return Array.from({ length: Math.max(1, e.spread) }, (_, k) => addMonths(e.month, k));
 }
 
 /** Ограничения суммы оплаты счёта (окно «Оплачено»). */

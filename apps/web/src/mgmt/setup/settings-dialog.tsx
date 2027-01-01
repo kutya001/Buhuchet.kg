@@ -25,11 +25,8 @@ function SettingsForm({ view, onClose }: { view: FirmSettingsView; onClose: () =
   const [version] = useState(view.version);
   const [busy, setBusy] = useState(false);
   const fail = useFirmFail(
-    {
-      firm_start_not_started: 'month',
-      firm_start_closed: 'month',
-      firm_start_after_sheet: 'month',
-    } as const,
+    // Отказ по дате начала — у поля месяца, по остаткам — сообщением (поля счетов при закрытом месяце закрыты).
+    { month: 'month' } as const,
     (e) => setup.setErrors(e as Record<string, string>),
   );
   const save = async () => {
