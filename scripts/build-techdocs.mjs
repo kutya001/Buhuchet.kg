@@ -74,6 +74,7 @@ export const PRODUCT_SECTIONS = {
   requests: 'Запросы',
   leads: 'Заявки с лендинга',
   ai: 'Подключение ИИ',
+  mgmt: 'Учёт',
 };
 
 /** Дописать в снимок недостающие названия разделов (`sections`) из PRODUCT_SECTIONS. */
