@@ -122,13 +122,13 @@ export function newsMdSpans(source: string, marks: Marks = {}): NewsSpan[] {
   return out;
 }
 
-const HEADING = /^(#{1,2})\s+(.*)$/;
+const HEADING = /^(#{1,2})\s(.*)$/;
 const RULE = /^\s*(-{3,}|\*{3,})\s*$/;
 const QUOTE = /^>\s?/;
 const LIST_ITEM = /^\s*([-*]|\d+[.)])\s+/;
 const ORDERED = /^\s*\d+[.)]/;
 const TABLE_ROW = /^\s*\|/;
-const TABLE_RULE = /^\s*\|?\s*:?-{2,}/;
+const TABLE_RULE = /^\|?\s*:?-{2,}/;
 const PARAGRAPH_END = /^(#{1,2}\s|>|\s*([-*]|\d+[.)])\s+|\s*\||\s*-{3,}\s*$)/;
 
 const indentOf = (line: string) => /^\s*/.exec(line)![0].length;
@@ -158,7 +158,7 @@ export function newsMdBlocks(source: string): NewsMdBlock[] {
       continue;
     }
     if ((m = HEADING.exec(line))) {
-      blocks.push({ type: m[1]!.length === 1 ? 'h4' : 'h5', spans: newsMdSpans(m[2]!) });
+      blocks.push({ type: m[1]!.length === 1 ? 'h4' : 'h5', spans: newsMdSpans(m[2]!.trimStart()) });
       i++;
       continue;
     }
@@ -173,7 +173,7 @@ export function newsMdBlocks(source: string): NewsMdBlock[] {
       blocks.push({ type: 'quote', spans: newsMdSpans(quote.join(' ')) });
       continue;
     }
-    if (TABLE_ROW.test(line) && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!)) {
+    if (TABLE_ROW.test(line) && i + 1 < lines.length && TABLE_RULE.test(lines[i + 1]!.trimStart())) {
       const head = cellsOf(line);
       i += 2;
       const rows: NewsSpan[][][] = [];
@@ -216,8 +216,8 @@ export function newsMdBlocks(source: string): NewsMdBlock[] {
 /** Текст без разметки — для поиска и краткого описания (прототип mdText). */
 export function newsMdText(source: string): string {
   return String(source ?? '')
-    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/!\[[^[\]]*\]\([^()]*\)/g, '')
+    .replace(/\[([^[\]]+)\]\([^()]*\)/g, '$1')
     .replace(/[#>*_`|]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
