@@ -257,7 +257,11 @@ export function KpiGridTab({ onUpload }: { onUpload: () => void }) {
       className="flex flex-col gap-3.5"
       data-kpi-grid={`${months[0]}|${months[months.length - 1]}`}
     >
-      <PeriodBar value={{ from: data.from, to: data.to }} onChange={(p) => set({ period: p })} />
+      {/* Пока едет ответ, поля держат выбранное: от прежних данных вторая дата сбросила бы первую. */}
+      <PeriodBar
+        value={query.isPlaceholderData ? period : { from: data.from, to: data.to }}
+        onChange={(p) => set({ period: p })}
+      />
       {filters}
       {data.cut ? <Note tone="warn">{t('kpi.grid.cut', { n: KPI_GRID_MAX_MONTHS })}</Note> : null}
       {body}

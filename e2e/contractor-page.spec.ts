@@ -877,6 +877,8 @@ test.describe('Этап 3: страница контрагента — разд�
     // «Отчёты»: файл отчёта в плитке НДС открывается в том же окне, «‹ ›» — по файлам этого отчёта.
     const reports = await unfold(page, 'reports', isMobile);
     await reportsMode(page, reports, 'type');
+    // Сразу открыт идущий год, а квитанция — к отчёту со сроком в 2026-м (docs/typical-mistakes.md № 185).
+    await reports.getByLabel('Год срока сдачи').selectOption('2026');
     const ndsTile = reports.locator('[data-pub-tile="nds"]');
     await openTile(ndsTile);
     await expect(ndsTile.locator('[data-pub-row]').first()).toBeVisible();
