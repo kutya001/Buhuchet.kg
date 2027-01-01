@@ -9,6 +9,8 @@ export * from './history';
 export * from './platform-history';
 export * from './status';
 export * from './mgmt/closing/month-lock';
+export * from './mgmt/closing/month-stats';
+export * from './mgmt/closing/documents';
 export * from './files/files';
 export * from './files/file-folders';
 export * from './files/file-links';

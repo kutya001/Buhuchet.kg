@@ -28,6 +28,7 @@ import {
   AI_DAY_LIMIT,
   bishkekDate,
   formatDateRu,
+  MonthClosedError,
   RecordChangedError,
   RecordNotFoundError,
   type AiAction,
@@ -305,6 +306,7 @@ export async function lineRefusal(
 ): Promise<{ state: 'changed' | 'failed'; why: string }> {
   if (err instanceof RecordChangedError) return { state: 'changed', why: t('ai.prop.changed') };
   if (err instanceof RecordNotFoundError) return { state: 'failed', why: t('ai.prop.gone') };
+  if (err instanceof MonthClosedError) return { state: 'failed', why: err.message };
   if (err instanceof HTTPException && err.status < 500 && err.res) {
     const body = ApiError.safeParse(
       await err.res

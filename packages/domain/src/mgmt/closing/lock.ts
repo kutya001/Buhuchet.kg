@@ -1,6 +1,7 @@
 import type { IsoDate } from '../../common/dates';
 import { addMonths, monthLabel, monthLabelGen, type YearMonth } from '../../common/months';
 import type { ReportStatus } from '../../reports/rules';
+import type { MonthSection } from '../constants';
 
 /*
  * Закрытый месяц «Учёта»: что и где нельзя менять (прототип v229 `mgmt-close.js`: mcWhy, mcRep, mcRej, mcKpi,
@@ -8,9 +9,8 @@ import type { ReportStatus } from '../../reports/rules';
  * операции, показатель — к своему месяцу. Проверка на сервере одна для экрана, бота, ИИ, Excel и расписания.
  */
 
-/** Разделы, которые владелец открывает в закрытом месяце по отдельности (прототип `MC_ACC`). */
-export const CLOSING_SECTIONS = ['ops', 'fin', 'fee', 'pay', 'rep', 'task', 'kpi', 'cp'] as const;
-export type ClosingSection = (typeof CLOSING_SECTIONS)[number];
+/** Раздел, который владелец открывает в закрытом месяце отдельно (прототип `MC_ACC`). */
+export type ClosingSection = MonthSection;
 
 /** Названия разделов: в тексте отказа, переключателях и истории документа. */
 export const CLOSING_SECTION_NAMES: Readonly<Record<ClosingSection, string>> = {
@@ -23,9 +23,6 @@ export const CLOSING_SECTION_NAMES: Readonly<Record<ClosingSection, string>> = {
   kpi: 'Показатели',
   cp: 'Контрагенты',
 };
-
-/** Черновик, закрыт, открыт заново — состояние документа закрытия. */
-export type ClosingStatus = 'draft' | 'closed' | 'reopened';
 
 /** Закрытый месяц и разделы, открытые в нём владельцем. */
 export interface ClosedMonth {

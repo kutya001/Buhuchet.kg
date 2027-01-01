@@ -49,6 +49,7 @@ export * from './common/history';
 export * from './common/status';
 export * from './common/errors';
 export * from './mgmt/closing/lock';
+export * from './mgmt/closing/document';
 export * from './auth/session';
 export * from './auth/device';
 export * from './auth/reset';
