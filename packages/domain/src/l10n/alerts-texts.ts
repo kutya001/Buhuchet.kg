@@ -99,6 +99,10 @@ export const ALERTS_TEXTS = {
     ru: 'Контрагенты: утренние напоминания ответственным',
     section: S,
   },
+  'alert.job.mgmt_due': {
+    ru: 'Учёт: напоминания «оплатить до»',
+    section: S,
+  },
   'alert.job.staff_substitutions': { ru: 'Сотрудники: начало и конец замещений', section: S },
   'alert.job.contractor_page_cleanup_grants': {
     ru: 'Очистка запомненных браузеров страницы контрагента',

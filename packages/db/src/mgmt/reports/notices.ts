@@ -1,0 +1,35 @@
+import type { PermissionId } from '@buhuchet/domain';
+import { and, asc, eq, exists, or } from 'drizzle-orm';
+import type { Tx } from '../../client';
+import { employees, rolePermissions, roles, users } from '../../schema';
+
+/** Действующие сотрудники с правом `permission` (владелец — всегда): кому напоминания «Учёта». */
+export async function firmNoticeUsers(tx: Tx, permission: PermissionId): Promise<string[]> {
+  const rows = await tx
+    .select({ userId: employees.userId })
+    .from(employees)
+    .innerJoin(roles, eq(roles.id, employees.roleId))
+    .innerJoin(users, eq(users.id, employees.userId))
+    .where(
+      and(
+        eq(employees.active, true),
+        eq(users.blocked, false),
+        or(
+          eq(roles.isOwner, true),
+          exists(
+            tx
+              .select({ id: rolePermissions.permissionId })
+              .from(rolePermissions)
+              .where(
+                and(
+                  eq(rolePermissions.roleId, roles.id),
+                  eq(rolePermissions.permissionId, permission),
+                ),
+              ),
+          ),
+        ),
+      ),
+    )
+    .orderBy(asc(employees.createdAt), asc(employees.id));
+  return rows.map((r) => r.userId);
+}

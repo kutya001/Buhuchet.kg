@@ -34,6 +34,12 @@ import { TotalLine } from './parts';
 type PlanEdit = NonNullable<MgmtPlanReport['edit']>;
 type Row = MgmtPlanReport['rows'][number];
 
+/** Открытое окно «Заполнить план»: ячейки месяца и его строки. */
+interface Slot {
+  edit: PlanEdit;
+  rows: readonly Row[];
+}
+
 /** «План расходов» (прототип `maRepPlan`): план и факт по статьям и деньги к концу месяца. */
 export function PlanReport({
   period,
@@ -47,9 +53,7 @@ export function PlanReport({
   const t = useT();
   const q = periodQuery(period);
   const query = useQuery(planReportQuery(q));
-  const [slot, setSlot] = useState<DialogSlot<{ edit: PlanEdit; rows: readonly Row[] }> | null>(
-    null,
-  );
+  const [slot, setSlot] = useState<DialogSlot<Slot> | null>(null);
   return (
     <>
       <QueryGate query={query}>
@@ -75,7 +79,7 @@ export function PlanReport({
                         type="button"
                         data-plan-fill=""
                         className={buttonClass('default', 'sm')}
-                        onClick={() => setSlot(openSlot({ edit, rows: data.rows }))}
+                        onClick={() => setSlot(openSlot<Slot>({ edit, rows: data.rows }))}
                       >
                         {t('mar.plan.fill')}
                       </button>

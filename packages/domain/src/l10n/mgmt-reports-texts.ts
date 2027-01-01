@@ -529,6 +529,8 @@ export const MGMT_REPORTS_TEXTS = {
   'mac.kind.sov': { ru: 'Совместитель', section: S },
   'mac.kind.ip': { ru: 'ИП или патент, без удержаний', section: S },
   'mac.kind.st': { ru: 'Стажёр, без налога и взносов', section: S },
+  'mar.notice.by_fact': { ru: 'сумма по факту', section: S },
+  'mar.notice.about': { ru: 'примерно {sum}', section: S },
   'err.mgmt_plan_amount_required': { ru: MGMT_PLAN_MESSAGES.amount_required, section: E },
   'err.mgmt_plan_what_required': { ru: MGMT_PLAN_MESSAGES.what_required, section: E },
   'err.mgmt_plan_day_range': { ru: MGMT_PLAN_MESSAGES.day_range, section: E },
