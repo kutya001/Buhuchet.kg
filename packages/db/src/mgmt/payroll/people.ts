@@ -10,6 +10,7 @@ import {
   payAbsencePlan,
   payDayHours,
   payEmployedOn,
+  monthLabel,
   payFree,
   payHoursToStore,
   payMarkRanges,
@@ -394,9 +395,14 @@ export async function addPayPremium(
         month: payPremiums.month,
         reason: payPremiums.reason,
         correction: payPremiums.correction,
+        amount: payPremiums.amount,
+        everyMonth: payPremiums.everyMonth,
       })
       .from(payPremiums)
       .where(eq(payPremiums.requestKey, input.requestKey));
+    // У «сделать ровно» в базе лежит разница с начисленным, поэтому её сумму не сравнить.
+    const sum = (n: Tyiyn) => (input.way === '=' ? null : n);
+    const every = input.kind === 'premium' && input.way === '+' && input.everyMonth;
     if (found)
       return replayed(
         {
@@ -406,9 +412,18 @@ export async function addPayPremium(
             monthOfDate(found.month),
             found.reason,
             found.correction,
+            sum(found.amount),
+            found.everyMonth,
           ]),
         },
-        requestBody([p.id, input.month, reason, input.kind === 'correction']),
+        requestBody([
+          p.id,
+          input.month,
+          reason,
+          input.kind === 'correction',
+          sum(input.way === '-' ? -input.amount : input.amount),
+          every,
+        ]),
       )!;
   }
   if (!payTermAt(p.terms, input.month)) throw new PayrollError('pay_term_missing', 409, 'personId');
@@ -492,7 +507,7 @@ export async function deletePayPremium(
   const last = x.monthly ? book.months.find((m) => payPremiumIn(x, m) && closed(m)) : undefined;
   if (last) {
     if (x.until === last)
-      throw new PayrollError('pay_sheet_locked', 409, undefined, { month: last });
+      throw new PayrollError('pay_sheet_locked', 409, undefined, { month: monthLabel(last) });
     await tx
       .update(payPremiums)
       .set({

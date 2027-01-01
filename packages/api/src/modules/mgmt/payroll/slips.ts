@@ -34,7 +34,7 @@ export const slipMethods: readonly PayMethod[] = [
     run: (tx, req, { params }) =>
       withPayAccess(tx, async () => {
         const id = req.subject.employeeId;
-        const how = await payHowOf(tx, await req.book(), id, params.month, req.t, true);
+        const how = await payHowOf(tx, await req.book(), id, params.month, req.t, { own: true });
         if (!how) throw new RecordNotFoundError('pay_sheet', params.month);
         return how;
       }),

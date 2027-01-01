@@ -77,7 +77,17 @@ export const PayOptions = z.object({
   }),
   months: z.array(z.object({ month: PayMonth, open: z.boolean(), shut: z.boolean() })),
   workMonth: PayMonth,
-  people: z.array(z.object({ id: Uuid, name: z.string(), short: z.string(), kind: PayKindCode })),
+  people: z.array(
+    z.object({
+      id: Uuid,
+      name: z.string(),
+      short: z.string(),
+      kind: PayKindCode,
+      dismissed: z.boolean(),
+      away: z.object({ from: IsoDate, to: IsoDate }).nullable(),
+    }),
+  ),
+  lastApproved: PayMonth.nullable(),
   missing: z.array(z.object({ id: Uuid, short: z.string() })),
   freeMonths: z.array(PayMonth),
   legalEntity: z.boolean(),
@@ -121,6 +131,8 @@ export const PayOverview = z.object({
 export type PayOverview = z.infer<typeof PayOverview>;
 
 export const PayPersonMonthQuery = z.object({ personId: Uuid, month: PayMonth });
+/** `fix=1` — строки незаконченного исправления: так открывает сам документ. */
+export const PayHowQuery = PayPersonMonthQuery.extend({ fix: z.literal('1').optional() });
 export const PayHow = z.object({
   personId: Uuid,
   name: z.string(),

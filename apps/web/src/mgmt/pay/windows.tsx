@@ -95,7 +95,7 @@ function OneWindow({ win, ...props }: WindowProps & { win: PayWin }) {
     case 'out':
       return <OutWindow {...props} id={win.id} />;
     case 'how':
-      return <HowWindow {...props} personId={win.personId} month={win.month} />;
+      return <HowWindow {...props} personId={win.personId} month={win.month} fix={win.fix} />;
     case 'slip':
       return <SlipWindow {...props} month={win.month} />;
     case 'person':

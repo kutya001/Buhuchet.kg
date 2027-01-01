@@ -189,6 +189,8 @@ export const MGMT_PAYROLL_TEXTS = {
   'pay.hist.f.paid': { ru: 'выплачено', section: S },
   'pay.hist.f.date': { ru: 'дата', section: S },
   'pay.hist.f.account': { ru: 'счёт', section: S },
+  'pay.hist.f.list_sum': { ru: 'сумма ведомости', section: S },
+  'pay.hist.f.out_kind': { ru: 'что', section: S },
   'pay.hist.f.person': { ru: 'сотруднику', section: S },
   'pay.hist.f.cancelled': { ru: 'отменена выплата', section: S },
   'pay.hist.f.soc': { ru: 'уплачены взносы', section: S },

@@ -19,11 +19,11 @@ import {
   useToast,
   type ActionEntry,
 } from '@buhuchet/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { useT } from '../../l10n/provider';
 import { useListExport } from '../../lists/export';
-import { payOptionsQuery, payOverviewQuery, payRequest, paySheetQuery } from './data';
+import { payGrossQuery, payOptionsQuery, payRequest, paySheetQuery } from './data';
 import { DoneFooter } from './how';
 import {
   Faint,
@@ -276,9 +276,11 @@ function SheetRows({
   rows,
   month,
   edit,
+  fix,
 }: {
   rows: readonly PayRowView[];
   month: YearMonth;
+  fix: boolean;
   edit: boolean;
 }) {
   const t = useT();
@@ -398,7 +400,7 @@ function SheetRows({
               },
             },
           ]}
-          onOpen={(personId) => win.open({ w: 'how', personId, month })}
+          onOpen={(personId) => win.open({ w: 'how', personId, month, fix })}
         />
       </Box>
     ) : null;
@@ -658,7 +660,7 @@ function SheetBody({ s }: { s: PaySheetView }) {
       {configured ? (
         <Note icon="sliders">{t('pay.w.configured', { what: configured })}</Note>
       ) : null}
-      <SheetRows rows={s.rows} month={s.month} edit={edit} />
+      <SheetRows rows={s.rows} month={s.month} edit={edit} fix={!!s.fix} />
       {s.unpaid.length ? (
         <Fold
           box
@@ -687,6 +689,7 @@ function SheetFooter({ s }: { s: PaySheetView }) {
   const menu = useMenu(t('pay.w.more'));
   const actions = useSheetActions();
   const create = usePayCreate();
+  const client = useQueryClient();
   const { save, busy } = usePaySave();
   const run = !!options?.can.run;
   const exporter = useListExport(() => payRequest('get', `/sheets/${s.id}/export`));
@@ -786,8 +789,16 @@ function SheetFooter({ s }: { s: PaySheetView }) {
             className={buttonClass()}
             disabled={busy}
             onClick={() =>
-              void save('post', `/sheets/${s.id}/recalculate`, undefined, {
-                text: t('pay.w.recalculated'),
+              void save('post', `/sheets/${s.id}/recalculate`, undefined).then(async (res) => {
+                if (!res.ok) return;
+                const now = await client.fetchQuery(paySheetQuery(s.id));
+                toast(
+                  t('pay.w.recalculated', {
+                    was: som(sum(s.rows, 'net')),
+                    now: som(sum(now.rows, 'net')),
+                  }),
+                  { icon: 'check' },
+                );
               })
             }
           >
@@ -1233,9 +1244,9 @@ function CorrectionResult({
   amount: string;
 }) {
   const t = useT();
-  const { data } = useQuery({ ...payOverviewQuery(month), enabled: !!personId });
+  const { data } = useQuery({ ...payGrossQuery(personId, month), enabled: !!personId });
   if (!personId) return <div className="text-[12.5px] text-muted">{t('pay.w.corr_pick')}</div>;
-  const now = data?.rows.find((r) => r.personId === personId)?.gross ?? 0;
+  const now = data?.gross ?? 0;
   const n = parseAmount(amount) ?? 0;
   const then = !amount.trim() ? now : way === '=' ? n : way === '-' ? now - n : now + n;
   return (

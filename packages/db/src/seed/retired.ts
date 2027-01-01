@@ -42,6 +42,10 @@ export const RETIRED = {
     'tgBtnCpReqFee',
   ],
   uiTexts: [
+    // Версия 229, «Учёт»: счета фирмы выбирают из справочника счетов, общих названий больше нет.
+    'ma.account.cash',
+    'ma.account.owner',
+    'ma.account.phone',
     // Версия 226: через ИИ меняют и опубликованные шаблоны, и шаблоны администратора.
     'ai.dm.admin_only',
     'ai.dm.not_draft',

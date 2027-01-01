@@ -29,6 +29,8 @@ import {
   closingTabRoute,
 } from './document';
 import {
+  closedMonthsHandler,
+  closedMonthsRoute,
   closingSummaryHandler,
   closingSummaryRoute,
   closingValuesHandler,
@@ -45,6 +47,7 @@ export function mgmtClosingModule(deps: ApiDeps) {
     createModuleApp()
       .openapi(listClosingsRoute, listClosingsHandler(deps))
       // Раньше `/{id}`: иначе «summary», «values» и «export» разбирались бы как номер.
+      .openapi(closedMonthsRoute, closedMonthsHandler(deps))
       .openapi(closingSummaryRoute, closingSummaryHandler(deps))
       .openapi(closingValuesRoute, closingValuesHandler(deps))
       .openapi(exportClosingsRoute, exportClosingsHandler(deps))

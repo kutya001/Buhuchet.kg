@@ -144,6 +144,7 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
   const absences = p.absences.filter((a) => payAbsenceDays(a, month).length > 0);
   const away = new Set(absences.flatMap((a) => payAbsenceDays(a, month)));
   const employed = (d: IsoDate) => payEmployedOn(t, p.dismissal, d);
+  const contractDays = days.filter(employed).length;
   const on = <K extends keyof PayTerm['methods']>(k: K) => (skip.has(k) ? undefined : t.methods[k]);
 
   const part = (d: IsoDate) => {
@@ -156,7 +157,9 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
 
   const salary = on('salary');
   if (salary) {
-    const base = salary.net ? payGrossUp(salary.v, t.kind, f.rates, t.extraDeduction) : salary.v;
+    const base = salary.net
+      ? payGrossUp(salary.v, t.kind, f.rates, { extraDeduction: t.extraDeduction, contractDays })
+      : salary.v;
     lines.push({
       k: 'salary',
       sum: workdays.length ? payRound((base * (t.rate || 1) * worked) / workdays.length) : 0,
@@ -266,7 +269,7 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
       extraDeduction: t.extraDeduction,
       rate: t.rate || 1,
       share: workdays.length ? worked / workdays.length : 1,
-      contractDays: days.filter(employed).length,
+      contractDays,
       noAvg: t.noAvg,
       before: p.yearBefore,
     }),
@@ -294,8 +297,9 @@ export function payFullMonth(
 ) {
   const m = t.methods;
   const salary = m.salary
-    ? (m.salary.net ? payGrossUp(m.salary.v, t.kind, rates, t.extraDeduction) : m.salary.v) *
-      (t.rate || 1)
+    ? (m.salary.net
+        ? payGrossUp(m.salary.v, t.kind, rates, { extraDeduction: t.extraDeduction })
+        : m.salary.v) * (t.rate || 1)
     : 0;
   const gross = payRound(
     salary +

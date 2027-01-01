@@ -609,7 +609,7 @@ export function PeopleTab({ options }: { options: PayOptions }) {
   const actionsOf = usePersonActions();
   const { period, node } = usePeriod(options, {
     all: true,
-    start: 'month',
+    start: 'year',
     def: options.workMonth,
   });
   const cols = useMemo<readonly Col[]>(

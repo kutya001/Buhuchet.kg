@@ -1,5 +1,6 @@
 import { changeVia, type ChangeVia } from '../context';
 import {
+  CLOSED_MONTH_MARK,
   closedReportMoveAllowed,
   auditActorName,
   OPEN_REPORT_STATUSES,
@@ -575,6 +576,7 @@ export async function submitReport(
     from: r.status,
     to: 'submitted',
     fileId: added[0]?.id ?? null,
+    reason: lock.reportShut(r) ? CLOSED_MONTH_MARK : null,
   });
   await writeHistory(tx, {
     entity: 'report',
@@ -723,6 +725,11 @@ export async function submitReports(
       result.skippedSum++;
       continue;
     }
+    // Возврат разницы встал бы датой сдачи в закрытый месяц денег клиентов (Н6): отчёт пропускается.
+    if (r.revision > 0 && Number(r.paid) > (amount ?? 0) && lock.shut('fin', date)) {
+      result.skipped++;
+      continue;
+    }
     const sumChanges: HistoryChange[] = [];
     if (amount !== before) {
       sumChanges.push({ field: 'amount', from: before, to: amount });
@@ -774,6 +781,7 @@ export async function submitReports(
       entityId: r.id,
       from: r.status,
       to: 'submitted',
+      reason: shut ? CLOSED_MONTH_MARK : null,
     });
     await writeHistory(tx, {
       entity: 'report',
@@ -1230,7 +1238,8 @@ export async function setReportStep(
   if (to === 'in_progress' && !ctx.inWork) throw new ReportRefusedError(id, 'report_in_work_off');
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
   if (r.superseded) throw new ReportStateError(id, 'superseded');
-  (await monthLock(tx)).assertReportMove(r, to);
+  const lock = await monthLock(tx);
+  lock.assertReportMove(r, to);
   const facts = { ...r, confirmed: r.confirmedAt !== null };
   const ok =
     to === 'in_progress'
@@ -1250,7 +1259,7 @@ export async function setReportStep(
       : to === 'not_required' && r.status === 'submitted'
         ? CLEAR_SUBMIT
         : {};
-  return setStatus(tx, r, to, { clear });
+  return setStatus(tx, r, to, { clear, reason: lock.reportShut(r) ? CLOSED_MONTH_MARK : null });
 }
 
 /**
