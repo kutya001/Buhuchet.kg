@@ -61,6 +61,7 @@
   "datamart-dash-build.spec.ts": 92,
   "datamart-dash.spec.ts": 64,
   "datamart-kb.spec.ts": 79,
+  "datamart-mgmt.spec.ts": 16,
   "datamart-out.spec.ts": 70,
   "datamart-tokens.spec.ts": 62,
   "dicts-bulk.spec.ts": 41,
