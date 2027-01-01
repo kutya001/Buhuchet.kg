@@ -76,6 +76,7 @@ import {
   settingsSaveHandler,
   settingsSaveRoute,
 } from './records';
+import { payAccountsHandler, payAccountsRoute, pickHandler, pickRoute } from './picks';
 
 /** «Учёт»: деньги фирмы — операции, расходы и счета поставщиков, переводы, сверка, справочники, настройка. */
 export function mgmtMoneyModule(deps: ApiDeps) {
@@ -114,6 +115,8 @@ export function mgmtMoneyModule(deps: ApiDeps) {
     .openapi(categoryCreateRoute, categoryCreateHandler(deps))
     .openapi(categoryEditRoute, categoryEditHandler(deps))
     .openapi(categoryDeleteRoute, categoryDeleteHandler(deps))
+    .openapi(pickRoute, pickHandler(deps))
+    .openapi(payAccountsRoute, payAccountsHandler(deps))
     .openapi(settingsRoute, settingsHandler(deps))
     .openapi(settingsSaveRoute, settingsSaveHandler(deps));
 }

@@ -14,6 +14,7 @@ import {
   firmAccounts,
   firmExpenseCard,
   firmFormData,
+  firmHistory,
   firmMain,
   firmMoveCard,
   firmNoAccount,
@@ -527,6 +528,7 @@ export function supplierHandler(deps: ApiDeps): RouteHandler<typeof supplierRout
         overdue: s.overdue,
         used: s.used,
         audit: s.audit,
+        history: await firmHistory(tx, 'firm_supplier', s.id),
         client: await clientOf(tx, s.inn, ctx),
         expenses: s.expenses.map((e) => ({
           id: e.id,
@@ -672,6 +674,7 @@ async function settingsView(tx: Tx, ctx: FirmCtx) {
     today: ctx.today,
     tariff: s.tariff,
     tariffs: s.tariffs,
+    reportTypes: s.reportTypes,
     payDay: s.payDay,
     methods: s.methods,
     methodUse: s.methodUse,

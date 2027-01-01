@@ -47,6 +47,8 @@ import { useListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
 import { usePhotoAsk } from '../profile/profile-photo';
 import { useNewRole } from '../roles/new-role';
+import { PayAccountField, usePayAccount } from '../mgmt/ops/pay-account-field';
+import { useMgmtRefresh } from '../mgmt/money-data';
 import { useShell } from '../shell/context';
 import { useStaffActions } from '../staff/staff-actions';
 import { useStaffAddRequest } from '../staff/staff-add';
@@ -206,7 +208,8 @@ export function StaffBonusTab() {
 const BAL_SORT: ListSort = { key: 'bal', dir: 'desc' };
 const BAL_VISIBLE = ['fio', 'role', 'cp', 'svc', 'wait', 'out', 'bal', 'act'];
 
-type Employee = { id: string; fullName: string; bal: number };
+/** `firm` — сколько из остатка ещё у фирмы: бонусы со стоимости обслуживания без уже списанного. */
+type Employee = { id: string; fullName: string; bal: number; firm: number };
 type BalanceWindow = { act: 'log'; id: string } | { act: 'out'; employee: Employee };
 
 function BonusBalances({ canOut }: { canOut: boolean }) {
@@ -219,7 +222,7 @@ function BonusBalances({ canOut }: { canOut: boolean }) {
       setWin(
         openSlot<BalanceWindow>({
           act: 'out',
-          employee: { id: r.id, fullName: r.fullName, bal: r.bal },
+          employee: { id: r.id, fullName: r.fullName, bal: r.bal, firm: r.svc - r.out },
         }),
       ),
     [],
@@ -683,7 +686,11 @@ export function BonusEmployeeDialog({
               type="button"
               data-bonus-emp-out=""
               className={buttonClass()}
-              onClick={() => setOut(openSlot({ id: e.id, fullName: e.fullName, bal: e.bal }))}
+              onClick={() =>
+                setOut(
+                  openSlot({ id: e.id, fullName: e.fullName, bal: e.bal, firm: e.svc - e.out }),
+                )
+              }
             >
               <Icon name="gift" size="sm" />
               {t('staff.bonus.act.out')}
@@ -791,6 +798,8 @@ export function BonusOutDialog({
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState<OutErrors>({});
   const [busy, setBusy] = useState(false);
+  const account = usePayAccount({ empty: true, start: employee.firm > 0 ? 'main' : 'none' });
+  const refreshMgmt = useMgmtRefresh();
   const clear = (k: keyof OutErrors) => setErrors((x) => ({ ...x, [k]: undefined }));
   const balance = formatSomWithUnit(employee.bal);
 
@@ -811,6 +820,7 @@ export function BonusOutDialog({
       amount: n ?? 0,
       date: date as IsoDate,
       note: note.trim(),
+      ...account.body,
     });
     setBusy(false);
     if (!res.ok) {
@@ -821,6 +831,7 @@ export function BonusOutDialog({
       return void toast(errorText(res.error), { bad: true });
     }
     refresh();
+    refreshMgmt();
     onClose();
     toast(t('staff.bonus.out.done', { amount: formatSomWithUnit(n ?? 0) }), { icon: 'gift' });
   };
@@ -889,6 +900,7 @@ export function BonusOutDialog({
               />
             )}
           </Field>
+          <PayAccountField account={account} out />
           <Field
             id={`${id}-note`}
             label={t('staff.bonus.out.note')}

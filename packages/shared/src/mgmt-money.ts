@@ -7,6 +7,7 @@ import {
   FIRM_OP_KINDS,
   FIRM_SETUP_STEPS,
   FIRM_SPREAD_MAX,
+  HISTORY_ACTIONS,
   isYearMonth,
   MONEY_AMOUNT_MAX,
   OP_REASON_MAX,
@@ -43,6 +44,21 @@ export const FirmVersionRequest = z.strictObject({ version: RecordVersion });
 
 export const FirmSaved = z.object({ id: Uuid });
 export type FirmSaved = z.infer<typeof FirmSaved>;
+
+/** История записи: кто, когда и что изменил (прототип `histBox('ma', id)`). */
+const FirmHistory = z.array(
+  z.object({
+    id: z.number().int(),
+    at: z.string(),
+    actor: z.string().nullable(),
+    action: z.enum(HISTORY_ACTIONS),
+    changes: z.array(
+      z.object({ field: z.string(), from: z.unknown().optional(), to: z.unknown().optional() }),
+    ),
+    reason: z.string().nullable(),
+  }),
+);
+export type FirmHistoryItem = z.infer<typeof FirmHistory>[number];
 
 /** Счёт фирмы: из реквизитов организации, «Наличные», «У владельца». */
 export const FirmAccount = z.object({
@@ -274,6 +290,7 @@ export const FirmExpenseCard = z.object({
   /** Почему нельзя изменить и удалить (закрытый месяц); null — можно. */
   lock: z.string().nullable(),
   audit: RecordAudit,
+  history: FirmHistory,
 });
 export type FirmExpenseCard = z.infer<typeof FirmExpenseCard>;
 
@@ -312,6 +329,7 @@ export const FirmMoveCard = z.object({
   canEdit: z.boolean(),
   lock: z.string().nullable(),
   audit: RecordAudit,
+  history: FirmHistory,
 });
 export type FirmMoveCard = z.infer<typeof FirmMoveCard>;
 
@@ -378,6 +396,7 @@ export type FirmSupplierEditRequest = z.input<typeof FirmSupplierEditRequest>;
 
 export const FirmSupplierCard = FirmSupplierRow.extend({
   overdue: Tyiyn,
+  history: FirmHistory,
   /** Поставщик — ещё и клиент (тот же ИНН); долг за обслуживание — тому, кто его видит. */
   client: z.object({ id: Uuid, name: z.string(), debt: Tyiyn.nullable() }).nullable(),
   expenses: z.array(
@@ -451,6 +470,8 @@ export const FirmSettingsView = z.object({
   today: IsoDate,
   tariff: z.string(),
   tariffs: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** Виды отчётов организации: «Своя сумма для вида отчёта». */
+  reportTypes: z.array(z.object({ code: z.string(), title: z.string() })),
   payDay: z.number().int().min(1).max(31),
   methods: FirmMethods,
   /** У кого назначен метод: выключить нельзя. */
@@ -484,3 +505,33 @@ export const FirmSettingsRequest = z.strictObject({
   step: z.enum(FIRM_SETUP_STEPS).optional(),
 });
 export type FirmSettingsRequest = z.infer<typeof FirmSettingsRequest>;
+
+/* ───────────── Выбор в «Приход» и «Расход», «Куда поступили» ───────────── */
+
+export const FIRM_PICKS = ['fee', 'svc', 'bill', 'bon'] as const;
+export const FirmPickQuery = z.object({ what: z.enum(FIRM_PICKS) });
+/** Кому, за что или какой счёт: нажали — открылась форма. */
+export const FirmPickList = z.object({
+  items: z.array(
+    z.object({
+      kind: z.enum(['fee', 'svc', 'proj', 'bill', 'bon']),
+      id: Uuid,
+      title: z.string(),
+      sub: z.string(),
+      contractorId: Uuid.nullable(),
+      due: IsoDate.nullable(),
+      sum: Tyiyn,
+      /** Бонус: сколько из остатка ещё у фирмы — со счёта или без движения. */
+      firm: Signed,
+    }),
+  ),
+});
+export type FirmPick = z.infer<typeof FirmPickList>['items'][number];
+
+/** Счета поля «Куда поступили» — без остатков: окно оплаты открывают и без прав «Учёта». */
+export const FirmPayAccounts = z.object({
+  items: z.array(z.object({ key: FirmAccountKey, name: z.string() })),
+  /** Подставить: счёт «Основной» для обслуживания. */
+  main: FirmAccountKey,
+});
+export type FirmPayAccounts = z.infer<typeof FirmPayAccounts>;
