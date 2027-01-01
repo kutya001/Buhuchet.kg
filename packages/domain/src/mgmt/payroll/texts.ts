@@ -14,6 +14,8 @@ export const payNumber = (n: number): string => String(payRound(n * 100) / 100).
 export function payLineTitle(line: PayRowLine, t: Translate): string {
   if (line.k === 'salary' && line.intern) return t('pay.line.intern');
   if (line.k === 'prem' && line.sum < 0) return t('pay.line.prem_less');
+  if (line.k === 'repBack') return t('pay.line.rep_back');
+  if (line.k === 'premFloor') return t('pay.line.prem_floor');
   return t(`pay.line.${line.k}`);
 }
 

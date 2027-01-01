@@ -189,9 +189,16 @@ try {
 
     reset();
     const cps = CPS.filter((c) => !noSvc(c) && inService(c, M));
-    cps.slice(0, 6).forEach((c, i) =>
-      MA.resp.push({ cp: c.id, from: `2026-12-${10 + i}`, emp: ['e5', 'e3'][i % 2], was: c.resp }),
-    );
+    cps
+      .slice(0, 6)
+      .forEach((c, i) =>
+        MA.resp.push({
+          cp: c.id,
+          from: `2026-12-${10 + i}`,
+          emp: ['e5', 'e3'][i % 2],
+          was: c.resp,
+        }),
+      );
     MA.fired.e5 = { date: '2026-12-18', days: 7 };
     Object.assign(term('e3'), { hired: '2026-12-03' });
     MA.prems.push(
@@ -224,8 +231,22 @@ try {
     maCalcSave(M);
     const dec = maSheet(M);
     dec.st = 'ok';
-    MA.outs.push({ id: 'z1', m: N, kind: 'pay', acc: 'cash', date: '2026-12-04', items: { e4: 3000 } });
-    MA.outs.push({ id: 'z2', m: M, kind: 'pay', acc: 'cash', date: '2026-12-30', items: { e2: 1000 } });
+    MA.outs.push({
+      id: 'z1',
+      m: N,
+      kind: 'pay',
+      acc: 'cash',
+      date: '2026-12-04',
+      items: { e4: 3000 },
+    });
+    MA.outs.push({
+      id: 'z2',
+      m: M,
+      kind: 'pay',
+      acc: 'cash',
+      date: '2026-12-30',
+      items: { e2: 1000 },
+    });
     const DAYS = ['2026-11-15', '2026-11-30', '2026-12-17', '2026-12-30', '2026-12-31'];
     const ids = maPeople().map((p) => p.id);
     const balances = {

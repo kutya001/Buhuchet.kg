@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { formatText, UI_TEXTS, type Translate } from '../../l10n/texts';
 import { productionCalendar } from '../../platform-dicts/calendar';
@@ -7,6 +6,7 @@ import { payInMonth, payTimesheetRow, type PayTimesheetCell } from './days';
 import { PayBalances, payTaxDue, type PayOutFact, type PaySheetFact } from './sheet';
 import { payLineHow, payLineTitle, payNumber } from './texts';
 import type { PayPerson, PayRow } from './types';
+import payroll from './__fixtures__/payroll.json';
 
 /* Сверка с прототипом: эталон пишет packages/domain/scripts/oracle-payroll.mjs. */
 
@@ -29,9 +29,7 @@ interface Golden {
   };
 }
 
-const golden = JSON.parse(
-  readFileSync(new URL('./__fixtures__/payroll.json', import.meta.url), 'utf8'),
-) as Golden;
+const golden = payroll as unknown as Golden;
 const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
 // Нерабочие дни прототипа целиком: выходные календарь знает сам, рабочих суббот в этих месяцах нет.
 const calendar = productionCalendar(
@@ -46,13 +44,11 @@ const cellText = (c: PayTimesheetCell): string => {
 };
 
 describe.each(golden.cases)('$name', (c) => {
-  const people = c.facts.people.map(
-    (p): PayPerson => ({
-      ...p,
-      terms: p.terms.map((x) => ({ ...x, noAvg: false })),
-      yearBefore: { avg: 0, base: 0, top: 0 },
-    }),
-  );
+  const people = c.facts.people.map((p): PayPerson => ({
+    ...p,
+    terms: p.terms.map((x) => ({ ...x, noAvg: false })),
+    yearBefore: { avg: 0, base: 0, top: 0 },
+  }));
   const facts: PayFacts = {
     ...c.facts,
     people,
@@ -105,7 +101,8 @@ describe('остатки, налог и взносы', () => {
 
   it('долг перед сотрудником на дату — как в прототипе', () => {
     for (const { day, people } of b.balance)
-      for (const [id, sum] of people) expect([day, id, balances.balance(id, day)]).toEqual([day, id, sum]);
+      for (const [id, sum] of people)
+        expect([day, id, balances.balance(id, day)]).toEqual([day, id, sum]);
   });
 
   it('взносы и налог к уплате — как в прототипе', () => {

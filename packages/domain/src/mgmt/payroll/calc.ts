@@ -2,14 +2,7 @@ import { diffDays, type IsoDate } from '../../common/dates';
 import type { Tyiyn } from '../../common/money';
 import { addMonths, type YearMonth } from '../../common/months';
 import { isWorkingDay, type ProductionCalendar } from '../../platform-dicts/calendar';
-import {
-  payAbsenceDays,
-  payDayHours,
-  payDays,
-  payEmployedOn,
-  payInMonth,
-  payTermAt,
-} from './days';
+import { payAbsenceDays, payDayHours, payDays, payEmployedOn, payInMonth, payTermAt } from './days';
 import {
   PAY_AVG_DAYS,
   PAY_AVG_MONTHS,
@@ -21,14 +14,7 @@ import {
   type PayRates,
 } from './rates';
 import { PAY_METHODS, type PayMethod, type PaySheetConfig } from '../constants';
-import type {
-  PayAvgSource,
-  PayPerson,
-  PayReportItem,
-  PayRow,
-  PayRowLine,
-  PayTerm,
-} from './types';
+import type { PayAvgSource, PayPerson, PayReportItem, PayRow, PayRowLine, PayTerm } from './types';
 
 /* Расчёт месяца (ТЗ П5–П8; прототип mgmt-core.js `maCalc`, `maBuild`). */
 
@@ -170,14 +156,10 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
 
   const salary = on('salary');
   if (salary) {
-    const base = salary.net
-      ? payGrossUp(salary.v, t.kind, f.rates, t.extraDeduction)
-      : salary.v;
+    const base = salary.net ? payGrossUp(salary.v, t.kind, f.rates, t.extraDeduction) : salary.v;
     lines.push({
       k: 'salary',
-      sum: workdays.length
-        ? payRound((base * (t.rate || 1) * worked) / workdays.length)
-        : 0,
+      sum: workdays.length ? payRound((base * (t.rate || 1) * worked) / workdays.length) : 0,
       base,
       net: salary.net ? salary.v : null,
       rate: t.rate || 1,
@@ -245,8 +227,7 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
   }
 
   for (const x of p.premiums)
-    if (x.correction && x.month === month)
-      lines.push({ k: 'corr', sum: x.sum, reason: x.reason });
+    if (x.correction && x.month === month) lines.push({ k: 'corr', sum: x.sum, reason: x.reason });
   const premiums = skip.has('prem') ? [] : p.premiums.filter((x) => payPremiumIn(x, month));
   for (const x of premiums) lines.push({ k: 'prem', sum: x.sum, reason: x.reason });
   const premium = premiums.reduce((a, x) => a + x.sum, 0);
@@ -296,13 +277,9 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
 }
 
 /** Действует ли премия в месяце (корректировка — не премия). */
-export const payPremiumIn = (
-  x: PayPerson['premiums'][number],
-  month: YearMonth,
-): boolean =>
+export const payPremiumIn = (x: PayPerson['premiums'][number], month: YearMonth): boolean =>
   !x.correction &&
-  (x.month === month ||
-    (x.monthly && x.month <= month && (x.until === null || month <= x.until)));
+  (x.month === month || (x.monthly && x.month <= month && (x.until === null || month <= x.until)));
 
 /** Все строки документа месяца (прототип `maBuild`). */
 export const payBuild = (f: PayFacts): PayRow[] =>
@@ -343,5 +320,3 @@ export function payMethodsIn(p: PayPerson, month: YearMonth): PayMethod[] {
     k === 'prem' ? p.premiums.some((x) => payPremiumIn(x, month)) : !!t?.methods[k],
   );
 }
-
-

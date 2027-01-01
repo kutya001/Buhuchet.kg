@@ -27,15 +27,10 @@ export function payTermAt<T extends Pick<PayTerm, 'from'>>(
 }
 
 /** Участвует ли человек в расчёте месяца: принят до его конца и не уволен до его начала (`maInMonth`). */
-export function payInMonth(
-  p: Pick<PayPerson, 'terms' | 'dismissal'>,
-  month: YearMonth,
-): boolean {
+export function payInMonth(p: Pick<PayPerson, 'terms' | 'dismissal'>, month: YearMonth): boolean {
   const t = payTermAt(p.terms, month);
   return (
-    !!t &&
-    t.hired <= payLastDay(month) &&
-    (!p.dismissal || p.dismissal.date >= payFirstDay(month))
+    !!t && t.hired <= payLastDay(month) && (!p.dismissal || p.dismissal.date >= payFirstDay(month))
   );
 }
 

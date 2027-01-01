@@ -2,12 +2,7 @@ import type { IsoDate } from '../../common/dates';
 import type { Tyiyn } from '../../common/money';
 import { addMonths, type YearMonth } from '../../common/months';
 import { nextWorkingDay, type ProductionCalendar } from '../../platform-dicts/calendar';
-import type {
-  PayOutKind,
-  PaySheetStatus,
-  PayTaxKind,
-  PayWithholdingReason,
-} from '../constants';
+import type { PayOutKind, PaySheetStatus, PayTaxKind, PayWithholdingReason } from '../constants';
 import { payLastDay } from './days';
 import { PAY_TAX_DUE_DAY, PAY_WITHHOLD_MONTHS, PAY_WITHHOLD_SHARE, payRound } from './rates';
 import type { PayRow } from './types';
@@ -167,10 +162,7 @@ export function payVersion(rows: readonly PayRow[], advance: (personId: string) 
   return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
 }
 
-export type PayTotals = Record<
-  'gross' | 'soc' | 'tax' | 'net' | 'firm' | 'top' | 'cost',
-  Tyiyn
->;
+export type PayTotals = Record<'gross' | 'soc' | 'tax' | 'net' | 'firm' | 'top' | 'cost', Tyiyn>;
 
 /** Итоги строк документа. */
 export function payTotalsOf(rows: readonly Pick<PayRow, keyof PayTotals>[]): PayTotals {
@@ -231,7 +223,9 @@ export interface PayTaxDue {
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#У2-2
 export function payTaxDue(
-  sheets: readonly PaySheetFact<Pick<PayRow, 'personId' | 'net' | 'soc' | 'tax' | 'firm' | 'top'>>[],
+  sheets: readonly PaySheetFact<
+    Pick<PayRow, 'personId' | 'net' | 'soc' | 'tax' | 'firm' | 'top'>
+  >[],
   outs: readonly PayOutFact[],
   withheld: readonly PayWithholdFact[],
   payments: readonly { month: YearMonth; kind: PayTaxKind; sum: Tyiyn }[],
@@ -239,14 +233,11 @@ export function payTaxDue(
 ): PayTaxDue[] {
   const out: PayTaxDue[] = [];
   const balances = new PayBalances(sheets, outs, withheld);
-  const dueOf = (m: YearMonth) =>
-    nextWorkingDay(calendar, `${addMonths(m, 1)}-${PAY_TAX_DUE_DAY}`);
+  const dueOf = (m: YearMonth) => nextWorkingDay(calendar, `${addMonths(m, 1)}-${PAY_TAX_DUE_DAY}`);
   for (const s of sheets) {
     if (s.status !== 'ok') continue;
     const done = (kind: PayTaxKind) =>
-      payments
-        .filter((p) => p.month === s.month && p.kind === kind)
-        .reduce((a, p) => a + p.sum, 0);
+      payments.filter((p) => p.month === s.month && p.kind === kind).reduce((a, p) => a + p.sum, 0);
     const socDone = done('soc');
     const soc = s.rows.reduce((a, r) => a + r.soc + r.firm, 0);
     if (soc > 0 || socDone > 0)
@@ -300,10 +291,7 @@ export const payWithholdMax = (x: {
   left: Tyiyn;
   excess: Tyiyn;
 }): Tyiyn =>
-  Math.max(
-    0,
-    Math.min(Math.floor(x.net * PAY_WITHHOLD_SHARE) - x.withheld, x.left, x.excess),
-  );
+  Math.max(0, Math.min(Math.floor(x.net * PAY_WITHHOLD_SHARE) - x.withheld, x.left, x.excess));
 
 export function payWithholdProblem(x: {
   /** Счётная ошибка или неотработанный аванс: других оснований закон не даёт (ТК ст. 96). */
