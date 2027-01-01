@@ -27,6 +27,7 @@ import {
   type YearMonth,
 } from '@buhuchet/domain';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { dateOfMonth } from '../../contractors/service-periods';
 import type { Tx } from '../../client';
 import { createdByMe, replayed, requestBody } from '../../request-key';
 import {
@@ -39,7 +40,7 @@ import {
   payWorkers,
 } from '../../schema';
 import { monthLock } from '../closing/month-lock';
-import { dateOfMonth, monthOfDate, payMonthRows, type PayBook, type PayPersonInfo } from './book';
+import { monthOfDate, payMonthRows, type PayBook, type PayPersonInfo } from './book';
 import {
   assertMonthEditable,
   me,

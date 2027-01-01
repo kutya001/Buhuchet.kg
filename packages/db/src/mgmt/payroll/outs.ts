@@ -18,11 +18,12 @@ import {
   type YearMonth,
 } from '@buhuchet/domain';
 import { and, eq, isNull, sql } from 'drizzle-orm';
+import { dateOfMonth } from '../../contractors/service-periods';
 import type { Tx } from '../../client';
 import { createdByMe, replayed, requestBody } from '../../request-key';
 import { payListRows, payLists, payOuts, payTaxPayments, payWithholdings } from '../../schema';
 import { monthLock } from '../closing/month-lock';
-import { dateOfMonth, monthOfDate, type PayBook, type PayListInfo } from './book';
+import { monthOfDate, type PayBook, type PayListInfo } from './book';
 import {
   assertPayDate,
   me,

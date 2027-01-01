@@ -11,13 +11,13 @@ import {
   type YearMonth,
 } from '@buhuchet/domain';
 import { asc, eq, sql, type SQL } from 'drizzle-orm';
+import { dateOfMonth } from '../../contractors/service-periods';
 import type { Tx } from '../../client';
 import { bankNamesOf } from '../../fees/fees';
 import { writeHistory } from '../../history';
 import { banks, orgAccounts, paySheetReports, paySheetRows, paySheets } from '../../schema';
 import { monthLock } from '../closing/month-lock';
 import {
-  dateOfMonth,
   loadPayBook,
   payMonthRows,
   type PayAccountRef,

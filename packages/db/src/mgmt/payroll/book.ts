@@ -36,6 +36,7 @@ import {
   type YearMonth,
 } from '@buhuchet/domain';
 import { and, asc, eq, gte, isNull, lte, or, sql } from 'drizzle-orm';
+import { dateOfMonth } from '../../contractors/service-periods';
 import type { Tx } from '../../client';
 import { bankNamesOf } from '../../fees/fees';
 import { feeOffMonthsOf, servicePeriodsOf } from '../../contractors/service-periods';
@@ -78,7 +79,6 @@ import { phoneCodeList } from '../../staff/staff';
  */
 
 export const monthOfDate = (d: string): YearMonth => d.slice(0, 7);
-
 
 export interface PayTermRecord extends PayTerm {
   id: string;
