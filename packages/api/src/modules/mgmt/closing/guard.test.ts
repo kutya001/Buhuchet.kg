@@ -174,7 +174,7 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: отказ �
     expect(await pause('2026-11')).toBe(200);
   });
 
-  it('зарплата: ведомость, премия и отсутствие закрытого месяца — отказ', async () => {
+  it('зарплата: документ закрытого месяца — отказ, открытого — создаётся', async () => {
     const person = f.people['acc-a']!.employeeId;
     const terms = await call('PUT', `/mgmt/pay/people/${person}/terms`, {
       kind: 'td',
