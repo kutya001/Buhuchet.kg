@@ -744,7 +744,7 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     ]);
     const res = await post('payments', { amount: som(400), account: 'owner' });
     expect(res.status, await res.clone().text()).toBe(201);
-    const back = await post('refund', { amount: som(100), reason: 'Сделали не всё' });
+    const back = await post('refund', { amount: som(100), note: 'Сделали не всё' });
     expect(back.status, await back.clone().text()).toBe(201);
     expect((await opsOf('proj')).map((o) => [o.accountKey, o.sum]).sort()).toEqual(
       [
