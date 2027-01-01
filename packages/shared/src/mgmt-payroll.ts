@@ -57,6 +57,12 @@ export type PayGridPage = z.infer<typeof PayGridPage>;
 
 /* ── Общее для экрана ── */
 
+const Rates = z.object({
+  emp: z.number(),
+  firm: z.number(),
+  cap: Tyiyn.nullable(),
+  avgWage: z.number(),
+});
 const MethodSetting = z.object({ on: z.boolean(), v: z.number() });
 export const PayOptions = z.object({
   start: IsoDate,
@@ -76,6 +82,7 @@ export const PayOptions = z.object({
   freeMonths: z.array(PayMonth),
   legalEntity: z.boolean(),
   askYear: z.boolean(),
+  rates: Rates,
   can: z.object({ run: z.boolean(), export: z.boolean(), staff: z.boolean() }),
 });
 export type PayOptions = z.infer<typeof PayOptions>;
@@ -396,12 +403,6 @@ export const PayWorkerSave = z.object({
 });
 export const PayWorkerUpdate = PayWorkerSave.extend({ version: RecordVersion });
 export const PayPersonQuery = z.object({ on: IsoDate.optional() });
-const Rates = z.object({
-  emp: z.number(),
-  firm: z.number(),
-  cap: Tyiyn.nullable(),
-  avgWage: z.number(),
-});
 export const PayPersonView = z.object({
   id: Uuid,
   name: z.string(),
@@ -593,3 +594,21 @@ export const PaySlips = z.object({
   items: z.array(z.object({ month: PayMonth, net: Tyiyn, left: Tyiyn })),
 });
 export type PaySlips = z.infer<typeof PaySlips>;
+
+/* ── История ── */
+
+export const PayHistoryParam = z.object({
+  entity: z.enum(['pay_sheet', 'pay_list', 'pay_terms']),
+  id: Uuid,
+});
+export const PayHistoryItems = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      at: z.iso.datetime(),
+      who: z.string().nullable(),
+      text: z.string(),
+    }),
+  ),
+});
+export type PayHistoryItems = z.infer<typeof PayHistoryItems>;
