@@ -1,4 +1,5 @@
 import { PAYROLL_MESSAGES } from '../mgmt/payroll/messages';
+import { PAYROLL_WEB_TEXTS } from './mgmt-payroll-web-texts';
 import type { UiTextDefault } from './texts';
 
 const S = 'Учёт: зарплата';
@@ -229,5 +230,6 @@ export const MGMT_PAYROLL_TEXTS = {
   'pay.abs.sick': { ru: 'Больничный', section: S },
   'pay.abs.free': { ru: 'Без содержания', section: S },
 
+  ...PAYROLL_WEB_TEXTS,
   ...PAYROLL_ERR_TEXTS,
 } as const satisfies Record<string, UiTextDefault>;

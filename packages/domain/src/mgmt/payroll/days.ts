@@ -229,3 +229,13 @@ export function payMarkOfText(
   if (n > 24) return 'bad';
   return !working && !n ? null : n;
 }
+
+/** Кнопки над табелем: текст ячейки, подпись, вид отсутствия. */
+export const PAY_TIME_MARKS = [
+  ['', 'plan', null],
+  ['½', 'half', null],
+  ['0', 'zero', null],
+  ['О', 'vac', 'vac'],
+  ['Б', 'sick', 'sick'],
+  ['БС', 'free', 'free'],
+] as const;

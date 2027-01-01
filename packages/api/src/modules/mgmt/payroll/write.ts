@@ -418,8 +418,8 @@ const people: readonly PayMethod[] = [
     right: 'run',
     body: PayDaySave,
     out: PaySaved,
-    run: async (tx, _req, { body }) => {
-      await savePayDay(tx, body.payDay);
+    run: async (tx, req, { body }) => {
+      await savePayDay(tx, body.payDay, req.today);
       return ok;
     },
   }),

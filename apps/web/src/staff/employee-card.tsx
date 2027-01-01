@@ -24,6 +24,8 @@ import { EmployeeAccountTab, useEmployeeAccountOn } from '../finance/employee-ac
 import { KbMemberBox } from '../kb/kb-team';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { PersonPay } from '../mgmt/pay/person';
+import { PayWindowsProvider } from '../mgmt/pay/windows';
 import { EmployeeWalletsBox } from '../money/wallets';
 import { EmployeePhotoRow } from '../profile/profile-photo';
 import { useShell } from '../shell/context';
@@ -31,7 +33,7 @@ import { visibleRows } from './handover-model';
 import { handoverQuery, useEmployee } from './staff-data';
 import { SubstitutionBox } from './substitutions';
 
-type CardTabId = 'main' | 'cps' | 'acc';
+type CardTabId = 'main' | 'cps' | 'acc' | 'ma';
 
 /**
  * Карточка сотрудника (прототип modules/staff.js, empCard): вкладки «Основное» — кто создал и изменил,
@@ -83,6 +85,9 @@ export function EmployeeCard({
       ? [{ id: 'cps', label: t('staff.card.tab.cps'), icon: 'building' } satisfies CardTab]
       : []),
     ...(accOn ? [{ id: 'acc', label: t('fin.acc.tab'), icon: 'wallet' } satisfies CardTab] : []),
+    ...(shell.access.feature('mgmt') && shell.access.can('payView')
+      ? [{ id: 'ma', label: t('pay.w.labour'), icon: 'coins' } satisfies CardTab]
+      : []),
   ];
   const shownTab = tabs.some((x) => x.id === tab) ? tab : 'main';
 
@@ -145,6 +150,11 @@ export function EmployeeCard({
           <ContractorsTab t={t} employeeId={employee.id} onHandover={onHandover(employee)} />
         ) : null}
         {employee && shownTab === 'acc' ? <EmployeeAccountTab employeeId={employee.id} /> : null}
+        {employee && shownTab === 'ma' ? (
+          <PayWindowsProvider>
+            <PersonPay id={employee.id} />
+          </PayWindowsProvider>
+        ) : null}
       </div>
       {menu && employee ? (
         <ActionMenu

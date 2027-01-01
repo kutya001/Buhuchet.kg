@@ -20,38 +20,37 @@ import {
   rolePermissions,
   roles,
 } from '../../schema';
+import { ensureFirmBooks } from '../money/books';
 import { monthOfDate } from './book';
 import { me, type PayTexts } from './common';
 import { PayrollError } from './errors';
 import { payMonthText } from './views';
 
 /** «День выплаты зарплаты»: на это число следующего месяца зарплата встаёт в платёжный календарь. */
-export async function savePayDay(tx: Tx, payDay: number): Promise<void> {
+export async function savePayDay(tx: Tx, payDay: number, today: IsoDate): Promise<void> {
   if (!Number.isInteger(payDay) || payDay < 1 || payDay > 31)
     throw new PayrollError('pay_day_invalid', 400, 'payDay');
+  // Настройки фирмы вместе со статьями расходов заводит одно место.
+  await ensureFirmBooks(tx, today);
   const [was] = await tx
     .select({ payDay: firmSettings.payDay, orgId: firmSettings.orgId })
     .from(firmSettings)
     .for('update');
-  if (was?.payDay === payDay) return;
-  const [row] = await tx
-    .insert(firmSettings)
-    .values({ payDay, createdBy: me, updatedBy: me })
-    .onConflictDoUpdate({
-      target: firmSettings.orgId,
-      set: {
-        payDay,
-        updatedAt: sql`now()`,
-        updatedBy: me,
-        version: sql`${firmSettings.version} + 1`,
-      },
+  if (!was || was.payDay === payDay) return;
+  await tx
+    .update(firmSettings)
+    .set({
+      payDay,
+      updatedAt: sql`now()`,
+      updatedBy: me,
+      version: sql`${firmSettings.version} + 1`,
     })
-    .returning({ orgId: firmSettings.orgId });
+    .where(eq(firmSettings.orgId, was.orgId));
   await writeHistory(tx, {
     entity: 'firm_settings',
-    entityId: row!.orgId,
+    entityId: was.orgId,
     action: 'update',
-    changes: [{ field: 'payDay', from: was?.payDay ?? null, to: payDay }],
+    changes: [{ field: 'payDay', from: was.payDay, to: payDay }],
   });
 }
 

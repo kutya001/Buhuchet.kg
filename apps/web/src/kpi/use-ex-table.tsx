@@ -208,5 +208,7 @@ export function useExTable(
     />
   ) : null;
 
-  return { wrapRef, layer, stat, menu: menuNode };
+  /** Сама таблица — для кнопок экрана: выделить, вставить отметку. */
+  const ex = () => table.current?.ex ?? null;
+  return { wrapRef, layer, stat, menu: menuNode, ex };
 }

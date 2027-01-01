@@ -185,7 +185,7 @@ export const payAccounts = async (
   );
 
 /** Счёт из формы: свой счёт организации, касса или владелец. */
-export async function payAccountOf(
+export async function payoutAccountOf(
   tx: Tx,
   key: string,
   t: PayAccountNames,
