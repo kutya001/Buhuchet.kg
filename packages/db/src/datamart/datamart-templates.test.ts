@@ -308,7 +308,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(dmBuiltinRows([debtors])[0]!.template.needPermission).toBe('fee');
   });
 
-  it('наполнение: 12 шаблонов организаций и 6 Админки из refDB.json и «Журнал платформы» только продукта (Н-39) — опубликованы, готовые, для всех; повтор ничего не дублирует, --update возвращает запрос и описание, но не состояние', async () => {
+  it('наполнение: 12 шаблонов организаций и 6 Админки из refDB.json, «Журнал платформы» (Н-39) и 11 шаблонов «Учёта» только продукта — опубликованы, готовые, для всех; повтор ничего не дублирует, --update возвращает запрос и описание, но не состояние', async () => {
     const all = await db.admin.db.select().from(dmTemplates).orderBy(asc(dmTemplates.code));
     const list = [...(refDB.dmTemplates as unknown[]), ...DM_PRODUCT_TEMPLATES] as {
       code: string;
@@ -320,7 +320,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
       cols: { k: string }[];
     }[];
     expect(all.map((x) => x.code).sort()).toEqual(list.map((x) => x.code).sort());
-    expect(all.filter((x) => x.audience === 'org')).toHaveLength(12);
+    expect(all.filter((x) => x.audience === 'org')).toHaveLength(23);
     expect(all.filter((x) => x.audience === 'admin')).toHaveLength(7);
     for (const x of all) {
       const src = list.find((s) => s.code === x.code)!;
@@ -354,7 +354,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: true })).toEqual({
       inserted: 0,
       updated: 0,
-      unchanged: 19,
+      unchanged: 30,
     });
     // Администратор выключил шаблон; запрос и название поменяли мимо Админки — выпуск их вернёт.
     const leads = all.find((x) => x.code === 'leads')!;
@@ -369,12 +369,12 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: false })).toEqual({
       inserted: 0,
       updated: 0,
-      unchanged: 19,
+      unchanged: 30,
     });
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: true })).toEqual({
       inserted: 0,
       updated: 1,
-      unchanged: 18,
+      unchanged: 29,
     });
     const [after] = await db.admin.db
       .select({
@@ -399,11 +399,13 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
   });
 
   it('каждый готовый шаблон выполняется со значениями параметров по умолчанию: столбцы ответа — столбцы шаблона по порядку', async () => {
-    expect(builtin.size).toBe(19);
+    expect(builtin.size).toBe(30);
     for (const [code, tpl] of builtin) {
       const r = await run(code);
       expect(r.columns, code).toEqual(tpl.columns.map((c) => c.code));
       expect(r.more, code).toBe(false);
+      // «Учёт»: запрос — только образец столбцов, суммы фирмы мимо прав сотрудника не уходят (п. У4-3).
+      if (tpl.module === 'ma') expect(r.rows, code).toEqual([]);
     }
   });
 
@@ -1138,7 +1140,10 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
         .from(contractors)
         .where(eq(contractors.orgId, DEMO_ORG_ID))
     ).map((x) => x.name);
-    const orgCodes = [...builtin.values()].filter((x) => x.audience === 'org').map((x) => x.code);
+    // Шаблоны «Учёта» считает модуль: чужая организация — в api `mgmt-templates.test.ts`.
+    const orgCodes = [...builtin.values()]
+      .filter((x) => x.audience === 'org' && x.module !== 'ma')
+      .map((x) => x.code);
     expect(orgCodes).toHaveLength(12);
     for (const code of orgCodes) {
       const inDemoOrg = await run(code, params[code] ?? {});

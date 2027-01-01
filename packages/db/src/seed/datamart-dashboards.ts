@@ -3,6 +3,7 @@ import { sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import { dmBuiltinRows } from './datamart';
+import { DM_MGMT_DASHBOARDS } from './datamart-mgmt';
 import type { SeedOptions, SeedReport } from './platform';
 
 /*
@@ -42,7 +43,10 @@ export function dmBuiltinDashboards(section: unknown): Map<string, Dash> {
     ]),
   );
   const out = new Map<string, Dash>();
-  for (const e of z.array(Entry).parse(section ?? [])) {
+  const spec = z.array(Entry).parse(section ?? []);
+  const own = new Set(spec.map((e) => e.code));
+  // Дашборды шаблонов продукта — как сами шаблоны: появится код в refDB.json — берётся он.
+  for (const e of [...spec, ...DM_MGMT_DASHBOARDS.filter((d) => !own.has(d.code))]) {
     if (!e.dash) continue;
     const cols = columns.get(e.code);
     if (!cols) throw new Error(`dmTemplates: дашборд у «${e.code}» без готового шаблона`);

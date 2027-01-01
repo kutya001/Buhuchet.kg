@@ -21,6 +21,7 @@ import {
 } from '@buhuchet/db';
 import {
   dashProblem,
+  dashWithOnly,
   formatText,
   RecordChangedError,
   RecordNotFoundError,
@@ -234,7 +235,8 @@ export function dashViewHandlers(deps: ApiDeps) {
         apiFail(400, 'dm_dash_bad', t('err.dm_dash_bad'));
       }
       // Вид совпал с видом по умолчанию — своего представления нет (прототип `ddSaveView`).
-      if (dashSame(input.body, dash.body)) {
+      const shown = dashWithOnly(dash.body as Dash, new Set(facts.tpl.columns.map((x) => x.code)));
+      if (dashSame(input.body, shown)) {
         await dropDmDashView(tx, facts.tpl.id);
         return null;
       }

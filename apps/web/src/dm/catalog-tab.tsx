@@ -1,5 +1,6 @@
 'use client';
 
+import { dmModuleShared } from '@buhuchet/domain';
 import type { DmTemplateCard } from '@buhuchet/shared';
 import { buttonClass, EmptyState, Icon, Note, Pill } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -182,7 +183,7 @@ function TemplateCard({
             {t('dm.dd.cat.open')}
           </button>
         ) : null}
-        {canTokens ? (
+        {canTokens && dmModuleShared(tpl.module) ? (
           <button
             type="button"
             className={buttonClass('default', 'sm')}

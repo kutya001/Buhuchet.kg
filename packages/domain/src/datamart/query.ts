@@ -9,7 +9,10 @@
 import { addDays, isIsoDate, type IsoDate } from '../common/dates';
 import { addMonths, isYearMonth, lastDayOf, monthOf } from '../common/months';
 
-/** Типы параметров (прототип `DM_PT`): значение из списка — контрагент, сотрудник, вид отчёта, статус. */
+/**
+ * Типы параметров (прототип `DM_PT`): значение из списка — контрагент, сотрудник, вид отчёта, статус.
+ * `list:mon` — месяц года 01–12 отдельно от «Года», пусто — весь год (шаблоны «Учёта», план п. 2.16).
+ */
 export const DM_PARAM_TYPES = [
   'date',
   'month',
@@ -21,6 +24,7 @@ export const DM_PARAM_TYPES = [
   'list:emp',
   'list:rtype',
   'list:status',
+  'list:mon',
 ] as const;
 export type DmParamType = (typeof DM_PARAM_TYPES)[number];
 
@@ -29,6 +33,7 @@ export const DM_PARAM_DEFAULTS = [
   'today',
   'month',
   'year',
+  'mon',
   'month_start',
   'month_end',
   'days_ago_30',
@@ -63,6 +68,7 @@ const CAST: Readonly<Record<DmParamType, string>> = {
   'list:emp': 'uuid',
   'list:rtype': 'text',
   'list:status': 'text',
+  'list:mon': 'text',
 };
 
 export const isDmParamType = (v: string): v is DmParamType =>
@@ -211,6 +217,8 @@ export function dmParamDefault(def: string | null, today: IsoDate): string | nul
       return month;
     case 'year':
       return today.slice(0, 4);
+    case 'mon':
+      return month.slice(5);
     case 'month_start':
       return `${month}-01`;
     case 'month_end':
@@ -253,6 +261,8 @@ export function dmParamValue(type: DmParamType, raw: string): string | null {
     case 'list:rtype':
     case 'list:status':
       return CODE.test(v) ? v : null;
+    case 'list:mon':
+      return /^(0[1-9]|1[0-2])$/.test(v) ? v : null;
   }
 }
 

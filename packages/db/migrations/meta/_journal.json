@@ -1569,6 +1569,13 @@
       "when": 1798829303771,
       "tag": "0223_mgmt",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1798836994276,
+      "tag": "0224_mgmt_datamart",
+      "breakpoints": true
     }
   ]
 }

@@ -11,7 +11,7 @@ export const DM_ACCESS = ['all', 'selected'] as const;
 /** Состояние шаблона: черновик, опубликован, выключен, сломан (проверка после выпуска и ночью). */
 export const DM_TEMPLATE_STATES = ['draft', 'published', 'off', 'broken'] as const;
 /** Модуль шаблона: сотрудник видит шаблон, если у него есть право просмотра этого модуля (блок 2, пункт 6). */
-export const DM_MODULES = ['cps', 'reports', 'fin', 'projects', 'kpi', 'staff'] as const;
+export const DM_MODULES = ['cps', 'reports', 'fin', 'projects', 'kpi', 'staff', 'ma'] as const;
 /**
  * Типы столбцов шаблона (блок 2, пункт 5; прототип `DM_CT`): `cp` — скрытый столбец «Контрагент» для
  * области «Свои» (в «Выводе» и во внешнем ответе его нет).

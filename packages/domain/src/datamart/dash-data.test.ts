@@ -4,6 +4,7 @@ import {
   dashLinkColumns,
   dashParts,
   dashSomToTyiyn,
+  dashWithOnly,
   DASH_PART_BYTES,
   utf8Bytes,
 } from './dash-data';
@@ -141,5 +142,54 @@ describe('данные для дашборда (блок 1, пункты 3 и 7;
     ]);
     // Исходный дашборд не меняется.
     expect(dash.pages[0]!.items[0]!.rule).toEqual({ v: 0, gt: 50000 });
+  });
+});
+
+describe('dashWithOnly: дашборд без закрытых столбцов', () => {
+  const dash = {
+    pages: [
+      {
+        id: 'p1',
+        n: 'Страница',
+        items: [
+          { id: 'a', k: 'card', x: 0, y: 0, w: 6, h: 3, v: [{ f: 'pay', a: 'sum' }] },
+          { id: 'b', k: 'card', x: 6, y: 0, w: 6, h: 3, v: [{ f: 'sum', a: 'sum' }] },
+          { id: 'c', k: 'col', x: 0, y: 3, w: 12, h: 6, ax: 'who', v: [{ f: 'sum', a: 'sum' }] },
+          {
+            id: 'd',
+            k: 'table',
+            x: 0,
+            y: 9,
+            w: 12,
+            h: 6,
+            rows: ['who', 'name'],
+            v: [
+              { f: 'pay', a: 'sum' },
+              { f: 'sum', a: 'sum' },
+            ],
+          },
+        ],
+      },
+    ],
+    flt: [
+      { id: 'f1', lv: 'i', it: 'd', f: 'who', op: 'ge', v: '!' },
+      { id: 'f2', lv: 'i', it: 'd', f: 'name', op: 'ge', v: '!' },
+      // «Первые N» у элемента, которого не стало, уходит вместе с ним.
+      { id: 'f3', lv: 'i', it: 'c', f: null, op: 'top', v: '5' },
+      { id: 'f4', lv: 'i', it: 'd', f: null, op: 'top', v: '5' },
+    ],
+  } as unknown as Dash;
+
+  it('элемент на закрытом столбце пропадает, сосед занимает строку, у таблицы остаются открытые', () => {
+    const shown = dashWithOnly(dash, new Set(['sum', 'name']));
+    const items = shown.pages[0]!.items;
+    expect(items.map((x) => x.id)).toEqual(['b', 'd']);
+    expect(items[0]).toMatchObject({ x: 0, w: 12 });
+    expect(items[1]).toMatchObject({ rows: ['name'], v: [{ f: 'sum', a: 'sum' }] });
+    expect(shown.flt?.map((f) => f.id)).toEqual(['f2', 'f4']);
+  });
+
+  it('все столбцы открыты — дашборд прежний', () => {
+    expect(dashWithOnly(dash, new Set(['pay', 'sum', 'who', 'name']))).toEqual(dash);
   });
 });

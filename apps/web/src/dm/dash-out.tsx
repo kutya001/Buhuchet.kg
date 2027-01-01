@@ -1,6 +1,12 @@
 'use client';
 
-import { bishkekDate, bishkekTime, formatDateRu, type Dash } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  bishkekTime,
+  dmModuleShared,
+  formatDateRu,
+  type Dash,
+} from '@buhuchet/domain';
 import { DmDashViewResult, type DmTemplateCard } from '@buhuchet/shared';
 import {
   buttonClass,
@@ -252,7 +258,9 @@ export function DashOut({
         // Срезы запоминаются у сотрудника (прототип `dm.ds.<сотрудник>.<шаблон>`); Админка только смотрит.
         slicerKey={!admin && userId ? `bh_dm_ds.${userId}.${tpl.code}` : null}
         canEdit={!admin}
+        // «В Excel» элемента собирает браузер, без строки в «Истории»: у «Учёта» файл — только из «Таблицы».
         canExport={admin || canExport}
+        itemExcel={dmModuleShared(tpl.module)}
         onChange={admin ? undefined : (d) => void save(d, false)}
         onDone={(d) => void save(d, true)}
       />

@@ -6,6 +6,8 @@ import {
   dmOwnContractorIds,
   dmTemplateCheckError,
   dmTemplateQuery,
+  isMgmtDmTemplate,
+  MGMT_DM_PAY_COLUMNS,
   orgMenuSettings,
   orgUsage,
   releaseRateLimit,
@@ -14,6 +16,7 @@ import {
   withUserContext,
   writeHistory,
   type DmOutputTemplate,
+  type MgmtDmView,
   type RateLimit,
   type Tx,
 } from '@buhuchet/db';
@@ -307,6 +310,23 @@ export interface OrgRunFacts {
   tpl: DmOutputTemplate;
   query: string | null;
   own: string[] | null;
+  /** Шаблон «Учёта»: что из денег фирмы и зарплаты видит сотрудник; у остальных шаблонов — null. */
+  mgmt: MgmtDmView | null;
+}
+
+/** Права сотрудника на деньги фирмы для готового шаблона «Учёта». */
+function mgmtViewOf(tpl: DmOutputTemplate, subject: AccessSubject): MgmtDmView | null {
+  if (!isMgmtDmTemplate(tpl)) return null;
+  return {
+    maView: hasPermission(subject, 'maView'),
+    payView: hasPermission(subject, 'payView'),
+  };
+}
+
+/** Без «Видеть зарплату всех» у шаблона нет столбцов, по которым видна зарплата человека. */
+function withoutPay(tpl: DmOutputTemplate, mgmt: MgmtDmView | null): DmOutputTemplate {
+  const closed = mgmt && !mgmt.payView ? MGMT_DM_PAY_COLUMNS[tpl.code] : undefined;
+  return closed ? { ...tpl, columns: tpl.columns.filter((c) => !closed.includes(c.code)) } : tpl;
 }
 
 export async function orgRunFacts(
@@ -315,18 +335,20 @@ export async function orgRunFacts(
   code: string,
   subject: AccessSubject,
 ): Promise<OrgRunFacts | null> {
-  const tpl = await dmOutputTemplate(tx, code, 'org');
-  if (!tpl) return null;
+  const found = await dmOutputTemplate(tx, code, 'org');
+  if (!found) return null;
+  const mgmt = mgmtViewOf(found, subject);
+  const tpl = withoutPay(found, mgmt);
   const { features } = await orgMenuSettings(tx, orgId);
   if (!seen(tpl, subject, features)) return null;
-  if (tpl.state === 'broken') return { tpl, query: null, own: null };
+  if (tpl.state === 'broken') return { tpl, query: null, own: null, mgmt };
   const query = await dmTemplateQuery(tx, tpl.id);
   if (query === null) return null;
   const module = isModule(tpl.module) ? tpl.module : null;
   const own = dmOwnScope(module, subject, tpl.columns, tpl.code)
     ? await dmOwnContractorIds(tx, subject.employeeId)
     : null;
-  return { tpl, query, own };
+  return { tpl, query, own, mgmt };
 }
 
 /** Запуск шаблона и всё, что нужно для ответа (у отказа до запуска — бросает ответ метода). */
@@ -334,6 +356,8 @@ export interface OutputRun {
   tpl: DmOutputTemplate;
   out: DmRunOutcome;
   side: OutputSide;
+  /** Файл собран — записать выгрузку в историю (шаблоны «Учёта»). */
+  saved?: () => Promise<unknown>;
 }
 
 /** Как запускать: место пула и «В Excel» (этап 2, П6). */
@@ -376,6 +400,7 @@ export async function orgOutput(
     input: input.params,
     who,
     ownContractorIds: facts.own,
+    mgmt: facts.mgmt,
     via: 'screen',
     tokenId: null,
     ip: null,
@@ -383,7 +408,20 @@ export async function orgOutput(
     poolHeld: opts.poolHeld,
     today: todayOf(deps),
   });
-  return { tpl: facts.tpl, out, side: { admin: false, orgName: null } };
+  const { tpl } = facts;
+  // Деньги фирмы и зарплата уходят файлом — строка в истории организации (план «Учёта», п. 2.16).
+  const saved = facts.mgmt
+    ? () =>
+        withOrgContext(deps.db, ctx, (tx) =>
+          writeHistory(tx, {
+            entity: 'dm_template',
+            entityId: tpl.id,
+            action: 'card_view',
+            reason: formatText(t('dm.out.history_mgmt_export'), { name: tpl.name }),
+          }),
+        )
+    : undefined;
+  return { tpl, out, side: { admin: false, orgName: null }, saved };
 }
 
 /** Кто запускает в Админке: администратор с экрана или его ИИ (версия 226) — и проверка открытия организации. */
@@ -475,7 +513,9 @@ export function outputHandlers(deps: ApiDeps) {
         orgUsage(tx, today, { bytes: false }),
       ]);
       return {
-        items: all.filter((tpl) => seen(tpl, subject, settings.features)),
+        items: all
+          .filter((tpl) => seen(tpl, subject, settings.features))
+          .map((tpl) => withoutPay(tpl, mgmtViewOf(tpl, subject))),
         demo: usage?.demo ?? false,
       };
     });

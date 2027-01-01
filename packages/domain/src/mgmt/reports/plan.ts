@@ -630,3 +630,6 @@ export function planFactSide(
 /** Строки плана месяца. */
 export const planOfMonth = (rows: readonly PlanRow[], month: YearMonth): PlanRow[] =>
   rows.filter((x) => x.date >= `${month}-01` && x.date <= lastDayOf(month));
+
+/** Последний месяц, до которого считают план платежей: дальше двух лет вперёд — одни повторы. */
+export const planLastMonth = (today: IsoDate): YearMonth => `${Number(today.slice(0, 4)) + 2}-12`;
