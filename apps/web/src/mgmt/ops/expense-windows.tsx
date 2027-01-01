@@ -79,6 +79,8 @@ export interface ExpensePreset {
   account?: string;
   date?: IsoDate;
   note?: string;
+  /** «За какой месяц» — иначе месяц даты. */
+  month?: YearMonth;
   /** «Ещё не оплачен»: счёт поставщика. */
   unpaid?: boolean;
   /** Платёж из календаря: его номер и раз. */
@@ -190,7 +192,7 @@ function ExpenseForm({
     cat: card?.category.id ?? preset.categoryId ?? '',
     acc: preset.account ?? (preset.recurring ? '' : (form.accounts[0]?.key ?? '')),
     date: (preset.date && preset.date <= today ? preset.date : today) as string,
-    month: card?.month ?? monthOf(preset.date ?? today),
+    month: card?.month ?? preset.month ?? monthOf(preset.date ?? today),
     sup: card?.supplier?.id ?? preset.supplierId ?? '',
     supname: '',
     note: card?.note ?? preset.note ?? '',

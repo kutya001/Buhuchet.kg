@@ -29,6 +29,15 @@ export type RecurMove = (typeof RECUR_IN_MOVES)[number] | (typeof RECUR_OUT_MOVE
 export const RECUR_NAME_MAX = 60;
 /** Повторов на организацию: чтобы календарь считался быстро. */
 export const RECUR_MAX = 500;
+/** Из них «каждый день» и «каждую неделю»: у таких в году сотни строк. */
+export const RECUR_OFTEN_MAX = 50;
+/** Первый раз — не дальше пяти лет вперёд, «До какой даты» — тридцати: год 9999 не повесит расчёт. */
+export const RECUR_AHEAD_YEARS = 5;
+const RECUR_UNTIL_YEARS = 30;
+
+/** День через столько лет: сравнивается строкой, поэтому 29 февраля не мешает. */
+const yearsAhead = (today: IsoDate, years: number): IsoDate =>
+  `${Number(today.slice(0, 4)) + years}${today.slice(4)}`;
 
 export interface RecurRule {
   freq: RecurFreq;
@@ -87,6 +96,7 @@ export function recurTimes(r: RecurRule, from: IsoDate, to: IsoDate): RecurTime[
 export function recurTimeOf(r: RecurRule, key: string, since: IsoDate): RecurTime | null {
   const byMonth = /^\d{4}-(0[1-9]|1[0-2])$/.test(key);
   if (!byMonth && !isIsoDate(key)) return null;
+  if (Number(key.slice(0, 4)) > Number(since.slice(0, 4)) + 100) return null;
   const end = byMonth ? dayInMonth(key, 31) : key;
   const start = byMonth ? `${key}-01` : key;
   return recurTimes(r, start < since ? since : start, end).find((x) => x.key === key) ?? null;
@@ -102,7 +112,8 @@ export type RecurProblem =
   | 'month_required'
   | 'date_required'
   | 'before_start'
-  | 'until_before';
+  | 'until_before'
+  | 'too_far';
 
 export interface RecurFields extends RecurRule {
   dir: 'in' | 'out';
@@ -117,6 +128,7 @@ export interface RecurFields extends RecurRule {
 export function recurProblems(
   f: RecurFields,
   since: IsoDate,
+  today: IsoDate,
 ): { field: string; problem: RecurProblem }[] {
   const out: { field: string; problem: RecurProblem }[] = [];
   if (f.amount === null || f.amount < 0 || (f.amount === 0 && !f.estimated))
@@ -132,13 +144,19 @@ export function recurProblems(
     if (!f.fromMonth) out.push({ field: 'fromMonth', problem: 'month_required' });
     else if (f.fromMonth < monthOf(since))
       out.push({ field: 'fromMonth', problem: 'before_start' });
+    else if (f.fromMonth > monthOf(yearsAhead(today, RECUR_AHEAD_YEARS)))
+      out.push({ field: 'fromMonth', problem: 'too_far' });
   } else if (!f.startDate) out.push({ field: 'startDate', problem: 'date_required' });
   else if (f.startDate < since) out.push({ field: 'startDate', problem: 'before_start' });
+  else if (f.startDate > yearsAhead(today, RECUR_AHEAD_YEARS))
+    out.push({ field: 'startDate', problem: 'too_far' });
   const first = recurByMonth(f.freq)
     ? f.fromMonth && dayInMonth(f.fromMonth, f.day || 1)
     : f.startDate;
   if (f.freq !== 'once' && f.until && first && f.until < first)
     out.push({ field: 'until', problem: 'until_before' });
+  else if (f.freq !== 'once' && f.until && f.until > yearsAhead(today, RECUR_UNTIL_YEARS))
+    out.push({ field: 'until', problem: 'too_far' });
   return out;
 }
 

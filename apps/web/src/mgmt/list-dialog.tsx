@@ -21,10 +21,13 @@ export interface SumLine {
 export function SumLines({
   rows,
   win,
+  onOpen,
   total = true,
 }: {
   rows: readonly SumLine[];
-  win: MgmtOpen;
+  /** Строку открывает цель записи или свой обработчик. */
+  win?: MgmtOpen;
+  onOpen?: (row: SumLine) => void;
   total?: boolean;
 }) {
   const t = useT();
@@ -36,7 +39,9 @@ export function SumLines({
           key={r.id}
           data-sum-line={r.id}
           label={r.title}
-          onOpen={win.canOpen(r.target) ? () => win.open(r.target) : undefined}
+          onOpen={
+            onOpen ? () => onOpen(r) : win?.canOpen(r.target) ? () => win.open(r.target) : undefined
+          }
         >
           <span className="pointer-events-none relative min-w-0 flex-1">
             <b className="block text-[13.5px]">{r.title}</b>

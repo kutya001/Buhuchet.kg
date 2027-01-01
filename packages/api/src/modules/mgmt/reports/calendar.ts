@@ -4,6 +4,7 @@ import {
   deleteRecurring,
   exportPlanFact,
   firmCalendar,
+  firmLateCount,
   firmMainPlan,
   firmPlanFact,
   listPlanFact,
@@ -27,6 +28,7 @@ import {
   MgmtPlanFactQuery,
   MgmtRecurringCreate,
   MgmtRecurringDelete,
+  MgmtLateCount,
   MgmtRecurringEdit,
   MgmtRecurringForm,
   MgmtRecurringFormQuery,
@@ -87,6 +89,22 @@ export const calendarHandler =
     }));
     return c.json(out, 200);
   };
+
+export const lateCountRoute = createRoute({
+  method: 'get',
+  path: '/mgmt/calendar/late',
+  tags,
+  summary: 'Сколько платежей просрочено: число у вкладки «Платёжный календарь»',
+  middleware: [maView] as const,
+  responses: {
+    200: { description: 'Просроченных платежей', content: json(MgmtLateCount) },
+    ...denied,
+  },
+});
+export const lateCountHandler =
+  (deps: ApiDeps): RouteHandler<typeof lateCountRoute, AppEnv> =>
+  async (c) =>
+    c.json({ late: await inMgmt(deps, c, (tx, v) => firmLateCount(tx, v)) }, 200);
 
 export const planFactRoute = createRoute({
   method: 'get',

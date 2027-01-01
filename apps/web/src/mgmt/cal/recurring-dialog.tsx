@@ -55,6 +55,9 @@ export interface RecurringPreset {
   date?: string;
   month?: YearMonth;
   note?: string;
+  name?: string;
+  /** «Повторять в календаре»: что за операция — статья и сумма. */
+  what?: string;
   linkKind?: 'expense' | 'move';
   linkId?: string;
 }
@@ -128,7 +131,7 @@ function draftOf(form: MgmtRecurringForm, pre: RecurringPreset | undefined): Dra
     until: '',
     account: pre?.account ?? '',
     supplier: pre?.supplierId ?? '',
-    name: '',
+    name: pre?.name ?? '',
     note: pre?.note ?? '',
     active: true,
   };
@@ -157,7 +160,7 @@ export function RecurringDialog({
   if (!first && query.data && !stale) setFirst(query.data);
   const link = !id && !!pre?.linkId;
   const title = t(id ? 'mar.rec.title' : link ? 'mar.rec.title_link' : 'mar.rec.title_new');
-  const sub = t(link ? 'mar.rec.sub_link' : 'mar.rec.sub');
+  const sub = link ? t('mar.rec.sub_link', { what: pre?.what ?? '' }) : t('mar.rec.sub');
   if (first) return <RecurringForm {...{ open, onClose, pre, title, sub, link }} form={first} />;
   return (
     <Modal open={open} onClose={onClose} title={title} sub={sub}>
@@ -215,7 +218,7 @@ function RecurringForm({
     until: d.freq === 'once' ? null : d.until || null,
   };
   const problems = new Map(
-    recurProblems(fields, since).map((p): [string, RecurProblem] => [p.field, p.problem]),
+    recurProblems(fields, since, today).map((p): [string, RecurProblem] => [p.field, p.problem]),
   );
   const errorOf = (field: string) => {
     const p = checked ? problems.get(field) : undefined;

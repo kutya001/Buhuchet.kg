@@ -3,6 +3,7 @@ import {
   debtGroups,
   debtSide,
   firmDebts,
+  firmMoveTextKey,
   monthOf,
   type DebtRow,
   type IsoDate,
@@ -10,7 +11,9 @@ import {
   type Translate,
   type Tyiyn,
 } from '@buhuchet/domain';
+import { and, desc, inArray, isNull } from 'drizzle-orm';
 import type { Tx } from '../../client';
+import { firmMoves } from '../../schema';
 import {
   CONTRACTOR_EXTRA_KEYS,
   contractorExtras,
@@ -22,7 +25,7 @@ import {
 } from '../extra-columns';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
 import { loadFirmBook, type FirmBookOptions } from './book';
-import type { MgmtTargetView } from './calendar';
+import type { EntryView, MgmtTargetView } from './calendar';
 import { extraColumns } from './columns';
 
 /*
@@ -34,9 +37,6 @@ import { extraColumns } from './columns';
 type DebtOptions = Omit<FirmBookOptions, 'until'>;
 
 function debtItem(x: DebtRow, t: Translate) {
-  const r = x.ref;
-  const target: MgmtTargetView | null =
-    r?.kind === 'paytax' ? { kind: 'paytax', tax: r.tax, month: r.month } : r;
   return {
     kind: x.kind,
     kindName: t(`mar.debt.k.${x.kind}`),
@@ -45,7 +45,7 @@ function debtItem(x: DebtRow, t: Translate) {
     due: x.due,
     sum: x.sum,
     late: x.late,
-    target,
+    target: x.ref satisfies MgmtTargetView | null,
   };
 }
 type DebtItem = ReturnType<typeof debtItem>;
@@ -74,6 +74,23 @@ export async function firmDebtSummary(tx: Tx, o: DebtOptions) {
     out: card('out'),
     payWaits: pay && !pay.approved && pay.people > 0 && !book.closed.has(last) ? last : null,
   };
+}
+
+/** «Займы»: из чего сложился остаток долга по займам (прототип `maDebts` → `maListDlg('Займы')`). */
+export async function firmLoans(tx: Tx, o: { t: Translate }): Promise<EntryView[]> {
+  const rows = await tx
+    .select()
+    .from(firmMoves)
+    .where(and(inArray(firmMoves.kind, ['loan+', 'loan-']), isNull(firmMoves.deletedAt)))
+    .orderBy(desc(firmMoves.movedOn), desc(firmMoves.createdAt));
+  return rows.map((v) => ({
+    id: v.id,
+    title: o.t(firmMoveTextKey(v.kind)),
+    hint: v.note,
+    date: v.movedOn,
+    sum: v.kind === 'loan+' ? v.amount : -v.amount,
+    target: { kind: 'move', id: v.id },
+  }));
 }
 
 interface DebtView {

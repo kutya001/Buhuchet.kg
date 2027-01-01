@@ -103,9 +103,9 @@ describe('расписание повторов', () => {
     [{ freq: 'once' as const, startDate: '2026-10-31' }, ['before_start']],
     [{ until: '2026-12-30' }, ['until_before']],
   ])('проверка окна %j', (patch, problems) => {
-    expect(recurProblems({ ...good, ...patch }, '2026-11-01').map((x) => x.problem)).toEqual(
-      problems,
-    );
+    expect(
+      recurProblems({ ...good, ...patch }, '2026-11-01', '2026-12-10').map((x) => x.problem),
+    ).toEqual(problems);
   });
 });
 

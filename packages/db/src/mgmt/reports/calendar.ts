@@ -19,6 +19,7 @@ import {
   recurTimes,
   recurringWhen,
   sumOf,
+  ledgerGroupName,
   unplannedRows,
   type BookLedgerRow,
   type FirmBook,
@@ -49,7 +50,8 @@ export type MgmtTargetView =
   | { kind: 'expense' | 'move' | 'supplier' | 'recurring' | 'person' | 'bonus'; id: string }
   | { kind: 'over'; id: string; month: YearMonth }
   | { kind: 'sheet'; month: YearMonth }
-  | { kind: 'paytax'; tax: 'soc' | 'tax'; month: YearMonth }
+  | { kind: 'paytax'; tax: 'soc' | 'tax'; month: YearMonth; left: Tyiyn }
+  | { kind: 'taxover'; tax: 'soc' | 'tax'; month: YearMonth; sum: Tyiyn; paid: Tyiyn }
   | { kind: 'loans' };
 
 export interface EntryView {
@@ -82,7 +84,9 @@ export function ledgerEntry(
             id: r.contractorId,
             tab: r.kind === 'project' ? 'projects' : 'fee',
           }
-        : null;
+        : r.kind === 'bonus' && r.id
+          ? { kind: 'bonus', id: r.id }
+          : null;
   return {
     id: `${r.kind}:${r.id}:${n}`,
     title: x.title,
@@ -115,11 +119,8 @@ function planTarget(x: PlanRow): MgmtTargetView {
           ? { kind: 'move', id: s.moveId }
           : { kind: 'recurring', id: s.recurringId };
     case 'pay':
-      return { kind: 'sheet', month: s.month };
     case 'paytax':
-      return s.payable
-        ? { kind: 'paytax', tax: s.tax, month: s.month }
-        : { kind: 'sheet', month: s.month };
+      return { kind: 'sheet', month: s.month };
   }
 }
 
@@ -233,7 +234,10 @@ export async function firmCalendar(
     rows: planOfMonth(plan, o.month).map((x) => planRowView(x, c)),
     unplanned: unplannedRows(book)
       .filter((x) => monthOf(x.date) === o.month)
-      .map((x, n) => ledgerEntry(x, n, money.names, o.t)),
+      .map((x, n) => {
+        const e = ledgerEntry(x, n, money.names, o.t);
+        return { ...e, hint: `${ledgerGroupName(book, x.group, o.t)} · ${e.hint}` };
+      }),
   };
 }
 

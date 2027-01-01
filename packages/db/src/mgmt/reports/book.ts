@@ -21,6 +21,7 @@ import {
   type Translate,
   type YearMonth,
   type LedgerKind,
+  type LedgerRow,
 } from '@buhuchet/domain';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Tx } from '../../client';
@@ -60,6 +61,31 @@ export interface FirmBookOptions {
   payView: boolean;
   /** До какого месяца нужны начисления за обслуживание (календарь); по умолчанию — текущий. */
   until?: YearMonth;
+}
+
+/**
+ * Без «Видеть зарплату всех» выплаты бонусов — одной суммой за день со счёта и без ссылки на запись: по
+ * отдельным суммам и датам можно догадаться, кому они.
+ */
+function withoutPeople(rows: readonly LedgerRow[], payView: boolean): LedgerRow[] {
+  if (payView) return [...rows];
+  const days = new Map<string, LedgerRow>();
+  const out: LedgerRow[] = [];
+  for (const x of rows) {
+    if (x.ref.kind !== 'bonus') {
+      out.push(x);
+      continue;
+    }
+    const key = `${x.date}|${x.account}`;
+    const day = days.get(key);
+    if (day) day.sum += x.sum;
+    else {
+      const first = { ...x, ref: { ...x.ref, id: null } };
+      days.set(key, first);
+      out.push(first);
+    }
+  }
+  return out;
 }
 
 const LEDGER_REF = {
@@ -324,7 +350,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       plannedSum: v.recurringAmount,
     })),
     recurring: recurring.map(recurringOf),
-    ledger: ledger.map((x) => ({
+    ledger: withoutPeople(ledger, o.payView).map((x) => ({
       date: x.date,
       account: x.account || null,
       sum: x.sum,
@@ -332,7 +358,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       title: x.title,
       ref: {
         kind: LEDGER_REF[x.ref.kind],
-        id: ownerOf.get(x.ref.id ?? '') ?? x.ref.id ?? '',
+        id: x.ref.personId ?? ownerOf.get(x.ref.id ?? '') ?? x.ref.id ?? '',
         contractorId: x.ref.contractorId,
       },
     })),

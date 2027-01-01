@@ -8,6 +8,7 @@ import * as rep from './reports';
 export function mgmtReportsModule(deps: ApiDeps) {
   return createModuleApp()
     .openapi(cal.calendarRoute, cal.calendarHandler(deps))
+    .openapi(cal.lateCountRoute, cal.lateCountHandler(deps))
     .openapi(cal.planFactRoute, cal.planFactHandler(deps))
     .openapi(cal.planRowsRoute, cal.planRowsHandler(deps))
     .openapi(cal.planValuesRoute, cal.planValuesHandler(deps))
@@ -20,6 +21,7 @@ export function mgmtReportsModule(deps: ApiDeps) {
     .openapi(cal.recurringSkipRoute, cal.recurringSkipHandler(deps))
     .openapi(cal.recurringDeleteRoute, cal.recurringDeleteHandler(deps))
     .openapi(debt.debtSummaryRoute, debt.debtSummaryHandler(deps))
+    .openapi(debt.debtLoansRoute, debt.debtLoansHandler(deps))
     .openapi(debt.debtListRoute, debt.debtListHandler(deps))
     .openapi(debt.debtValuesRoute, debt.debtValuesHandler(deps))
     .openapi(debt.debtExportRoute, debt.debtExportHandler(deps))
