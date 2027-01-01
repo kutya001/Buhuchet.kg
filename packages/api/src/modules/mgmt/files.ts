@@ -29,7 +29,10 @@ export const firmExpenseFiles: FileListSource = {
 export const payTermFiles: FileListSource = {
   async resolve(tx, subject, id) {
     if (id === null || !hasPermission(subject, 'payView')) return null;
-    const [row] = await tx.select({ id: payTerms.id }).from(payTerms).where(eq(payTerms.id, id));
+    const [row] = await tx
+      .select({ id: payTerms.id })
+      .from(payTerms)
+      .where(and(eq(payTerms.id, id), isNull(payTerms.deletedAt)));
     if (!row) return null;
     return {
       contractor: null,

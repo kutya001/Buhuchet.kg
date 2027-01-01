@@ -154,10 +154,13 @@ export const newAvgWageKey = () =>
 export const newIpSelfRateKey = (from: string) => `ip-self-${from}`;
 
 /** Кратко для истории: «г. Бишкек с 01.01.2026: 28 829 сом» строит экран из этих полей. */
-const wageBrief = (w: Pick<AvgWageValue, 'place' | 'from' | 'amount'>): HistoryValue => ({
+const wageBrief = (
+  w: Pick<AvgWageValue, 'place' | 'from' | 'amount' | 'fullAmount'>,
+): HistoryValue => ({
   place: w.place,
   from: w.from,
   amount: w.amount,
+  fullAmount: w.fullAmount ?? null,
 });
 const rateBrief = (r: Pick<IpSelfRateValue, 'from' | 'rate'>): HistoryValue => ({
   from: r.from,

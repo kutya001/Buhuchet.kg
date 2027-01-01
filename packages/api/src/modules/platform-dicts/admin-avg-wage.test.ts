@@ -204,6 +204,51 @@ describe.skipIf(!databaseAvailable())('Админка → «Среднемеся
     expect((await tab()).rates).toHaveLength(1);
   });
 
+  it('«полная средняя» (v229): сохраняется, пустая — «как сумма», без поля прежняя остаётся, неверная — 400; Excel без столбца её не стирает', async () => {
+    const made = await send('POST', P, form({ from: '2033-01-01', fullAmount: 4_500_000 }));
+    expect(made.status, await made.clone().text()).toBe(200);
+    const own = async () =>
+      (await tab()).items.find((x) => x.place === 'Тестовый город' && x.from === '2033-01-01')!;
+    const row = await own();
+    expect(row).toMatchObject({ amount: 3_000_000, fullAmount: 4_500_000 });
+    const put = (over: Record<string, unknown>, version: number) =>
+      send('PUT', `${P}/${row.key}`, { ...form({ from: '2033-01-01', ...over }), version });
+    for (const bad of [0, -100, 150]) {
+      const res = await put({ fullAmount: bad }, 1);
+      expect(res.status, String(bad)).toBe(400);
+      expect((await errorOf(res)).details).toMatchObject({ field: 'fullAmount' });
+    }
+    expect((await put({ note: 'старая страница' }, 1)).status).toBe(200);
+    expect(await own()).toMatchObject({ note: 'старая страница', fullAmount: 4_500_000 });
+
+    // Excel: без столбца — как было; со столбцом — новое значение, пусто — «как сумма».
+    const file = AdminDictIoFile.parse(await (await get(`${IO}/smz`)).json());
+    const keyCol = file.header.indexOf(title('pdicts.io.col.key'));
+    const col = file.header.indexOf(title('pdicts.smz.f.full'));
+    expect(col).toBeGreaterThan(keyCol);
+    const cut = (r: readonly string[]) => r.filter((_, i) => i !== col);
+    const old = await preview(ioTsv([cut(file.header), ...file.rows.map(cut)]));
+    expect({ change: old.change, errors: old.errors }).toEqual({ change: [], errors: [] });
+    for (const [cell, want] of [
+      ['46 000', 4_600_000],
+      ['', null],
+    ] as const) {
+      const text = ioTsv([
+        file.header,
+        ...file.rows.map((r) =>
+          r[keyCol] === row.key ? r.map((v, i) => (i === col ? cell : v)) : r,
+        ),
+      ]);
+      const p = await preview(text);
+      expect(p.change).toHaveLength(1);
+      const res = await upload(`${IO}/smz/apply?stamp=${p.stamp}`, text);
+      expect(res.status, await res.clone().text()).toBe(200);
+      expect((await own()).fullAmount).toBe(want);
+    }
+    const last = await own();
+    expect((await send('DELETE', `${P}/${row.key}?version=${last.version}`)).status).toBe(204);
+  });
+
   it('Excel: выгрузка по ключу, правка суммы, история загрузки, откат возвращает прежнее; неизвестный УГНС — ошибка строки', async () => {
     const file = AdminDictIoFile.parse(await (await get(`${IO}/smz`)).json());
     const keyCol = file.header.indexOf(title('pdicts.io.col.key'));

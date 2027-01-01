@@ -1,4 +1,4 @@
-import { RequestKeyConflictError } from '@buhuchet/domain';
+import { MonthClosedError, RequestKeyConflictError } from '@buhuchet/domain';
 import { describe, expect, it } from 'vitest';
 import { recordErrorResponse } from './errors';
 
@@ -11,6 +11,21 @@ const pg = (code: string, constraint: string) =>
   });
 
 describe('ошибки записей в ответе API', () => {
+  it('закрытый месяц «Учёта» — 409 с разделом, месяцем и текстом ошибки', () => {
+    const err = new MonthClosedError('ops', '2026-11');
+    expect(recordErrorResponse(err)).toMatchObject({
+      status: 409,
+      body: {
+        error: {
+          code: err.code,
+          message: err.message,
+          details: { section: 'ops', month: '2026-11' },
+        },
+      },
+    });
+    expect(err.message).toContain('Ноябрь 2026');
+  });
+
   it('повтор ключа с другими данными и одновременный повтор с другим контрагентом — 409', () => {
     const conflict = {
       status: 409,

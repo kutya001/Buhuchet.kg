@@ -101,6 +101,8 @@ describe.skipIf(!databaseAvailable())('RLS: организации не видя
           and permissive = 'PERMISSIVE')
         -- «Учёт» (миграция 0223): историю денег фирмы и зарплаты Витрина не читает — только ограничение.
         and not (tablename = 'audit_log' and policyname in ('dm_admin_no_mgmt', 'dm_org_no_mgmt')
+          and cmd = 'SELECT' and permissive = 'RESTRICTIVE')
+        and not (tablename = 'files' and policyname = 'dm_org_no_mgmt_files'
           and cmd = 'SELECT' and permissive = 'RESTRICTIVE')`;
     expect(foreign).toEqual([]);
   });

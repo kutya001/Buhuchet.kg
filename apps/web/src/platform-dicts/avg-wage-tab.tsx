@@ -87,8 +87,9 @@ const DEFAULT_SORT: ListSort = { key: 'region', dir: 'asc' };
 const officesText = (w: Wage, names: ReadonlyMap<string, string>) =>
   w.offices.map((code) => names.get(code) ?? code).join(', ');
 
-/** Сумма записи целыми сомами: «28 829»; без суммы — пусто. */
+/** «Полная средняя» целыми сомами; без неё — пусто. */
 const fullText = (w: Wage) => (w.fullAmount === null ? '' : formatSom(w.fullAmount, 'auto'));
+/** Сумма записи целыми сомами: «28 829»; без суммы — пусто. */
 const sumText = (w: Wage) => (w.amount === null ? '' : formatSom(w.amount, 'auto'));
 
 function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColumn<Wage>[] {
@@ -148,9 +149,9 @@ function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColu
       key: 'full',
       label: t('pdicts.smz.col.full'),
       type: 'int',
-      width: 130,
+      width: 150,
       numeric: true,
-      text: sumText,
+      text: fullText,
       emptyCell: true,
       cell: (w) =>
         w.fullAmount === null ? (
