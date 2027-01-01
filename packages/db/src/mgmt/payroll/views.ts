@@ -275,6 +275,8 @@ export interface PayOptions {
   legalEntity: boolean;
   /** «Начислено с начала года» спрашивают, если учёт начат не с января. */
   askYear: boolean;
+  /** Ставки этого месяца — для «Примера расчёта». */
+  rates: PayRates;
 }
 
 export async function payOptionsOf(tx: Tx, book: PayBook): Promise<PayOptions> {
@@ -304,6 +306,7 @@ export async function payOptionsOf(tx: Tx, book: PayBook): Promise<PayOptions> {
     freeMonths: await freeSheetMonths(tx, book),
     legalEntity: org?.form !== 'ip',
     askYear: book.start.slice(5, 7) !== '01',
+    rates: book.rates(monthOfDate(book.today)),
   };
 }
 

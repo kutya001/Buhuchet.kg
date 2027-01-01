@@ -647,7 +647,8 @@ export class ExTable {
     if (!coarse()) this.focus();
   }
 
-  private paste(text: string) {
+  /** Записать текст во все выделенные ячейки — как вставка из буфера (кнопки отметок над табелем). */
+  paste(text: string) {
     if (!this.a) return;
     const { writes, select } = pasteWrites(text, this.rect(), this.o);
     if (select) {

@@ -1,8 +1,17 @@
-import { addDays, payTermAt, type IsoDate } from '@buhuchet/domain';
-import { and, eq, exists, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import {
+  addDays,
+  formatDateRu,
+  formatSomWithUnit,
+  payTermAt,
+  type HistoryValue,
+  type IsoDate,
+  type YearMonth,
+} from '@buhuchet/domain';
+import { and, desc, eq, exists, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { writeHistory } from '../../history';
 import {
+  auditLog,
   employees,
   firmSettings,
   payDismissals,
@@ -11,37 +20,37 @@ import {
   rolePermissions,
   roles,
 } from '../../schema';
+import { ensureFirmBooks } from '../money/books';
 import { monthOfDate } from './book';
-import { me } from './common';
+import { me, type PayTexts } from './common';
 import { PayrollError } from './errors';
+import { payMonthText } from './views';
 
 /** «День выплаты зарплаты»: на это число следующего месяца зарплата встаёт в платёжный календарь. */
-export async function savePayDay(tx: Tx, payDay: number): Promise<void> {
+export async function savePayDay(tx: Tx, payDay: number, today: IsoDate): Promise<void> {
   if (!Number.isInteger(payDay) || payDay < 1 || payDay > 31)
     throw new PayrollError('pay_day_invalid', 400, 'payDay');
+  // Настройки фирмы вместе со статьями расходов заводит одно место.
+  await ensureFirmBooks(tx, today);
   const [was] = await tx
     .select({ payDay: firmSettings.payDay, orgId: firmSettings.orgId })
     .from(firmSettings)
     .for('update');
-  if (was?.payDay === payDay) return;
-  const [row] = await tx
-    .insert(firmSettings)
-    .values({ payDay, createdBy: me, updatedBy: me })
-    .onConflictDoUpdate({
-      target: firmSettings.orgId,
-      set: {
-        payDay,
-        updatedAt: sql`now()`,
-        updatedBy: me,
-        version: sql`${firmSettings.version} + 1`,
-      },
+  if (!was || was.payDay === payDay) return;
+  await tx
+    .update(firmSettings)
+    .set({
+      payDay,
+      updatedAt: sql`now()`,
+      updatedBy: me,
+      version: sql`${firmSettings.version} + 1`,
     })
-    .returning({ orgId: firmSettings.orgId });
+    .where(eq(firmSettings.orgId, was.orgId));
   await writeHistory(tx, {
     entity: 'firm_settings',
-    entityId: row!.orgId,
+    entityId: was.orgId,
     action: 'update',
-    changes: [{ field: 'payDay', from: was?.payDay ?? null, to: payDay }],
+    changes: [{ field: 'payDay', from: was.payDay, to: payDay }],
   });
 }
 
@@ -122,4 +131,146 @@ export async function payReaders(tx: Tx): Promise<string[]> {
       ),
     );
   return rows.flatMap((r) => (r.userId ? [r.userId] : []));
+}
+
+/* ── История документа, ведомости, сотрудника ── */
+
+const MONEY_FIELDS: ReadonlySet<string> = new Set([
+  'gross',
+  'net',
+  'paid',
+  'personPaid',
+  'payCancelled',
+  'socPaid',
+  'taxPaid',
+  'withheld',
+  'premium',
+  'correction',
+  'averageEarnings',
+  'ytdGross',
+  'ytdSocial',
+  'ytdTax',
+  'salary',
+  'cp',
+  'rep',
+  'extraDeduction',
+  'sickAmount',
+]);
+const MONTH_FIELDS: ReadonlySet<string> = new Set(['month', 'overpaidMonth', 'premiumUntil']);
+/** Поля, у которых «было» — имя человека, а «стало» — сумма. */
+const NAMED_FIELDS: ReadonlySet<string> = new Set(['personPaid', 'payCancelled']);
+/** Поля со словами в строке истории: остальные — служебные, в тексте их нет. */
+const HISTORY_FIELDS: Readonly<Record<string, string>> = {
+  month: 'month',
+  gross: 'gross',
+  net: 'net',
+  accruedOn: 'accrued',
+  off: 'off',
+  met: 'met',
+  fixed: 'fixed',
+  paid: 'paid',
+  paidOn: 'date',
+  account: 'account',
+  personPaid: 'person',
+  payCancelled: 'cancelled',
+  socPaid: 'soc',
+  taxPaid: 'tax',
+  withheld: 'withheld',
+  overpaidMonth: 'over_month',
+  name: 'name',
+  requisites: 'requisites',
+  trialUntil: 'trial',
+  dismissedOn: 'dismissed',
+  compensationDays: 'compensation',
+  vacationLeft: 'vacation',
+  averageEarnings: 'average',
+  ytdGross: 'ytd_gross',
+  ytdSocial: 'ytd_soc',
+  ytdTax: 'ytd_tax',
+  premium: 'premium',
+  correction: 'correction',
+  payDay: 'pay_day',
+  from: 'from',
+  hired: 'hired',
+  kind: 'kind',
+  position: 'position',
+  rate: 'rate',
+  salary: 'salary',
+  fee: 'fee',
+  cp: 'cp',
+  rep: 'rep',
+  extraDeduction: 'deduction',
+  contract: 'contract',
+  premiumUntil: 'premium_until',
+  absence: 'absence',
+  absenceFrom: 'absence_from',
+  absenceTo: 'absence_to',
+  sickAmount: 'sick',
+};
+const DATE = /^\d{4}-\d\d-\d\d$/;
+
+/** Поля с кодом: слово берётся из словаря. */
+const CODE_FIELDS: Readonly<Record<string, string>> = { kind: 'mac.kind', absence: 'pay.abs' };
+
+const shown = (field: string, v: HistoryValue, t: PayTexts): string =>
+  v === null || v === ''
+    ? '—'
+    : CODE_FIELDS[field]
+      ? t(`${CODE_FIELDS[field]}.${String(v)}`)
+      : MONEY_FIELDS.has(field) && typeof v === 'number'
+        ? formatSomWithUnit(v)
+        : MONTH_FIELDS.has(field)
+          ? payMonthText(String(v).slice(0, 7) as YearMonth).toLowerCase()
+          : typeof v === 'string' && DATE.test(v)
+            ? formatDateRu(v)
+            : Array.isArray(v)
+              ? v.join(', ') || '—'
+              : typeof v === 'object'
+                ? ''
+                : String(v);
+
+/** История записи словами: новые сверху. Чужую организацию и чужую зарплату закрывает база. */
+export async function payHistoryOf(
+  tx: Tx,
+  entity: 'pay_sheet' | 'pay_list' | 'pay_terms',
+  entityId: string,
+  t: PayTexts,
+): Promise<{ id: string; at: Date; who: string | null; text: string }[]> {
+  const rows = await tx
+    .select({
+      id: auditLog.id,
+      at: auditLog.at,
+      action: auditLog.action,
+      changes: auditLog.changes,
+      reason: auditLog.reason,
+      who: employees.shortName,
+    })
+    .from(auditLog)
+    .leftJoin(employees, eq(employees.userId, auditLog.actorUserId))
+    .where(and(eq(auditLog.entity, entity), eq(auditLog.entityId, entityId)))
+    .orderBy(desc(auditLog.at), desc(auditLog.id))
+    .limit(100);
+  return rows.map((r) => {
+    const fix = r.changes.find((c) => c.field === 'fix')?.to;
+    const head =
+      fix === 'started' || fix === 'cancelled'
+        ? t(`pay.hist.fix_${fix}`)
+        : t(`pay.hist.${r.action === 'create' || r.action === 'delete' ? r.action : 'update'}`);
+    const parts = r.changes.flatMap(({ field, from, to }) => {
+      const key = HISTORY_FIELDS[field];
+      if (!key) return [];
+      const a = from === undefined ? null : shown(field, from, t);
+      const b = to === undefined ? null : shown(field, to, t);
+      const value = NAMED_FIELDS.has(field)
+        ? `${a} ${b}`
+        : a !== null && b !== null && a !== b
+          ? `${a} → ${b}`
+          : (b ?? a ?? '');
+      return [t('pay.hist.part', { name: t(`pay.hist.f.${key}`), value })];
+    });
+    const text = [parts.length ? `${head}: ${parts.join(', ')}` : head, r.reason]
+      .filter(Boolean)
+      .join('. ');
+    return { id: String(r.id), at: r.at, who: r.who, text };
+  });
 }
