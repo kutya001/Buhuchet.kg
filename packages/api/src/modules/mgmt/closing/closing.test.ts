@@ -377,6 +377,11 @@ describe.skipIf(!databaseAvailable())('Закрытие месяца: метод
     }
     const own = await read(ClosingTab, call('GET', `/${id}/tabs/task`, owner));
     expect(own.tab === 'task' && own.left.rows).toHaveLength(2);
+    const allTasks = and(
+      eq(schema.rolePermissions.roleId, f.templateRole(f.a, 'chief')),
+      eq(schema.rolePermissions.permissionId, 'tasksAll'),
+    );
+    await f.t.admin.db.delete(schema.rolePermissions).where(allTasks);
     await withRoleScopes(
       f.t.admin.db,
       f.people['chief-a']!.employeeId,
@@ -390,6 +395,7 @@ describe.skipIf(!databaseAvailable())('Закрытие месяца: метод
         expect((await card(id, chief)).figures).toMatchObject({ tasksLeft: 2, contractors: 1 });
       },
     );
+    await grant('chief', ['tasksAll']);
   });
 
   it('деньги клиентов в итогах — только с «Просматривать финансовые операции»', async () => {
