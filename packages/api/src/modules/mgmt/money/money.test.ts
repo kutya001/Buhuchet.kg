@@ -15,6 +15,8 @@ import {
   FirmOpList,
   FirmReconcileInfo,
   FirmReconcileSaved,
+  FirmPayAccounts,
+  FirmPickList,
   FirmSaved,
   FirmSettingsView,
   FirmSupplierCard,
@@ -101,8 +103,9 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     for (const cookie of [owner, ownerB])
       await ok(
         await call('PUT', '/settings', cookie, {
-          version: (await ok(await call('GET', '/settings', cookie), (x) => FirmSettingsView.parse(x)))
-            .version,
+          version: (
+            await ok(await call('GET', '/settings', cookie), (x) => FirmSettingsView.parse(x))
+          ).version,
           month: '2026-08',
         }),
         (x) => expect(FirmSettingsView.parse(x).month).toBe('2026-08'),
@@ -184,7 +187,14 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     const id = await add(body);
     expect(await add(body)).toBe(id);
     expect(
-      await refusal(await call('POST', '/expenses', owner, expense({ ...body, repeatOk: true, amount: som(5) }))),
+      await refusal(
+        await call(
+          'POST',
+          '/expenses',
+          owner,
+          expense({ ...body, repeatOk: true, amount: som(5) }),
+        ),
+      ),
     ).toEqual([409, 'request_key_conflict']);
     const c = await card(id);
     expect(c).toMatchObject({
@@ -341,6 +351,8 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     const cash = await ok(await call('GET', '/accounts/cash', owner), (x) =>
       FirmAccountCard.parse(x),
     );
+    // В окне счёта, куда пришло, направление то же: «откуда → куда».
+    expect(cash.ops.find((o) => o.target.id === moved)?.account).toBe('У владельца → Наличные');
     const info = await ok(
       await call('GET', '/accounts/cash/reconciliation?date=2026-10-18', owner),
       (x) => FirmReconcileInfo.parse(x),
@@ -493,18 +505,24 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     );
     expect(saved.accounts.find((a) => a.key === 'cash')!.opening).toBe(som(5000));
     expect(saved.steps).toContain('acc');
+    expect(Array.isArray(saved.reportTypes)).toBe(true);
     expect(
       await refusal(await call('PUT', '/settings', owner, { version: s.version, payDay: 7 })),
     ).toEqual([409, 'record_changed']);
   });
 
-  it('«Без счёта»: оплата услуги без счёта видна и получает счёт', async () => {
+  /** Услуга за 900 сом у нового контрагента; `bonus` — бонус сотруднику. */
+  const newService = async (
+    name: string,
+    inn: string,
+    bonus?: { login: string; amount: number },
+  ) => {
     const [cp] = await f.t.admin.db
       .insert(schema.contractors)
       .values({
         orgId: f.a.orgId,
-        name: 'ОсОО «Ала-Тоо»',
-        inn: '03744097401851',
+        name,
+        inn,
         phone: '+996505890076',
         formCode: 'ФС-01',
         regimeCode: 'РЕЖ-01',
@@ -514,35 +532,145 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
         paysTo: 'emp',
       })
       .returning({ id: schema.contractors.id });
-    const service = (await (
-      await apiRequest(f.app, 'POST', '/api/one-off-services', owner, {
-        contractorId: cp!.id,
-        name: 'Восстановление',
-        date: '2026-10-10',
-        amount: som(900),
-        performerId: null,
-      })
-    ).json()) as { id: string };
+    const res = await apiRequest(f.app, 'POST', '/api/one-off-services', owner, {
+      contractorId: cp!.id,
+      name: 'Восстановление',
+      date: '2026-10-10',
+      amount: som(900),
+      performerId: null,
+      ...(bonus
+        ? { bonuses: [{ employeeId: f.people[bonus.login]!.employeeId, amount: bonus.amount }] }
+        : {}),
+    });
+    expect(res.status, await res.clone().text()).toBe(201);
+    return ((await res.json()) as { id: string }).id;
+  };
+  const payService = (id: string, body: Record<string, unknown>) =>
+    apiRequest(f.app, 'POST', `/api/one-off-services/${id}/payments`, owner, {
+      amount: som(900),
+      date: '2026-10-17',
+      ...body,
+    });
+  const opsOf = async (kind: string) =>
+    (await ok(await call('GET', '/ops?size=all', owner), (x) => FirmOpList.parse(x))).items.filter(
+      (o) => o.target.kind === kind,
+    );
+
+  it('«Куда поступили»: оплата услуги пишет счёт, возврат уходит с него; чужой счёт — 400; функция выключена — счёт не пишется', async () => {
+    const list = await ok(await call('GET', '/pay-accounts', owner), (x) =>
+      FirmPayAccounts.parse(x),
+    );
+    expect(list.items.map((a) => a.key)).toEqual(expect.arrayContaining(['cash', 'owner']));
+    expect(list.items.some((a) => a.key === list.main)).toBe(true);
+    expect(list.items.every((a) => !('balance' in a))).toBe(true);
+    // Без прав на оплаты, бонусы и «Учёт: вести» счета не показываются.
+    expect((await call('GET', '/pay-accounts', undefined)).status).toBe(401);
+    expect((await call('GET', '/pay-accounts', none)).status).toBe(403);
+
+    const id = await newService('ОсОО «Куда»', '03744097401869');
+    expect(await refusal(await payService(id, { account: MISSING }))).toEqual([
+      400,
+      'firm_account_invalid',
+      'account',
+    ]);
+    expect((await payService(id, { account: 'owner' })).status).toBe(201);
+    const mine = async () => (await opsOf('svc')).filter((o) => o.title.includes('«Куда»'));
+    expect(await mine()).toMatchObject([{ accountKey: 'owner', sum: som(900), kind: 'in' }]);
+    const back = await apiRequest(f.app, 'POST', `/api/one-off-services/${id}/refunds`, owner, {
+      amount: som(200),
+      date: '2026-10-18',
+      reason: 'Сделали не всё',
+    });
+    expect(back.status, await back.clone().text()).toBe(201);
+    expect((await mine()).map((o) => [o.accountKey, o.sum]).sort()).toEqual(
+      [
+        ['owner', som(-200)],
+        ['owner', som(900)],
+      ].sort(),
+    );
+
+    const off = await newService('ОсОО «Без учёта»', '03744097401877');
+    await features(f.a.orgId, false);
+    try {
+      expect(await refusal(await call('GET', '/pay-accounts', owner))).toEqual([403, 'mgmt_off']);
+      expect((await payService(off, { account: 'owner' })).status).toBe(201);
+    } finally {
+      await features(f.a.orgId, true);
+    }
+    expect((await opsOf('svc')).find((o) => o.title.includes('«Без учёта»'))?.accountKey).toBe('');
+  });
+
+  it('бонус со счёта — расход «Бонусы сотрудникам», без счёта — только остаток сотрудника; выбор «кому» и «за что»', async () => {
+    const employeeId = f.people['hr-a']!.employeeId;
+    const pick = async (what: string, cookie = owner) =>
+      (await ok(await call('GET', `/pick?what=${what}`, cookie), (x) => FirmPickList.parse(x)))
+        .items;
+    const id = await newService('ОсОО «Бонус»', '03744097401885', {
+      login: 'hr-a',
+      amount: som(300),
+    });
+    expect((await pick('svc')).find((x) => x.id === id)).toMatchObject({
+      kind: 'svc',
+      sum: som(900),
+    });
+    expect((await payService(id, { account: 'cash' })).status).toBe(201);
+    expect((await pick('svc')).some((x) => x.id === id)).toBe(false);
+    expect((await pick('bon')).find((x) => x.id === employeeId)).toMatchObject({
+      sum: som(300),
+      firm: som(300),
+    });
+
+    const out = (body: Record<string, unknown>) =>
+      apiRequest(f.app, 'POST', `/api/bonuses/employees/${employeeId}/writeoffs`, owner, {
+        amount: som(100),
+        date: '2026-10-18',
+        note: 'Выдано',
+        ...body,
+      });
+    expect(await refusal(await out({ account: MISSING }))).toEqual([
+      400,
+      'firm_account_invalid',
+      'account',
+    ]);
+    const before = await opsOf('bonus');
+    expect((await out({ account: 'cash' })).status).toBe(201);
+    expect((await out({})).status).toBe(201);
+    const after = await opsOf('bonus');
+    expect(after).toHaveLength(before.length + 1);
+    expect(after.find((o) => !before.some((b) => b.id === o.id))).toMatchObject({
+      accountKey: 'cash',
+      sum: som(-100),
+      kind: 'out',
+    });
+
+    // Выбор — по праву самой записи: «видеть» мало, чтобы списывать бонусы и проводить оплаты.
+    for (const what of ['fee', 'bill', 'bon'])
+      expect((await call('GET', `/pick?what=${what}`, viewer)).status, what).toBe(403);
+    expect((await call('GET', '/pick?what=svc', none)).status).toBe(403);
+    expect((await call('GET', '/pick?what=other', owner)).status).toBe(400);
     expect(
-      (
-        await apiRequest(f.app, 'POST', `/api/one-off-services/${service.id}/payments`, owner, {
-          amount: som(900),
-          date: '2026-10-17',
-        })
-      ).status,
-    ).toBe(201);
+      (await ok(await call('GET', '/pick?what=svc', ownerB), (x) => FirmPickList.parse(x))).items,
+    ).toEqual([]);
+  });
+
+  it('«Без счёта»: оплата услуги без счёта видна и получает счёт', async () => {
+    const id = await newService('ОсОО «Ала-Тоо»', '03744097401851');
+    expect((await payService(id, {})).status).toBe(201);
     const free = await ok(await call('GET', '/no-account', editor), (x) =>
       FirmNoAccountList.parse(x),
     );
-    expect(free.items).toMatchObject([{ kind: 'svc', sum: som(900) }]);
-    const items = free.items.map(({ kind, id }) => ({ kind, id }));
+    const mine = free.items.filter((x) => x.title.includes('«Ала-Тоо»'));
+    expect(mine).toMatchObject([{ kind: 'svc', sum: som(900) }]);
+    const items = mine.map((x) => ({ kind: x.kind, id: x.id }));
     expect(
       await ok(await call('POST', '/no-account', editor, { account: 'cash', items }), (x) =>
         FirmAssigned.parse(x),
       ),
     ).toEqual({ count: 1 });
     expect(
-      (await ok(await call('GET', '/no-account', editor), (x) => FirmNoAccountList.parse(x))).items,
+      (
+        await ok(await call('GET', '/no-account', editor), (x) => FirmNoAccountList.parse(x))
+      ).items.filter((x) => x.title.includes('«Ала-Тоо»')),
     ).toEqual([]);
   });
 });
