@@ -272,6 +272,8 @@ export async function saveFirmSettings(
     const was = await firmOpenings(tx);
     for (const o of input.openings) {
       if ((was.get(o.account) ?? 0) === o.opening) continue;
+      // Остаток на начало сдвигает остатки и закрытых месяцев — как и дата начала учёта.
+      if (state.hasClosed) throw new FirmRefusedError('firm_start_closed', 409, 'openings');
       const columns = firmAccountColumns(ctx.accounts, o.account, 'openings');
       await tx
         .insert(firmAccountOpenings)

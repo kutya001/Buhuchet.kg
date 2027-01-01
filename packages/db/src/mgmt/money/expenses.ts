@@ -3,6 +3,7 @@ import {
   FIRM_NO_ACCOUNT,
   firmAccountKey,
   firmExpenseLeft,
+  firmExpenseMonths,
   firmExpenseOverdue,
   firmExpensePaid,
   firmExpenseStatus,
@@ -216,10 +217,7 @@ export async function createFirmExpense(
   if (!input.beforeStart && input.month < monthOf(books.startsOn))
     checkFirmDate(`${input.month}-01`, { today, startsOn: books.startsOn }, 'month');
   // Долг до начала учёта ни в прибыль, ни в деньги закрытого месяца не входит.
-  await assertOpsOpen(tx, [
-    ...(input.beforeStart ? [] : [`${input.month}-01`]),
-    ...(input.pay ? [input.pay.date] : []),
-  ]);
+  await assertOpsOpen(tx, [...monthDates(input), ...(input.pay ? [input.pay.date] : [])]);
   const planned = await plannedColumns(tx, input.recurring, firmExpenses);
   if (!input.repeatOk) await refuseRepeat(tx, input);
   const supplier = await supplierOf(tx, input);
@@ -346,9 +344,18 @@ export async function updateFirmExpense(
   if (!row!.oldDebt) {
     if (input.month !== was && input.month < monthOf(books.startsOn))
       checkFirmDate(`${input.month}-01`, { today, startsOn: books.startsOn }, 'month');
-    await assertOpsOpen(tx, [`${was}-01`, `${input.month}-01`]);
+    await assertOpsOpen(tx, [
+      ...monthDates(facts),
+      ...monthDates({ ...input, beforeStart: false }),
+    ]);
   }
   const category = await checkCategory(tx, input.categoryId, row!.categoryId);
+  // Статья делит и деньги: сменить её — переписать закрытые месяцы, в которых за расход платили.
+  if (category.id !== row!.categoryId)
+    await assertOpsOpen(
+      tx,
+      facts.payments.map((p) => p.date),
+    );
   const paid = firmExpensePaid(facts);
   if (input.amount < paid && input.amount !== facts.amount)
     throw new FirmRefusedError('firm_less_paid', 409, 'amount', {
@@ -530,7 +537,8 @@ const touchExpense = (tx: Tx, id: string) =>
     .where(eq(firmExpenses.id, id));
 
 /** Даты, которые расход занимает: месяц расхода и дни оплат. */
-const monthDates = (e: FirmExpenseFacts): IsoDate[] => (e.beforeStart ? [] : [`${e.month}-01`]);
+const monthDates = (e: Parameters<typeof firmExpenseMonths>[0]): IsoDate[] =>
+  firmExpenseMonths(e).map((m) => `${m}-01`);
 const expenseDates = (e: FirmExpenseFacts): IsoDate[] => [
   ...monthDates(e),
   ...e.payments.map((p) => p.date),
@@ -601,7 +609,7 @@ export interface FirmExpenseCardData {
   deleted: boolean;
   /** Почему нельзя удалить: закрыт месяц расхода или одной из оплат. */
   lock: string | null;
-  /** Почему нельзя изменить: закрыт месяц расхода. */
+  /** Почему нельзя изменить: закрыт месяц расхода (у разложенного — любой из его месяцев). */
   editLock: string | null;
   audit: FirmAudit;
   history: FirmHistoryRow[];
