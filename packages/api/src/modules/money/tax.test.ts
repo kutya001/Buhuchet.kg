@@ -797,6 +797,7 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам — ме
       skipped: 0,
       skippedPay: 0,
       skippedSum: 1,
+      skippedShut: 0,
     });
     expect(await card(chief, oct.id)).toMatchObject({ status: 'todo', version: oct.version });
     // Нулевой отчёт: сумма 0 — «Сдан» сразу.
