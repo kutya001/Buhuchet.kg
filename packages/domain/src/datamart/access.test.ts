@@ -3,6 +3,7 @@ import type { AccessSubject } from '../roles/access';
 import type { PermissionId, Scope, ScopeGroupId } from '../roles/permissions';
 import {
   dmHasContractorColumn,
+  dmModuleShared,
   dmTemplateSeen,
   dmTemplateTokenable,
   type DmTemplateSight,
@@ -155,5 +156,35 @@ describe('dmTemplateTokenable', () => {
       ),
     ).toBe(true);
     expect(dmTemplateSeen(totals, subject([], {}, true), ALL_ON)).toBe(true);
+  });
+});
+
+// Шаблоны «Учёта» (план «Учёта», п. 2.16): видны по «Учёт: смотреть», с именами — по «Видеть зарплату
+// всех»; наружу, по ссылке и по токену, не уходят никому.
+describe('шаблоны «Учёта»', () => {
+  const MA_ON = { ...ALL_ON, mgmt: true };
+  const totals = tpl({ module: 'ma', needPermission: 'maView', columns: [] });
+  const people = tpl({ module: 'ma', needPermission: 'payView', columns: [] });
+
+  it('нет права или функция выключена — шаблона нет', () => {
+    expect(dmTemplateSeen(totals, subject(['dmView', 'repView']), MA_ON)).toBe(false);
+    expect(dmTemplateSeen(totals, subject(['maView']), MA_ON)).toBe(true);
+    expect(dmTemplateSeen(totals, subject(['maView']), ALL_ON)).toBe(false);
+    expect(dmTemplateSeen(totals, subject([], {}, true), ALL_ON)).toBe(false);
+    expect(dmTemplateSeen(totals, subject([], {}, true), MA_ON)).toBe(true);
+  });
+
+  it('зарплата по людям — только с «Видеть зарплату всех»', () => {
+    expect(dmTemplateSeen(people, subject(['maView']), MA_ON)).toBe(false);
+    expect(dmTemplateSeen(people, subject(['payView']), MA_ON)).toBe(true);
+    expect(dmTemplateSeen(people, subject(['payView']), ALL_ON)).toBe(false);
+  });
+
+  it('ссылка с кодом и токен закрыты и владельцу', () => {
+    expect(dmModuleShared('ma')).toBe(false);
+    expect(dmModuleShared('reports')).toBe(true);
+    expect(dmModuleShared(null)).toBe(true);
+    expect(dmTemplateTokenable(totals, subject([], {}, true), MA_ON)).toBe(false);
+    expect(dmTemplateTokenable(people, subject([], {}, true), MA_ON)).toBe(false);
   });
 });

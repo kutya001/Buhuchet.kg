@@ -224,7 +224,7 @@ interface ContractorView {
   cells: ExtraCells;
 }
 
-/** Кто отвечал за контрагента в этот день: журнал смен, а до первой записи — прежний ответственный. */
+/** Кто отвечал за контрагента в этот день: журнал смен, а до первой записи — прежний или нынешний. */
 async function responsibleOn(tx: Tx): Promise<(id: string, day: IsoDate) => string | null> {
   const [log, now] = await Promise.all([
     tx
@@ -245,7 +245,8 @@ async function responsibleOn(tx: Tx): Promise<(id: string, day: IsoDate) => stri
     const own = byId.get(id);
     if (!own) return current.get(id) ?? null;
     const last = own.findLast((x) => x.from <= day);
-    return last ? last.who : own[0]!.before;
+    // Прежнего у первой записи (создание карточки) нет — нынешний, как в зарплате (`calc.ts`).
+    return last ? last.who : (own[0]!.before ?? current.get(id) ?? null);
   };
 }
 

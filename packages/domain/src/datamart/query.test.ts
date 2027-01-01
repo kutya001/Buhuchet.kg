@@ -119,6 +119,11 @@ describe('dmParamValue и dmParamDefault: значения по типам и п
     ['list:emp', 'not-a-uuid', null],
     ['list:rtype', 'sti-091', 'sti-091'],
     ['list:status', 'сдан', null],
+    ['list:mon', '01', '01'],
+    ['list:mon', '12', '12'],
+    ['list:mon', '13', null],
+    ['list:mon', '00', null],
+    ['list:mon', '7', null],
   ] as const)('%s «%s» → %s', (type, raw, out) => {
     expect(dmParamValue(type, raw)).toBe(out);
   });
@@ -139,6 +144,13 @@ describe('dmBind: запрос и значения для исполнителя
       text: 'SELECT * FROM r WHERE m = ($1::text) AND (($2::text) IS NULL OR s = ($2::text))',
       params: ['2026-11', null],
     });
+  });
+
+  it('месяц года отдельно от года: «сейчас» — месяц сегодняшнего дня, пусто — весь год', () => {
+    const mon = [p('month', 'list:mon', false, 'mon')];
+    const q = 'SELECT :month AS m';
+    expect(dmBind(q, mon, {}, '2026-03-20')).toMatchObject({ ok: true, params: ['03'] });
+    expect(dmBind(q, mon, { month: '' }, '2026-03-20')).toMatchObject({ ok: true, params: [null] });
   });
 
   it('параметр с именем метода объекта (constructor, toString) берёт только свой вход', () => {

@@ -173,8 +173,6 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
         paysTo: 'emp',
       })
       .returning({ id: schema.contractors.id });
-    // Журнал смен пишет сегодняшний день часов базы, а сентябрь в тестах — раньше.
-    await db.update(schema.contractorResponsibleLog).set({ fromDate: '2026-07-01' });
     await db.insert(schema.oneOffServices).values({
       orgId,
       contractorId: cp!.id,

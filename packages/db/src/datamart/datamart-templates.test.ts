@@ -374,7 +374,7 @@ describe.skipIf(!databaseAvailable())('готовые шаблоны «Витр�
     expect(await seedDmTemplates(db.admin.db, refDB.dmTemplates, { update: true })).toEqual({
       inserted: 0,
       updated: 1,
-      unchanged: 18,
+      unchanged: 29,
     });
     const [after] = await db.admin.db
       .select({

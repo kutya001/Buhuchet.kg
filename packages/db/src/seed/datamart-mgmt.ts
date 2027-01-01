@@ -201,16 +201,16 @@ const LIST: readonly MgmtTemplate[] = [
       money('cost', 'Стоит фирме'),
     ],
     dash: dash('Зарплата', [
-      card([0, 0, 3, 3], 'gross', 'Начислено'),
-      card([3, 0, 2, 3], 'held', 'Удержано'),
-      card([5, 0, 2, 3], 'paid', 'Выплачено'),
-      card([7, 0, 2, 3], 'firm', 'Взносы фирмы'),
-      card([9, 0, 3, 3], 'cost', 'Стоит фирме'),
-      chart('col', [0, 3, 12, 8], 'month', [sum('gross'), sum('paid'), sum('cost')], 'По месяцам', {
+      card([0, 0, 4, 3], 'gross', 'Начислено'),
+      card([4, 0, 4, 3], 'held', 'Удержано'),
+      card([8, 0, 4, 3], 'paid', 'Выплачено'),
+      card([0, 3, 6, 3], 'firm', 'Взносы фирмы'),
+      card([6, 3, 6, 3], 'cost', 'Стоит фирме'),
+      chart('col', [0, 6, 12, 8], 'month', [sum('gross'), sum('paid'), sum('cost')], 'По месяцам', {
         ...MONTHS_AXIS,
       }),
       table(
-        [0, 11, 12, 7],
+        [0, 14, 12, 7],
         ['month'],
         ['gross', 'held', 'paid', 'firm', 'cost'],
         'Таблица по месяцам',
