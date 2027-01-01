@@ -61,6 +61,11 @@ export const MGMT_MONEY_TEXTS = {
   'ma.del.why': { ru: 'Причина', section: S },
   'ma.del.why_bad': { ru: 'Укажите причину', section: S },
   'ma.del.done': { ru: 'Запись удалена', section: S },
+  'ma.hist.create': { ru: 'Записано. {what}', section: S },
+  'ma.hist.update': { ru: 'Изменено. {what}', section: S },
+  'ma.hist.pay': { ru: 'Записана оплата. {what}', section: S },
+  'ma.hist.delete': { ru: 'Удалено. {what}', section: S },
+  'ma.hist.delete_why': { ru: 'Удалено. {what}. Причина: {reason}', section: S },
   'ma.load_error': { ru: 'Не удалось загрузить данные', section: S },
 
   // «Операции»

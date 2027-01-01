@@ -5,6 +5,8 @@ import {
   RecordChangedError,
   RecordNotFoundError,
   type FirmExpenseLike,
+  type HistoryAction,
+  type HistoryChange,
   type HistoryEntity,
   type IsoDate,
   type Tyiyn,
@@ -24,6 +26,7 @@ import {
 } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import {
+  auditLog,
   firmExpensePayments,
   firmExpenses,
   firmRecurring,
@@ -81,6 +84,42 @@ export const auditOut = (r: FirmAudit): FirmAudit => ({
   updatedAt: new Date(r.updatedAt).toISOString(),
   updatedBy: r.updatedBy,
 });
+
+/** Запись истории карточки: что изменили, текстом её пишет экран. */
+export interface FirmHistoryRow {
+  id: number;
+  at: string;
+  actor: string | null;
+  action: HistoryAction;
+  changes: HistoryChange[];
+  reason: string | null;
+}
+
+/** История расхода, движения или поставщика: сначала новые (прототип `histBox('ma', id)`). */
+export async function firmHistory(
+  tx: Tx,
+  entity: HistoryEntity,
+  id: string,
+): Promise<FirmHistoryRow[]> {
+  const rows = await tx
+    .select({
+      id: auditLog.id,
+      at: isoStamp(auditLog.at),
+      actor: byName(auditLog.actorUserId),
+      action: auditLog.action,
+      changes: auditLog.changes,
+      reason: auditLog.reason,
+    })
+    .from(auditLog)
+    .where(and(eq(auditLog.entity, entity), eq(auditLog.entityId, id)))
+    .orderBy(desc(auditLog.at), desc(auditLog.id));
+  return rows.map((r) => ({
+    ...r,
+    at: new Date(r.at).toISOString(),
+    action: r.action as HistoryAction,
+    changes: r.changes as HistoryChange[],
+  }));
+}
 
 /**
  * Запись денег фирмы: строка настройки блокируется первой, поэтому записи одной организации идут по

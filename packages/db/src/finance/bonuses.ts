@@ -1,3 +1,4 @@
+import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import { createHash } from 'node:crypto';
 import {
   BONUS_NOTE_MAX,
@@ -765,6 +766,8 @@ export interface BonusOutInput {
   amount: Tyiyn;
   date: IsoDate;
   note: string;
+  /** С какого счёта выдан — при включённом «Управленческом учёте». */
+  account?: FirmAccountColumns;
 }
 
 /**
@@ -795,6 +798,7 @@ export async function writeOffBonus(
   const [row] = await tx
     .insert(bonusWriteoffs)
     .values({
+      ...input.account,
       employeeId: e.id,
       amount: input.amount,
       paidOn: input.date,

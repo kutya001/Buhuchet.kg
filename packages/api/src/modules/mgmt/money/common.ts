@@ -85,7 +85,8 @@ export interface FirmCtx {
 }
 
 const DEFAULTS = defaultUiTexts();
-const refuse = (e: FirmRefusedError): never =>
+/** Отказ слоя данных ответом API: текст — из словаря, поле — в `details`. */
+export const refuseFirm = (e: FirmRefusedError): never =>
   apiFail(
     e.status,
     e.code,
@@ -122,7 +123,7 @@ export async function inFirm<T>(
         orgId: org.orgId,
       });
     } catch (e) {
-      if (e instanceof FirmRefusedError) refuse(e);
+      if (e instanceof FirmRefusedError) refuseFirm(e);
       throw e;
     }
   });

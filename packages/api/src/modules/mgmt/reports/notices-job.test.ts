@@ -67,7 +67,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: напоминания об
 
   it('платёж: за 3 дня, в день срока и один раз после него, без повторов', async () => {
     expect(await on('2026-10-21')).toBe(0);
-    const seers = [f.people['owner-a']!.userId, f.people['senior-a']!.userId];
+    const seers = [f.a.ownerUserId, f.people['senior-a']!.userId];
     await on('2026-10-22');
     const first = await rows('ma_due');
     expect(first.map((r) => r.userId)).toEqual(expect.arrayContaining(seers));

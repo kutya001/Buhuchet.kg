@@ -80,7 +80,11 @@ export type CountKey =
   | 'dm.log.count'
   | 'dm.tpl.count'
   | 'dm.out.count'
-  | 'rq.count';
+  | 'rq.count'
+  | 'ma.op.count'
+  | 'ma.sup.count'
+  | 'ma.cat.count'
+  | 'ma.accs.count';
 
 /** Тексты списка из словаря; число записей — в форме для числа (1 сотрудник, 2 сотрудника, 5 сотрудников). */
 export function gridLabels(t: Translate, count: CountKey): GridLabels {
