@@ -4,7 +4,7 @@ import { buttonClass, Hint, Icon } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '../../l10n/provider';
 import { QueryGate } from '../look';
-import { recurringQuery } from './data';
+import { recurringQuery, useMgmtFresh } from './data';
 import { RecurringRow } from './recurring-lists';
 import { useMgmtOpen } from './windows';
 
@@ -12,6 +12,8 @@ import { useMgmtOpen } from './windows';
 export function SetupRecurring() {
   const t = useT();
   const win = useMgmtOpen();
+  // Мастер открывают и вне «Учёта»: список перечитывается после сохранения.
+  useMgmtFresh();
   const query = useQuery(recurringQuery);
   return (
     <div data-setup-recurring="" className="flex flex-col gap-3">

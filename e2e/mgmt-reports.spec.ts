@@ -128,6 +128,28 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     await expect(row).toContainText(som(870));
   });
 
+  test('шаг «Повторяющиеся платежи» настройки: добавили аренду, она в списке шага', async ({
+    page,
+    baseURL,
+  }) => {
+    await firm(page, baseURL!);
+    await page.goto('/app/org/policy');
+    await page.locator('[data-ma-pol="wizard"]').click();
+    await page.getByRole('button', { name: /^Шаг 6/ }).click();
+    const step = page.getByRole('dialog', { name: 'Повторяющиеся платежи' });
+    await expect(step).toContainText('Пока нет');
+    await step.locator('[data-setup-rec-add]').click();
+    const win = page.getByRole('dialog', { name: 'Запланировать' });
+    await win.getByLabel(/^Сумма, сом/).fill('25000');
+    await win.getByLabel(/^Что это/).selectOption({ index: 1 });
+    await win.getByLabel('Название').fill('Офис');
+    await win.locator('[data-rec-save]').click();
+    await expect(win).toBeHidden();
+    await expect(step.locator('[data-rec-row]').filter({ hasText: 'Офис' })).toContainText(
+      som(25_000),
+    );
+  });
+
   test('телефон и ПК: вкладки календаря, долгов и отчётов не шире экрана', async ({
     page,
     baseURL,
