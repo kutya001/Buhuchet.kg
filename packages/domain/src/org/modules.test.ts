@@ -33,6 +33,7 @@ describe('модули в меню — как mods() прототипа', () => 
       'tasks',
       'files',
       'dm',
+      'ma',
       'staff',
       'dicts',
       'org',

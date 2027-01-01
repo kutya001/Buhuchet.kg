@@ -78,7 +78,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
       (typeof org.roles)[0],
     ];
 
-    // Владелец имеет все 48 прав — по признаку роли, без перечня прав.
+    // Владелец имеет все 53 прав — по признаку роли, без перечня прав.
     expect(permsOf(owner.id).size).toBe(0);
     expect(
       effectivePermissions({
@@ -87,7 +87,7 @@ describe.skipIf(!databaseAvailable())('создание организации �
         permissions: permsOf(owner.id),
         scopes: {},
       }),
-    ).toHaveLength(48);
+    ).toHaveLength(53);
 
     const [template] = await t.admin.db
       .select()
@@ -103,6 +103,12 @@ describe.skipIf(!databaseAvailable())('создание организации �
       'dmView',
       'dmTokens',
       'dmLinks',
+      // «Управленческий учёт» (v229): деньги фирмы и зарплату сотрудникам открывает владелец.
+      'maView',
+      'maEdit',
+      'maClose',
+      'payView',
+      'payRun',
       'staff',
       'org',
       'siteEdit',

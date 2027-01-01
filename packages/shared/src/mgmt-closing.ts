@@ -170,7 +170,13 @@ export const ClosingTask = z.object({
   dueDate: IsoDate,
   status: z.enum(TASK_STATUSES),
 });
-const Line = z.object({ id: z.string(), name: z.string(), sum: Signed });
+const Line = z.object({
+  id: z.string(),
+  name: z.string(),
+  sum: Signed,
+  /** Записи, из которых сложилась сумма; зарплата — одной строкой, без имён. */
+  rows: z.array(z.object({ title: z.string(), date: IsoDate.nullable(), sum: Signed })),
+});
 
 export const ClosingTab = z.discriminatedUnion('tab', [
   z.object({

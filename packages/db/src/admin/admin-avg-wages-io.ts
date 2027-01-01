@@ -38,6 +38,7 @@ const COL: Readonly<Record<AvgWageField, UiTextKey>> = {
   offices: 'pdicts.smz.col.ugns',
   from: 'pdicts.smz.col.from',
   amount: 'pdicts.smz.col.sum',
+  fullAmount: 'pdicts.smz.f.full',
   source: 'pdicts.smz.col.source',
   note: 'pdicts.io.col.remark',
 };
@@ -59,6 +60,7 @@ const recordOf = (x: AvgWageRecord): IoRecord => ({
     offices: [...x.offices],
     from: x.from,
     amount: x.amount,
+    fullAmount: x.fullAmount ?? null,
     source: x.source,
     note: x.note,
     verify: x.verify,
@@ -82,6 +84,9 @@ export const smzWriter: SectionWriter = {
         : [],
       from: str(d.from),
       amount: typeof d.amount === 'number' ? d.amount : null,
+      ...('fullAmount' in d
+        ? { fullAmount: typeof d.fullAmount === 'number' ? d.fullAmount : null }
+        : {}),
       source: str(d.source).trim(),
       note: str(d.note).trim(),
       verify: d.verify === true,

@@ -1,6 +1,6 @@
 'use client';
 
-import type { FirmMoveKind } from '@buhuchet/domain';
+import { firmMoveTextKey, formatSomWithUnit, type FirmMoveKind } from '@buhuchet/domain';
 import type {
   FirmAccountCard,
   FirmExpenseCard,

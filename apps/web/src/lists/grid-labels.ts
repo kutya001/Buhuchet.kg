@@ -29,6 +29,7 @@ export type CountKey =
   | 'proj.count'
   | 'kpi.period.count'
   | 'kpi.missing.count'
+  | 'mac.count'
   | 'files.count'
   | 'files.sent.count'
   | 'afiles.count'

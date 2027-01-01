@@ -13,6 +13,7 @@ import {
   type ClosingSheetState,
   type IsoDate,
   type LedgerRow,
+  type ProfitEntry,
   type YearMonth,
 } from '@buhuchet/domain';
 import type { Tx } from '../../client';
@@ -34,14 +35,21 @@ export interface MonthMoney {
   b1: number;
   noAccount: { count: number; sum: number };
 }
+/** Вид дохода или статья расходов с записями, из которых сложилась сумма. */
+export interface ProfitLine {
+  id: string;
+  name: string;
+  sum: number;
+  rows: { title: string; date: IsoDate | null; sum: number }[];
+}
 export interface MonthProfit {
   inc: number;
   exp: number;
   net: number;
   income: { contractorId: string | null; sum: number }[];
   /** Доходы по видам и расходы по статьям, по убыванию. */
-  groups: { id: string; name: string; sum: number }[];
-  expenses: { id: string; name: string; sum: number }[];
+  groups: ProfitLine[];
+  expenses: ProfitLine[];
 }
 export interface MonthBooks {
   profit: MonthProfit;
@@ -56,26 +64,27 @@ export interface MonthBooks {
 function profitOf(book: FirmBookData, month: YearMonth, t: ListTexts): MonthProfit {
   const p = firmProfit(book, month, t);
   const income = new Map<string | null, number>();
-  const groups = new Map<string, number>();
+  const groups = new Map<string, ProfitEntry[]>();
   for (const x of p.income) {
     income.set(x.contractorId, (income.get(x.contractorId) ?? 0) + x.sum);
-    groups.set(x.group, (groups.get(x.group) ?? 0) + x.sum);
+    groups.set(x.group, [...(groups.get(x.group) ?? []), x]);
   }
-  const named = (list: [string, number, string][]) =>
-    list.map(([id, sum, name]) => ({ id, name, sum })).sort((a, b) => b.sum - a.sum);
+  const lines = (by: Map<string, ProfitEntry[]>, group: (id: string) => string): ProfitLine[] =>
+    [...by]
+      .map(([id, list]) => ({
+        id,
+        name: ledgerGroupName(book, group(id), t),
+        sum: sumOf(list, (x) => x.sum),
+        rows: list.map((x) => ({ title: x.title, date: x.date, sum: x.sum })),
+      }))
+      .sort((a, b) => b.sum - a.sum);
   return {
     inc: p.inc,
     exp: p.exp,
     net: p.net,
     income: [...income].map(([contractorId, sum]) => ({ contractorId, sum })),
-    groups: named([...groups].map(([id, sum]) => [id, sum, ledgerGroupName(book, id, t)])),
-    expenses: named(
-      [...p.expenses].map(([id, rows]) => [
-        id,
-        sumOf(rows, (x) => x.sum),
-        ledgerGroupName(book, `exp:${id}`, t),
-      ]),
-    ),
+    groups: lines(groups, (id) => id),
+    expenses: lines(p.expenses, (id) => `exp:${id}`),
   };
 }
 
