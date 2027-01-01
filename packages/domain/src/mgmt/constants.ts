@@ -110,7 +110,7 @@ export const MONTH_SECTION_TITLES: Readonly<Record<MonthSection, string>> = {
   cp: 'Контрагенты',
 };
 
-/** Почему нельзя править (прототип `mcWhy`) — ответ API 409 `month_closed` и подсказка у закрытых кнопок. */
+/** Почему нельзя править (прототип `mcWhy`) — ответ API 409 `mgmt_month_closed` и подсказка у закрытых кнопок. */
 export function monthClosedText(section: MonthSection, month: YearMonth): string {
   const label = monthLabel(month);
   const title = MONTH_SECTION_TITLES[section].replace(/[«»]/g, '');

@@ -368,6 +368,14 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
     expect(await seen(userOf.pay!)).toEqual(['firm_expense', 'pay_list', 'pay_sheet', 'pay_terms']);
   });
 
+  it('«Витрина» организации не видит файлов расходов и договоров', async () => {
+    const sees = await raw()<{ kind: string; ok: boolean }[]>`
+      select k as kind, pg_get_expr(p.polqual, p.polrelid) is not null and not p.polpermissive as ok
+      from pg_policy p, unnest(array['firm_expense', 'pay_terms']) k
+      where p.polname = 'dm_org_no_mgmt_files' and pg_get_expr(p.polqual, p.polrelid) like '%' || k || '%'`;
+    expect(sees.map((x) => x.ok)).toEqual([true, true]);
+  });
+
   it('журнал ответственных ведёт база: начальная строка, последняя смена дня, руками не пишется', async () => {
     const at = (date: string) =>
       as(a, async (tx) => (await responsibleAt(tx, [cp], date)).get(cp) ?? null);
