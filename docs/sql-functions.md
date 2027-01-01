@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 286; с повышенными правами (SECURITY DEFINER): 259, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 122 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 173 (их проверяют тесты методов API, которые функцию используют).
+Функций: 290; с повышенными правами (SECURITY DEFINER): 263, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 123 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 177 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -206,10 +206,14 @@
 | `app.video_set_yt_bad` | kb | 0106_video_functions | definer | да | нет |
 | `app.video_uploads_drop` | kb | 0106_video_functions | definer | нет | нет |
 | `app.video_uploads_stale` | kb | 0106_video_functions | definer | нет | нет |
+| `app.contractor_responsible_track` | mgmt | 0223_mgmt | definer | нет | нет |
+| `app.pay_access` | mgmt | 0223_mgmt | definer | да | нет |
+| `app.pay_own_employee` | mgmt | 0223_mgmt | definer | да | нет |
+| `app.pay_own_sheet` | mgmt | 0223_mgmt | definer | да | нет |
 | `app.money_bonus_employee_default` | money | 0188_audit_0612 | invoker | — | нет |
 | `app.admin_avg_wage_delete` | platform-dicts | 0185_avg_wages | definer | да | нет |
 | `app.admin_avg_wage_ip_counts` | platform-dicts | 0185_avg_wages | definer | да | `packages/db/src/admin/admin-avg-wages.test.ts` |
-| `app.admin_avg_wage_save` | platform-dicts | 0185_avg_wages | definer | да | нет |
+| `app.admin_avg_wage_save` | platform-dicts | 0223_mgmt | definer | да | нет |
 | `app.admin_benefit_set_due_rules` | platform-dicts | 0057_admin_platform_dicts_benefits | definer | да | `packages/db/src/admin/admin-platform-dicts.test.ts` |
 | `app.admin_calendar_delete` | platform-dicts | 0051_admin_platform_dicts_more | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |
 | `app.admin_calendar_insert` | platform-dicts | 0051_admin_platform_dicts_more | definer | да | `packages/db/src/admin/admin-calendar.test.ts` |

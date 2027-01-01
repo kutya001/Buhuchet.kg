@@ -84,8 +84,9 @@ describe.skipIf(!databaseAvailable())('Первый запуск организ�
       'q-tg',
       'q-cal',
     ]);
-    // «Сайт организации» (доработки 20.12.2026) в основном наборе прототипа не назван: нет ключа — выключен.
-    expect({ site: false, ...ref?.content.base }).toEqual(defaultOrgPolicy().features);
+    // «Сайт организации» (20.12.2026) и «Управленческий учёт» (01.01.2027) в основном наборе прототипа не
+    // названы: нет ключа — выключены.
+    expect({ site: false, mgmt: false, ...ref?.content.base }).toEqual(defaultOrgPolicy().features);
     expect(ref?.mods.reports).toMatch(/^Все отчёты клиентов/);
   });
 

@@ -53,6 +53,7 @@ export async function ipSelfDict(
 
 /** Запись Админки: поля, версия и число ИП с этими УГНС (столбец «ИП»). */
 export interface AdminAvgWage extends AvgWageValue {
+  fullAmount: number | null;
   version: number;
   ips: number;
 }
@@ -69,6 +70,7 @@ const wageFields = {
   offices: avgWages.offices,
   from: avgWages.validFrom,
   amount: avgWages.amount,
+  fullAmount: avgWages.fullAmount,
   source: avgWages.source,
   note: avgWages.note,
   verify: avgWages.verify,
@@ -168,6 +170,7 @@ const WAGE_FIELDS = [
   'offices',
   'from',
   'amount',
+  'fullAmount',
   'source',
   'note',
   'verify',
@@ -202,6 +205,7 @@ const wageRow = (v: AvgWageValue) => ({
   offices: [...new Set(v.offices)],
   validFrom: v.from,
   amount: v.amount,
+  fullAmount: v.fullAmount,
   source: v.source.trim(),
   note: v.note.trim(),
   verify: v.verify,
