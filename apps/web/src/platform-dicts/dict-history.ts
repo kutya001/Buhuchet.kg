@@ -358,6 +358,7 @@ interface SmzBrief {
   from?: unknown;
   amount?: unknown;
   rate?: unknown;
+  fullAmount?: unknown;
 }
 
 const briefOf = (v: unknown): SmzBrief => (v && typeof v === 'object' ? (v as SmzBrief) : {});
@@ -399,11 +400,16 @@ export function smzHistoryText(item: Item, t: Translate): string {
   const smz = item.changes.find((c) => c.field === 'smz');
   const what = (v: unknown) => {
     const b = briefOf(v);
-    return t('pdicts.smz.hist_what', {
+    const text = t('pdicts.smz.hist_what', {
       place: shown(b.place),
       date: briefDate(b.from),
       sum: briefSum(t, b.amount),
     });
+    // «Полная средняя» (v229) — когда она есть или её меняли: иначе «было» и «стало» одинаковы.
+    const was = briefOf(smz?.from).fullAmount ?? null;
+    const now = briefOf(smz?.to).fullAmount ?? null;
+    if (was === null && now === null) return text;
+    return `${text}, ${t('pdicts.smz.hist_full', { sum: typeof b.fullAmount === 'number' ? formatSomWithUnit(b.fullAmount) : t('pdicts.smz.full_same') })}`;
   };
   if (item.action === 'create') return t('pdicts.hist.smz_create', { what: what(smz?.to) });
   if (item.action === 'delete') {

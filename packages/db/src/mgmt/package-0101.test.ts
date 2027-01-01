@@ -91,7 +91,7 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
   ];
 
   /** По одной записи в каждой таблице «Учёта»: документ ноября утверждён, декабря — черновик. */
-  const fill = (o: CreatedOrganization, employeeId: string, reportId: string) =>
+  const fill = (o: CreatedOrganization, employeeId: string, otherId: string, reportId: string) =>
     as(o, async (tx) => {
       const id = async (q: SQL) => (await rows(tx, q))[0]!.id as string;
       const run = (q: SQL) => tx.execute(q);
@@ -145,6 +145,13 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
         await run(
           sql`insert into pay_sheet_rows (sheet_id, employee_id, person_name, kind, lines, gross, social, tax, net, firm_social, tax_top_up, cost, deduction) values (${sheet}, ${employeeId}, 'Асанова А.', 'td', '[]', 4000000, 400000, 350000, 3250000, 90000, 0, 4090000, 100000)`,
         );
+        // Второй человек документа и прежняя редакция строки («fix»): самому сотруднику они не видны.
+        await run(
+          sql`insert into pay_sheet_rows (sheet_id, employee_id, person_name, kind, lines, gross, social, tax, net, firm_social, tax_top_up, cost, deduction) values (${sheet}, ${otherId}, 'Другой Д.', 'td', '[]', 9000000, 900000, 800000, 7300000, 200000, 0, 9200000, 100000)`,
+        );
+        await run(
+          sql`insert into pay_sheet_rows (sheet_id, variant, employee_id, person_name, kind, lines, gross, social, tax, net, firm_social, tax_top_up, cost, deduction) values (${sheet}, 'fix', ${employeeId}, 'Асанова А.', 'td', '[]', 1, 0, 0, 1, 0, 0, 1, 0)`,
+        );
         await run(
           sql`insert into pay_sheet_reports (sheet_id, employee_id, report_id, amount) values (${sheet}, ${employeeId}, ${reportId}, 1000)`,
         );
@@ -157,6 +164,12 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
       );
       await run(
         sql`insert into pay_outs (month, kind, employee_id, amount, paid_on, account_kind, list_id) values ('2026-11-01', 'pay', ${employeeId}, 3250000, '2026-12-05', 'cash', ${list})`,
+      );
+      await run(
+        sql`insert into pay_outs (month, kind, employee_id, amount, paid_on, account_kind) values ('2026-11-01', 'pay', ${otherId}, 7300000, '2026-12-05', 'cash')`,
+      );
+      await run(
+        sql`insert into pay_outs (month, kind, employee_id, amount, paid_on, account_kind, deleted_at, deleted_by, delete_reason) values ('2026-11-01', 'adv', ${employeeId}, 100, '2026-11-20', 'cash', now(), ${o.ownerUserId}, 'Ошибка')`,
       );
       await run(
         sql`insert into pay_tax_payments (month, kind, amount, paid_on, account_kind) values ('2026-11-01', 'tax', 350000, '2026-12-15', 'cash')`,
@@ -218,9 +231,6 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
     ] as const) {
       const [r] = await raw()<{ id: string }[]>`
         insert into roles (org_id, name) values (${a.orgId}, ${`Роль ${k}`}) returning id`;
-      await raw()`insert into permissions (id, perm_group, name, sort_order) values (${perm}, 'ma', ${perm}, 900) on conflict do nothing`.catch(
-        () => undefined,
-      );
       await raw()`insert into role_permissions (org_id, role_id, permission_id) values (${a.orgId}, ${r!.id}, ${perm})`;
       await raw()`update employees set role_id = ${r!.id} where id = ${emp[k]}`;
     }
@@ -238,8 +248,18 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
       insert into contractors (org_id, name, inn, phone, form_code, regime_code, start_date, responsible_employee_id)
       values (${b.orgId}, 'ОсОО Чужой', '01012702710002', '+996505890076', 'ФС-01', 'РЕЖ-01', '2026-02-10', ${ownerB!.id})
       returning id`;
-    await fill(a, emp.acc, await reportOf(a, cp));
-    await fill(b, ownerB!.id, await reportOf(b, cpB!.id));
+    const extraB = await as(b, (tx) =>
+      createEmployee(tx, {
+        fullName: 'Второй Б',
+        shortName: 'Второй',
+        login: 'pkg0101-b2',
+        passwordHash: 'x',
+        phone: null,
+        role: b.roles.find((r) => r.templateCode === 'acc')!,
+      }),
+    );
+    await fill(a, emp.acc, emp.pay, await reportOf(a, cp));
+    await fill(b, ownerB!.id, extraB, await reportOf(b, cpB!.id));
   }, 180_000);
   afterAll(() => db?.drop());
 
@@ -275,7 +295,6 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
     const see = (k: 'acc' | 'pay' | 'run') => asUser(a.orgId, userOf[k]!, (tx) => count(tx, table));
     const all = await as(a, (tx) => count(tx, table));
     expect(await see('pay')).toBe(all);
-    expect(await see('run')).toBe(all);
     // Сотрудник видит своё: документ и строку ноября (утверждён), выплату; черновика декабря нет.
     const own: Partial<Record<(typeof PAY_TABLES)[number], number>> = {
       pay_sheets: 1,
@@ -283,6 +302,8 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
       pay_outs: 1,
     };
     expect(await see('acc')).toBe(own[table] ?? 0);
+    // «Рассчитывать и выплачивать зарплату» без «Видеть зарплату всех» ничего не открывает.
+    expect(await see('run')).toBe(0);
   });
 
   it('без права зарплату не записать; withPayAccess открывает её только на время итога', async () => {
@@ -302,6 +323,20 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
         'стоп',
       );
       expect(await count(tx, 'pay_terms')).toBe(0);
+    });
+  });
+
+  it('сотрудник видит свой листок и свою выплату, чужих не видит и своих не меняет', async () => {
+    await asUser(a.orgId, userOf.acc!, async (tx) => {
+      expect(
+        await rows(tx, sql`select employee_id, variant, net::int as net from pay_sheet_rows`),
+      ).toEqual([{ employee_id: emp.acc, variant: 'current', net: 3250000 }]);
+      expect(await rows(tx, sql`select employee_id, amount::int as amount from pay_outs`)).toEqual([
+        { employee_id: emp.acc, amount: 3250000 },
+      ]);
+      expect(await rows(tx, sql`update pay_sheet_rows set net = 1 returning 1`)).toEqual([]);
+      expect(await rows(tx, sql`update pay_outs set amount = 1 returning 1`)).toEqual([]);
+      expect(await rows(tx, sql`delete from pay_sheet_rows returning 1`)).toEqual([]);
     });
   });
 
@@ -344,8 +379,13 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
         tx.execute(sql`update contractors set responsible_employee_id = ${next} where id = ${cp}`),
       );
     }
-    expect(await at(today!.d)).toBe(emp.run);
-    expect(await at('2020-01-01')).toBeNull();
+    expect(await at('9999-12-31')).toBe(emp.run);
+    // Дата раньше журнала — первая известная запись; между сменами — кто отвечал тогда.
+    await raw()`insert into contractor_responsible_log (org_id, contractor_id, from_date, employee_id)
+      values (${a.orgId}, ${cp}, '2026-03-01', ${emp.acc}), (${a.orgId}, ${cp}, '2026-05-01', ${emp.pay})`;
+    expect(await at('2020-01-01')).toBe(emp.acc);
+    expect(await at('2026-04-30')).toBe(emp.acc);
+    expect(await at('2026-05-01')).toBe(emp.pay);
     await expect(
       as(a, (tx) => tx.execute(sql`delete from contractor_responsible_log`)),
     ).rejects.toEqual(denied);
@@ -372,6 +412,9 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
       });
       await expect(write('fee', '2026-09-30')).resolves.toBeUndefined();
       await expect(write('ops', '2026-10-01')).resolves.toBeUndefined();
+      await raw()`update month_closings set status = 'reopened' where org_id = ${a.orgId} and month = '2026-09-01'`;
+      await expect(write('ops', '2026-09-30')).resolves.toBeUndefined();
+      await close();
       await feature(false);
       await expect(write('ops', '2026-09-30')).resolves.toBeUndefined();
     });

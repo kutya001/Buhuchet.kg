@@ -458,6 +458,7 @@ export const paySheetReports = pgTable(
       .on(t.reportId, t.personId)
       .where(sql`${t.active}`),
     index('pay_sheet_reports_org_idx').on(t.orgId, t.personId),
+    index('pay_sheet_reports_report_idx').on(t.reportId),
     check(
       'pay_sheet_reports_check',
       sql`${t.variant} in (${codes(PAY_ROW_VARIANTS)}) and ${t.amount} >= 0 and ${t.amount} <= ${AMOUNT_MAX} and (not ${t.active} or (not ${t.back} and ${t.variant} = 'current'))`,
