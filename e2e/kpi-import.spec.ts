@@ -315,6 +315,7 @@ test.describe('Этап 2: Показатели контрагентов — в�
 
     await page.goto('/app/kpi/grid');
     const main = page.locator('main');
+    await expect(main.getByLabel('С', { exact: true })).toBeVisible();
     // Ответ медленнее, чем руки: вторая дата не должна сбросить первую (docs/typical-mistakes.md № 186).
     let release = () => {};
     const held = new Promise<void>((resolve) => (release = resolve));

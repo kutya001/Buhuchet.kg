@@ -212,7 +212,7 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
       );
       const january = (await linesOf(cp, 'pat')).find((l) => l.periodStart === '2027-01-01')!;
       expect(january).toMatchObject({ period: 'M', dueDate: '2026-12-31', status: 'todo' });
-      const toTerm = (termStart: string) =>
+      const toTerm = (termStart: string | null) =>
         inA((tx) =>
           updateAssignment(
             tx,
@@ -238,6 +238,8 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
     await pay(paid.january.id, paid.january.version, 150_000);
     await expect(paid.toTerm('2027-01-01')).rejects.toThrow(TermLineExistsError);
     expect((await linesOf(paid.cp, 'pat')).some((l) => l.period === 'D')).toBe(false);
+    // «Действует с» не передали — берётся сегодня, и отказ тот же, а не молчаливый пропуск.
+    await expect(paid.toTerm(null)).rejects.toThrow(TermLineExistsError);
     await paid.toTerm('2027-02-01');
     const kept = await linesOf(paid.cp, 'pat');
     expect(kept.find((l) => l.id === paid.january.id)).toMatchObject({
@@ -333,6 +335,13 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
     );
     const after = await linesOf(cp, 'pat');
     expect(after.map((l) => [l.id, l.status])).toEqual([[line!.id, 'not_required']]);
+    // Другое число дней — не смена способа: «Действует с» в окне нет, поэтому и отказа нет.
+    await inA((tx) =>
+      updateAssignment(tx, made.id, { ownDays: 90 }, { ...ctx, version: made.version + 1 }),
+    );
+    expect((await linesOf(cp, 'pat')).map((l) => [l.id, l.status])).toEqual([
+      [line!.id, 'not_required'],
+    ]);
   });
 
   it('следующая строка после оплаты: нетронутый отчёт на её дату уступает, с движением — строка после его периода', async () => {
@@ -345,6 +354,25 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
       ['D', '2026-12-01'],
       ['D', '2027-01-01'],
     ]);
+
+    // То же — задачей по расписанию: строка оплачена, следующую не создали; повтор ничего не меняет.
+    await inA((tx) =>
+      tx
+        .delete(reports)
+        .where(and(eq(reports.contractorId, clean.cp), eq(reports.periodStart, '2027-01-01'))),
+    );
+    const old = await monthRow(clean.cp, '2027-01-01', { assignmentId: clean.a.id });
+    await inA((tx) => createDueReports(tx, { today: TODAY }));
+    const night = await linesOf(clean.cp, 'pat');
+    expect(night.map((l) => [l.period, l.periodStart])).toEqual([
+      ['D', '2026-12-01'],
+      ['D', '2027-01-01'],
+    ]);
+    expect((await inA((tx) => readHistory(tx, 'report', old)))[0]).toMatchObject({
+      action: 'delete',
+    });
+    await inA((tx) => createDueReports(tx, { today: TODAY }));
+    expect((await linesOf(clean.cp, 'pat')).map((l) => l.id)).toEqual(night.map((l) => l.id));
 
     const moved = await termOf('ИП Январь сдан', '20304199000156', '2026-12-01');
     await monthRow(moved.cp, '2027-01-01', {

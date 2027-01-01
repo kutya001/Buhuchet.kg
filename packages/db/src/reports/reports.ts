@@ -1933,8 +1933,8 @@ async function applyAssignment(
     restore: boolean;
     redue: boolean;
     amountChanged?: boolean;
-    /** Сменили способ, число, месяц или срок в днях. */
-    ownRuleChanged?: boolean;
+    /** Перевели на «По сроку в днях» (а не сменили число дней: «Действует с» в окне тогда нет). */
+    toTerm?: boolean;
     matrix?: boolean;
     pastBefore?: IsoDate;
     termStart?: IsoDate | null;
@@ -2035,8 +2035,7 @@ async function applyAssignment(
     assignmentIds: [a.id],
     calendar,
     termStarts: context.termStart ? new Map([[a.id, context.termStart]]) : undefined,
-    termReason:
-      context.restore || context.ownRuleChanged ? context.texts.ownRuleChanged : undefined,
+    termReason: context.restore || context.toTerm ? context.texts.ownRuleChanged : undefined,
   });
   if (!context.matrix) effect.past = await past();
   return effect;
@@ -2231,7 +2230,7 @@ export async function updateAssignment(
     restore: false,
     redue: context.redue ?? true,
     amountChanged: changes.some((c) => c.field === 'fixedAmount'),
-    ownRuleChanged: changes.some((c) => OWN_RULE_FIELDS.has(c.field)),
+    toTerm: next.ownPeriod === TERM_PERIOD && before.ownPeriod !== TERM_PERIOD,
   });
   if (context.matrix) {
     const { period } = (await ruleFor(tx, a!, context.today)).rule;
