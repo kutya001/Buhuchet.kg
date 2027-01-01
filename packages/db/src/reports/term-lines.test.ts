@@ -5,7 +5,7 @@ import { createContractor, type ContractorFields } from '../contractors/contract
 import { readHistory } from '../history';
 import { payReport } from '../money/money-tax';
 import { createOrganization, type CreatedOrganization } from '../organizations';
-import { contractorPlaces, reports, statusHistory } from '../schema';
+import { assignments, contractorPlaces, reports, statusHistory } from '../schema';
 import { getReportCard } from './report-list';
 import { readSpecJson } from '../spec-data';
 import { seedPermissions, seedRoleTemplates } from '../seed';
@@ -247,32 +247,119 @@ describe.skipIf(!databaseAvailable())('Строки «По сроку в дня�
     expect(kept.filter((l) => l.period === 'D').map((l) => l.periodStart)).toEqual(['2027-02-01']);
   });
 
-  it('вид сняли и назначили «По сроку в днях» с даты отчёта «Не требуется» — строка появляется', async () => {
+  /** Календарный отчёт патента за месяц — как созданный по назначению; без `assignmentId` — «Разовый». */
+  const monthRow = (
+    contractorId: string,
+    periodStart: string,
+    patch: Partial<typeof reports.$inferInsert>,
+  ) =>
+    inA(async (tx) => {
+      const [row] = await tx
+        .insert(reports)
+        .values({
+          contractorId,
+          reportTypeCode: 'pat',
+          period: 'M',
+          periodStart,
+          act: 'pay',
+          dueBase: '2026-11-30',
+          dueDate: '2026-11-30',
+          payDue: '2026-11-30',
+          ...patch,
+        })
+        .returning({ id: reports.id });
+      return row!.id;
+    });
+  const termOf = async (name: string, inn: string, termStart: string, days = 31) => {
+    const cp = await inA((tx) => createContractor(tx, a.orgId, fields({ name, inn }), null));
+    const made = await inA((tx) =>
+      createAssignment(
+        tx,
+        {
+          ...input({ ownPeriod: 'D', ownDays: days, fixedAmount: 150_000 }),
+          contractorId: cp,
+          reportTypeCode: 'pat',
+        },
+        { ...ctx, termStart },
+      ),
+    );
+    return { cp, a: made.assignment };
+  };
+  const shape = async (cp: string) =>
+    (await linesOf(cp, 'pat')).map((l) => [l.period, l.periodStart, l.status]);
+
+  it('занятая дата: «Не требуется» прежнего назначения уступает, «Разовый отчёт» — отказ', async () => {
     const cp = await inA((tx) =>
       createContractor(tx, a.orgId, fields({ name: 'ИП Снова', inn: '20304199000153' }), null),
     );
+    const assign = (patch: Partial<AssignmentInput>, termStart?: string) =>
+      inA((tx) =>
+        createAssignment(
+          tx,
+          { ...input(patch), contractorId: cp, reportTypeCode: 'pat' },
+          { ...ctx, termStart },
+        ),
+      );
+    const { assignment } = await assign({});
+    await inA(async (tx) => {
+      await tx.delete(reports).where(eq(reports.contractorId, cp));
+      await tx.update(assignments).set({ endedOn: TODAY }).where(eq(assignments.id, assignment.id));
+    });
+    await monthRow(cp, '2026-12-01', { assignmentId: assignment.id, status: 'not_required' });
+    const byHand = await monthRow(cp, '2026-11-01', {});
+    const term = { ownPeriod: 'D' as const, ownDays: 30 };
+    await expect(assign(term, '2026-11-01')).rejects.toThrow(TermLineExistsError);
+    await assign(term, '2026-12-01');
+    expect(await shape(cp)).toEqual([
+      ['M', '2026-11-01', 'todo'],
+      ['D', '2026-12-01', 'todo'],
+    ]);
+    expect((await linesOf(cp, 'pat'))[0]!.id).toBe(byHand);
+  });
+
+  it('правка примечания или суммы строку «Не требуется» от сегодняшней даты не возвращает', async () => {
+    const { cp, a: made } = await termOf('ИП Примечание', '20304199000154', TODAY);
+    const [line] = await linesOf(cp, 'pat');
     await inA((tx) =>
-      tx.insert(reports).values({
-        contractorId: cp,
-        reportTypeCode: 'pat',
-        period: 'M',
-        periodStart: '2026-12-01',
-        act: 'pay',
-        status: 'not_required',
-        dueBase: '2026-11-30',
-        dueDate: '2026-11-30',
-        payDue: '2026-11-30',
-      }),
+      tx.update(reports).set({ status: 'not_required' }).where(eq(reports.id, line!.id)),
     );
     await inA((tx) =>
-      createAssignment(
+      updateAssignment(
         tx,
-        { ...input({ ownPeriod: 'D', ownDays: 30 }), contractorId: cp, reportTypeCode: 'pat' },
-        { ...ctx, termStart: '2026-12-01' },
+        made.id,
+        { note: 'проверить', fixedAmount: 200_000 },
+        { ...ctx, version: made.version },
       ),
     );
-    expect((await linesOf(cp, 'pat')).map((l) => [l.period, l.periodStart, l.status])).toEqual([
-      ['D', '2026-12-01', 'todo'],
+    const after = await linesOf(cp, 'pat');
+    expect(after.map((l) => [l.id, l.status])).toEqual([[line!.id, 'not_required']]);
+  });
+
+  it('следующая строка после оплаты: нетронутый отчёт на её дату уступает, с движением — строка после его периода', async () => {
+    // Строка 01.12–31.12 оплачена, на 01.01 остался календарный отчёт за январь.
+    const clean = await termOf('ИП Дальше', '20304199000155', '2026-12-01');
+    await monthRow(clean.cp, '2027-01-01', { assignmentId: clean.a.id });
+    const [first] = await linesOf(clean.cp, 'pat');
+    await pay(first!.id, first!.version, 150_000);
+    expect((await shape(clean.cp)).map((l) => l.slice(0, 2))).toEqual([
+      ['D', '2026-12-01'],
+      ['D', '2027-01-01'],
+    ]);
+
+    const moved = await termOf('ИП Январь сдан', '20304199000156', '2026-12-01');
+    await monthRow(moved.cp, '2027-01-01', {
+      assignmentId: moved.a.id,
+      status: 'submitted',
+      submittedOn: TODAY,
+    });
+    const [line] = await linesOf(moved.cp, 'pat');
+    await pay(line!.id, line!.version, 150_000);
+    // Задача по расписанию повтора не даёт.
+    await inA((tx) => createDueReports(tx, { today: TODAY }));
+    expect((await shape(moved.cp)).map((l) => l.slice(0, 2))).toEqual([
+      ['D', '2026-12-01'],
+      ['M', '2027-01-01'],
+      ['D', '2027-02-01'],
     ]);
   });
 

@@ -315,8 +315,18 @@ test.describe('Этап 2: Показатели контрагентов — в�
 
     await page.goto('/app/kpi/grid');
     const main = page.locator('main');
+    // Ответ медленнее, чем руки: вторая дата не должна сбросить первую (docs/typical-mistakes.md № 186).
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/api/kpi/grid?*', async (route) => {
+      await held;
+      await route.continue();
+    });
     await main.getByLabel('С', { exact: true }).fill(first);
     await main.getByLabel('по', { exact: true }).fill(second);
+    await expect(main.getByLabel('С', { exact: true })).toHaveValue(first);
+    await expect(main.getByLabel('по', { exact: true })).toHaveValue(second);
+    release();
     await expect(page.locator(`[data-kpi-grid="${first}|${second}"]`)).toBeVisible();
     const table = page.locator('[data-kpi-grid-table]');
     await expect(table.locator('thead')).toContainText(monthHead(first));

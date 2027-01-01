@@ -210,6 +210,33 @@ describe.skipIf(!databaseAvailable())(
       expect(await res.json()).toMatchObject({ error: { code: 'term_not_line' } });
     });
 
+    it('«Действует с» на дату отчёта, с которым работали, — 409 term_exists, назначение не меняется', async () => {
+      const cp = await contractor('ИП Дата занята', '20101199000309');
+      const made = await call('POST', '/api/assignments', owner, {
+        contractorId: cp,
+        reportTypeCode: 'pat',
+        fromMonth: '2026-10-01',
+        fixedAmount: 150_000,
+        markPast: false,
+      });
+      expect(made.status, await made.clone().text()).toBe(201);
+      const saved = (await made.json()) as { id: string; version: number };
+      const [row] = await lines(cp);
+      await f.t.admin.db
+        .update(schema.reports)
+        .set({ status: 'submitted', submittedOn: '2026-10-05' })
+        .where(eq(schema.reports.id, row!.id));
+      const res = await call('PATCH', `/api/assignments/${saved.id}`, owner, {
+        version: saved.version,
+        ownPeriod: 'D',
+        ownDays: 30,
+        termStart: row!.periodStart,
+      });
+      expect(res.status, await res.clone().text()).toBe(409);
+      expect(await res.json()).toMatchObject({ error: { code: 'term_exists' } });
+      expect((await lines(cp)).every((l) => l.period === 'M')).toBe(true);
+    });
+
     it('назначение «По сроку в днях»: срок вне 1–365 и вид без признака — 400 с кодом поля', async () => {
       const cp = await contractor('ИП Без срока', '20101199000305');
       const assign = (body: Record<string, unknown>) =>

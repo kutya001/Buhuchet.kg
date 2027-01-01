@@ -811,14 +811,17 @@ test.describe('Этап 2: контрагенты — список и карто
     await cardTab(page, card, isMobile, /^Показатели/);
     const period = card.locator('[data-kpi-period] input[type="month"]');
     // Ответ медленнее, чем руки: вторая дата не должна сбросить первую (docs/typical-mistakes.md № 186).
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
     await page.route(`**/api/kpi/contractors/${cp.id}?*`, async (route) => {
-      await new Promise((resolve) => setTimeout(resolve, 700));
+      await held;
       await route.continue();
     });
     await period.nth(0).fill(monthAt(-3));
     await period.nth(1).fill(monthAt(-1));
     await expect(period.nth(0)).toHaveValue(monthAt(-3));
     await expect(period.nth(1)).toHaveValue(monthAt(-1));
+    release();
     // На ПК — столбцы итогов таблицы, на телефоне — плитки «Сумма», «Среднее»… над месяцами показателя.
     const label = { sum: 'Сумма', avg: 'Среднее', max: 'Максимум', min: 'Минимум' } as const;
     const total = (k: keyof typeof label) =>

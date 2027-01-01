@@ -57,6 +57,7 @@ import {
   getTableName,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -544,8 +545,11 @@ export async function createDueReports(
      * 19.12.2026, П6); нет — сегодня.
      */
     termStarts?: ReadonlyMap<string, IsoDate>;
-    /** Причина в истории отчёта, который уступает дату первой строке «По сроку в днях» (`freeTermStart`). */
-    termReplaced?: string;
+    /**
+     * Назначили вид или сменили способ: первая строка «По сроку в днях» нужна сейчас, занятая дата — отказ
+     * `TermLineExistsError`, а не пропуск; текст — причина в истории отчёта, который уступил дату.
+     */
+    termReason?: string;
   },
 ): Promise<number> {
   const { today } = options;
@@ -645,7 +649,7 @@ export async function createDueReports(
         // Первая строка — только при сохранении назначения или обслуживания, не задачей по расписанию.
         first: Boolean(options.contractorIds || options.assignmentIds),
         termStarts: options.termStarts,
-        replaced: options.termReplaced,
+        reason: options.termReason,
       })),
     );
   }
@@ -670,11 +674,12 @@ async function termLineValues(
     calendar: ProductionCalendar;
     first: boolean;
     termStarts?: ReadonlyMap<string, IsoDate>;
-    replaced?: string;
+    reason?: string;
   },
 ): Promise<PgInsertValue<typeof reports>[]> {
   const lines = await tx
     .select({
+      id: reports.id,
       contractorId: reports.contractorId,
       typeCode: reports.reportTypeCode,
       start: reports.periodStart,
@@ -708,9 +713,20 @@ async function termLineValues(
     };
     const paidUp = last && last.amount !== null && last.amount > 0 && last.paid >= last.amount;
     if (last && paidUp) {
-      const start = addDays(termEnd(last.start, last.days), 1);
-      const afterUntil = a.untilMonth !== null && start.slice(0, 7) > a.untilMonth.slice(0, 7);
-      if (!afterUntil && !own.some((l) => l.start === start)) {
+      let start = addDays(termEnd(last.start, last.days), 1);
+      const wanted = () =>
+        !own.some((l) => l.start === start) &&
+        (a.untilMonth === null || start.slice(0, 7) <= a.untilMonth.slice(0, 7));
+      let free = false;
+      while (wanted() && !free) {
+        const taken = await freeTermStart(tx, a, start, o.reason);
+        if (!taken) free = true;
+        // Эти дни уже закрыты календарным отчётом, с которым работали: строка — со дня после его периода.
+        else if (taken.period !== TERM_PERIOD)
+          start = addDays(periodEnd({ period: taken.period, start }), 1);
+        else break;
+      }
+      if (free) {
         out.push(
           reportValues(rule, start, o.calendar, { ...base, termDays: last.days ?? rule.termDays }),
         );
@@ -719,30 +735,32 @@ async function termLineValues(
     }
     if (!o.first || own.some((l) => OPEN_REPORT_STATUSES.has(l.status))) continue;
     const start = o.termStarts?.get(a.id) ?? o.today;
-    if (o.replaced) {
-      await freeTermStart(tx, a, start, o.replaced, o.termStarts?.has(a.id) ?? false);
-    } else if (own.some((l) => l.start === start)) continue;
+    const twin =
+      own.find((l) => l.start === start) ?? (await freeTermStart(tx, a, start, o.reason));
+    if (twin) {
+      if (o.reason) throw new TermLineExistsError(twin.id);
+      continue;
+    }
     out.push(reportValues(rule, start, o.calendar, { ...base, termDays: rule.termDays }));
   }
   return out;
 }
 
 /**
- * Освободить дату «Действует с» для первой строки «По сроку в днях»: у отчётов вида один ключ на дату начала
+ * Освободить дату начала строки «По сроку в днях»: у отчётов вида один ключ на дату начала
  * (`reports_period_key`), и календарный отчёт за период с той же даты (патент за январь и «Действует с»
  * 01.01) не дал бы строке появиться — без ошибки, `insertMissing` такие пропускает (docs/typical-mistakes.md
- * № 184). Отчёт, с которым не работали, удаляется с записью в истории: его период закрывает новая строка.
- * С движением, уточнённый или с изменённым вручную сроком — остаётся; дату тогда выбирают другую
- * (`strict` — она задана в окне).
+ * № 184). Календарный отчёт назначения, с которым не работали, удаляется с записью в истории: его дни
+ * закрывает строка. Остаются отчёт с движением, уточнённый, с изменённым вручную сроком и «Разовый отчёт»:
+ * такой возвращается — дату решает вызывающий. null — дата свободна.
  */
 // ОТКЛОНЕНИЕ: docs/deviations.md#О-253 — прототип оставляет обе строки.
 async function freeTermStart(
   tx: Tx,
   a: AssignmentRow,
   start: IsoDate,
-  reason: string,
-  strict: boolean,
-): Promise<void> {
+  reason: string | undefined,
+): Promise<{ id: string; period: ReportRowPeriod } | null> {
   const taken = and(
     eq(reports.contractorId, a.contractorId),
     eq(reports.reportTypeCode, a.reportTypeCode),
@@ -752,13 +770,24 @@ async function freeTermStart(
     eq(reports.revision, 0),
   );
   // Блокировка раньше проверки движения — как при смене способа в `updateAssignment`.
-  const [row] = await tx.select({ id: reports.id }).from(reports).where(taken).for('update');
-  if (!row) return;
+  const [row] = await tx
+    .select({
+      id: reports.id,
+      period: reports.period,
+      dueDate: reports.dueDate,
+      amount: reports.amount,
+    })
+    .from(reports)
+    .where(taken)
+    .for('update');
+  if (!row) return null;
   const gone = await tx
     .delete(reports)
     .where(
       and(
         eq(reports.id, row.id),
+        ne(reports.period, TERM_PERIOD),
+        isNotNull(reports.assignmentId),
         inArray(reports.status, ['todo', 'in_progress', 'not_required']),
         eq(reports.superseded, false),
         eq(reports.dueManual, false),
@@ -766,17 +795,19 @@ async function freeTermStart(
       ),
     )
     .returning({ id: reports.id });
-  if (gone.length === 0) {
-    if (strict) throw new TermLineExistsError(row.id);
-    return;
-  }
+  if (gone.length === 0) return row;
   await writeHistory(tx, {
     entity: 'report',
     entityId: row.id,
     action: 'delete',
-    reason,
+    changes: [
+      { field: 'dueDate', from: row.dueDate },
+      ...(row.amount === null ? [] : [{ field: 'amount', from: row.amount }]),
+    ],
+    ...(reason ? { reason } : {}),
     contractorId: a.contractorId,
   });
+  return null;
 }
 
 /** Отчёт, которого ещё нет, — прогноз календаря (прототип v172 `calForecast`). */
@@ -1902,6 +1933,8 @@ async function applyAssignment(
     restore: boolean;
     redue: boolean;
     amountChanged?: boolean;
+    /** Сменили способ, число, месяц или срок в днях. */
+    ownRuleChanged?: boolean;
     matrix?: boolean;
     pastBefore?: IsoDate;
     termStart?: IsoDate | null;
@@ -2002,7 +2035,8 @@ async function applyAssignment(
     assignmentIds: [a.id],
     calendar,
     termStarts: context.termStart ? new Map([[a.id, context.termStart]]) : undefined,
-    termReplaced: context.texts.ownRuleChanged,
+    termReason:
+      context.restore || context.ownRuleChanged ? context.texts.ownRuleChanged : undefined,
   });
   if (!context.matrix) effect.past = await past();
   return effect;
@@ -2197,6 +2231,7 @@ export async function updateAssignment(
     restore: false,
     redue: context.redue ?? true,
     amountChanged: changes.some((c) => c.field === 'fixedAmount'),
+    ownRuleChanged: changes.some((c) => OWN_RULE_FIELDS.has(c.field)),
   });
   if (context.matrix) {
     const { period } = (await ruleFor(tx, a!, context.today)).rule;

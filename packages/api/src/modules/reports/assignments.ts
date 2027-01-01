@@ -451,7 +451,8 @@ export const updateAssignmentRoute = createRoute({
     403: noAssign,
     ...versionedSaveResponses,
     409: {
-      description: 'Назначение изменено другим пользователем или снято; контрагент в архиве',
+      description:
+        'Назначение изменено другим пользователем или снято; контрагент в архиве; на «Действует с» уже есть отчёт',
       content: error,
     },
   },

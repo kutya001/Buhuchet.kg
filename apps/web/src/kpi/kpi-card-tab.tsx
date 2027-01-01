@@ -161,7 +161,8 @@ export function KpiCardTab({ contractorId }: { contractorId: string }) {
     toast(t('kpi.card.from_set', { name, month: monthText(from) }), { icon: 'gauge' });
   };
 
-  const shownPeriod = { from: data.from, to: data.to };
+  // Пока едет ответ, период — выбранный: от прежних данных вторая дата сбросила бы первую.
+  const shownPeriod = query.isPlaceholderData && period ? period : { from: data.from, to: data.to };
   const rows = data.rows;
   const chosen = rows.find((r) => r.indicator.id === chart) ?? rows[0];
   const onEntry = (month: string) => void entry.open(contractorId, month);
@@ -189,11 +190,7 @@ export function KpiCardTab({ contractorId }: { contractorId: string }) {
         data={data}
         onPast={() => setPast((p) => ({ n: (p?.n ?? 0) + 1, open: true }))}
       />
-      {/* Пока едет ответ, поля держат выбранное: от прежних данных вторая дата сбросила бы первую. */}
-      <PeriodBar
-        value={query.isPlaceholderData && period ? period : shownPeriod}
-        onChange={setPeriod}
-      />
+      <PeriodBar value={shownPeriod} onChange={setPeriod} />
       {rows.length === 0 ? (
         <EmptyState
           icon="gauge"
