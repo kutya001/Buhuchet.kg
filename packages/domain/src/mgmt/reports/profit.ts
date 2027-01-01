@@ -18,7 +18,7 @@ import {
   type BookLedgerRow,
   type FirmBook,
 } from './book';
-import { firmDebts, type DebtKind, type DebtRow } from './debts';
+import { type DebtKind, type DebtRow } from './debts';
 import { categoryName, firmDue, moveName } from './plan';
 
 /*

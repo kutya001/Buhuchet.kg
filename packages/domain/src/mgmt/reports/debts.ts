@@ -35,7 +35,7 @@ export type DebtRef =
   | { kind: 'supplier'; id: string }
   | { kind: 'sheet'; month: YearMonth }
   | { kind: 'paytax'; tax: 'soc' | 'tax'; month: YearMonth; over: boolean }
-  | { kind: 'employee'; id: string }
+  | { kind: 'over'; id: string; month: YearMonth }
   | { kind: 'bonus'; id: string }
   | { kind: 'loans' };
 
@@ -173,15 +173,11 @@ export function firmDebts(book: FirmBook, t: Translate): DebtRow[] {
     add({ side: 'out', kind: 'paytax', ...who, due: x.due, sum: x.left, ref: ref(false) });
   }
 
-  // После исправления выплачено больше, чем начислено: вычтется в следующем документе.
-  const last = approved.reduce<(typeof approved)[number] | null>(
-    (a, p) => (!a || p.month > a.month ? p : a),
-    null,
-  );
-  if (last) {
-    const note = t('mar.debt.pay_over_note', { month: monthLabel(last.month) });
-    if (book.payView && last.rows)
-      for (const r of last.rows)
+  // Выдано больше, чем вышло по закону: само из зарплаты не вычитается, удержать можно отдельным действием (Т6).
+  for (const p of approved) {
+    const note = t('mar.for_month', { month: monthLabel(p.month) });
+    if (book.payView && p.rows)
+      for (const r of p.rows)
         add({
           side: 'in',
           kind: 'pay_over',
@@ -190,9 +186,9 @@ export function firmDebts(book: FirmBook, t: Translate): DebtRow[] {
           note,
           due: null,
           sum: r.over,
-          ref: { kind: 'employee', id: r.id },
+          ref: { kind: 'over', id: r.id, month: p.month },
         });
-    else add({ side: 'in', kind: 'pay_over', ...all, note, due: null, sum: last.over, ref: null });
+    else add({ side: 'in', kind: 'pay_over', ...all, note, due: null, sum: p.over, ref: null });
   }
 
   const bonusNote = t('mar.debt.bonus_note');

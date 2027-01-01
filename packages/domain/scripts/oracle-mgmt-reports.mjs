@@ -20,10 +20,10 @@ await tab.clock.setFixedTime(new Date('2027-01-15T06:00:00Z'));
 await tab.goto(pathToFileURL(resolve(page)).href);
 await tab.waitForFunction(() => typeof maPlan === 'function');
 const data = await tab.evaluate(() => {
-  /* global MA, TODAY, S, EMP, CPS, CPM, SERVICES, PROJECTS, ROLES, maAccs, maLedger, maMoney, maExps, maPlan,
+  /* global MA, TODAY, S, EMP, CPS, CPM, SERVICES, PROJECTS, maAccs, maLedger, maMoney, maExps, maPlan,
      maPlSt, maNoPlan, maDebts, maDue, maProfit, maWhy, maState, maByCp, maForecast, maStart, maPayDay,
-     maSheet, maBuild, maInMonth, maOuts, maLeft, maGot, maCarry, maPayTax, maR2, maSum, maRecDates, maRecs,
-     maRespAt, maFlow, addMonths, addDays, ym, lastDay, shiftWork, isWorking, noSvc, inService, feeCharge,
+     maSheet, maBuild, maInMonth, maOuts, maLeft, maGot, maCarry, maPayTax, maSum, maRecDates, maRecs,
+     maRespAt, maFlow, addMonths, ym, lastDay, shiftWork, noSvc, inService, feeCharge,
      feeGot, feeDue, feeLeftAt, feeIn, bonusSum, feat */
   const t = (n) => Math.round(n * 100);
   S.me = EMP.find((e) => e.role === 'owner').id;
