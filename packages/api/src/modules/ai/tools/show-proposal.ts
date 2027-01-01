@@ -1,7 +1,7 @@
 import { getAiProposal, waitingAiProposals } from '@buhuchet/db';
 import { z } from 'zod';
 import { proposalKindOf } from '../proposal-kinds';
-import { inCallerContext, proposalTill, proposalView } from '../proposals';
+import { firmSection, inCallerContext, proposalTill, proposalView } from '../proposals';
 import { defineAiTool, type AiTool, type AiToolContext } from '../tool';
 
 /*
@@ -56,6 +56,7 @@ async function run({ no }: z.infer<typeof input>, ctx: AiToolContext) {
     ],
     open: { k: 'prop', id: p.id },
     waits: p.id,
+    logSection: firmSection(kind),
   };
 }
 

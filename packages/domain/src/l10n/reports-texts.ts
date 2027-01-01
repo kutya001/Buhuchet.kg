@@ -525,6 +525,8 @@ export const REPORTS_TEXTS = {
   'report.bulk.why_na': { ru: 'уже «Не требуется»', section: S },
   'report.bulk.why_done': { ru: 'сдан', section: S },
   'report.bulk.why_money': { ru: 'есть оплата', section: S },
+  'report.submit.shut_note': { ru: 'Пропускаются: {n}. {why}', section: S },
+  'report.bulk.why_shut': { ru: 'месяц закрыт', section: S },
   'report.bulk.why_archived': { ru: 'контрагент в архиве', section: S },
   'report.bulk.gen.one': { ru: '{n} отчёта', section: S },
   'report.bulk.gen.few': { ru: '{n} отчётов', section: S },

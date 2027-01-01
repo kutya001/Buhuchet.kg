@@ -9,6 +9,7 @@ import {
 } from '@buhuchet/domain';
 import type { TaskRow } from '@buhuchet/shared';
 import type { ActionEntry, IconName } from '@buhuchet/ui';
+import type { MonthShut } from '../mgmt/close/month-shut';
 import type { Translate } from '../l10n/translate';
 
 /** Что делают пункты меню задачи: открывают окно или отправляют запрос. */
@@ -44,13 +45,17 @@ export function taskMenuEntries({
   t,
   run,
   card = false,
+  shut,
 }: {
   actor: TaskActor;
   t: Translate;
   run: TaskMenuRun;
   card?: boolean;
+  /** Почему задачу закрытого месяца менять нельзя (версия 229, Н6). */
+  shut?: MonthShut;
 }): (task: TaskRow) => ActionEntry[] {
   return (task) => {
+    const closed = shut?.('task', task.dueDate) ?? '';
     const open: ActionEntry[] = card
       ? []
       : [{ id: 'open', label: t('task.action.open'), icon: 'task', run: () => run.open(task) }];
@@ -62,7 +67,9 @@ export function taskMenuEntries({
         icon: view.icon,
         run: () => run[action](task),
         ...(action === 'cancel' || action === 'rework' ? { danger: true } : {}),
-        ...(refusal ? { disabled: true, reason: t(`err.${refusal}`) } : {}),
+        ...(refusal || closed
+          ? { disabled: true, reason: refusal ? t(`err.${refusal}`) : closed }
+          : {}),
       };
       return action === 'cancel' ? [{ id: 'sep', separator: true }, item] : [item];
     });

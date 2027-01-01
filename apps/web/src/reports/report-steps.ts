@@ -2,7 +2,13 @@ import { isMineOf, OPEN_REPORT_STATUSES, reportHasAmount, reportWaiting } from '
 import type { IconName } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { payFirstWhy, reportReceivable } from '../money/report-money';
-import { confirmRefusal, reportFacts, type ReportActor, type ReportMenuRow } from './report-menu';
+import {
+  confirmRefusal,
+  reportFacts,
+  shutActionWhy,
+  type ReportActor,
+  type ReportMenuRow,
+} from './report-menu';
 
 /*
  * Шаги отчёта (доработки 05.12.2026, ТЗ П1–П5; прототип v195 modules/report-card.js, `repSteps`):
@@ -95,7 +101,9 @@ export function reportSteps(
               label: t('report.act.amount'),
               quick: t('report.step.amount_q'),
               icon: 'coins',
-              why: actor.can.changeSum ? '' : t('report.act.amount_no'),
+              why: actor.can.changeSum
+                ? shutActionWhy('amount', r, actor)
+                : t('report.act.amount_no'),
             }
           : null,
     });
@@ -156,7 +164,8 @@ export function reportSteps(
             quick: t('report.step.submit'),
             icon: 'send',
             why: actor.can.changeStatus
-              ? payFirstWhy(t, r, actor.taxpay && actor.payFirst)
+              ? shutActionWhy('submit', r, actor) ||
+                payFirstWhy(t, r, actor.taxpay && actor.payFirst)
               : t('report.menu.no_status'),
           }
         : null,

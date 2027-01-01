@@ -200,7 +200,7 @@ export async function runAiTool(
     result: AiLogEntry['result'],
     text: string,
     answer: AiLogAnswer,
-    more: Pick<AiLogEntry, 'rows' | 'open' | 'proposalId' | 'lineIds'> = {},
+    more: Pick<AiLogEntry, 'rows' | 'open' | 'proposalId' | 'lineIds'> & { section?: string } = {},
     secrets: readonly string[] = [],
   ) => {
     const adm = caller.isPlatformAdmin;
@@ -211,6 +211,7 @@ export async function runAiTool(
       answer: adm ? hiddenAnswer(answer, secrets, t) : answer,
       ms: Math.round(performance.now() - started),
       ...more,
+      section: more.section ?? base.section,
     });
     return { text, failed: result === 'refused' || result === 'error' };
   };
@@ -258,6 +259,7 @@ export async function runAiTool(
       open: out.open ?? null,
       proposalId: out.proposalId ?? null,
       lineIds: out.lineIds,
+      section: out.logSection,
     },
     out.secrets,
   );

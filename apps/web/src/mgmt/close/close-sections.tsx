@@ -7,7 +7,7 @@ import {
   formatSomWithUnit,
   lastDayOf,
 } from '@buhuchet/domain';
-import type { ClosingCard, ClosingTab, ClosingTabId } from '@buhuchet/shared';
+import type { ClosingCard, ClosingTab, ClosingTabId, FirmOp } from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
@@ -37,6 +37,7 @@ export interface SectionOpeners {
   task: (id: string) => void;
   kpi: (contractorId: string) => void;
   line: (line: ExpLine) => void;
+  op: (op: FirmOp) => void;
   move: () => void;
 }
 type ExpTab = Extract<ClosingTab, { tab: 'exp' }>;
@@ -395,6 +396,10 @@ function Rows({
             },
           }))}
           list={data.ops}
+          onOpen={(id) => {
+            const op = data.ops.rows.find((x) => x.id === id);
+            if (op) open.op(op);
+          }}
           empty={t('mac.ops.none')}
           onAll={onAll}
         />

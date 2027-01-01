@@ -7,6 +7,7 @@ import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useReportTaxBox } from '../kpi/kpi-tax-box';
 import { useErrorText, useT } from '../l10n/provider';
+import { useMonthShut } from '../mgmt/close/month-shut';
 import { amountFormOf, readAmount, withTaxFill, type AmountForm } from './report-amount';
 import { ReportCalcBox, useReportIpSelf } from './ip-self-box';
 import { reportSub } from './report-menu';
@@ -72,7 +73,10 @@ export function ReportSubmitDialog({
   });
   const { card } = fresh;
   const canUpload = useCanUpload(card);
-  const withAmount = reportHasAmount(card.act);
+  // Повторная сдача после отказа органа в закрытом месяце: сумма только показана (Н7а; прототип `mcSum`).
+  const shut = useMonthShut()('rep', card.superseded ? null : card.dueDate);
+  const sumShut = !!shut && reportHasAmount(card.act) && card.amount !== null;
+  const withAmount = reportHasAmount(card.act) && !sumShut;
   const tax = useReportTaxBox(card);
   const ips = useReportIpSelf(card);
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-82 — со строками по ставкам «Дополнительно» раскрыто сразу: итог у
@@ -91,7 +95,11 @@ export function ReportSubmitDialog({
     const read = withAmount ? readAmount(card.lineDefs, form, false) : null;
     const bad = read && amountErrors(t, read);
     if (bad) return setErrors(bad);
-    const problem = submitDialogProblem(card, read?.ok ? read.amount : undefined, picked.length);
+    const problem = submitDialogProblem(
+      card,
+      read?.ok ? read.amount : sumShut ? card.amount : undefined,
+      picked.length,
+    );
     if (problem === 'files') return setErrors({ files: t('err.report_file_required') });
     if (problem === 'amount') return setErrors({ amount: t('err.report_sum_required') });
     setBusy(true);
@@ -188,6 +196,20 @@ export function ReportSubmitDialog({
               />
             )}
           </Field>
+          {sumShut ? (
+            <Field id={`${id}-sum`} label={t('report.amount.field_due')} hint={shut}>
+              {(control) => (
+                <input
+                  {...control}
+                  type="text"
+                  readOnly
+                  data-report-sum-shut=""
+                  className={inputClass()}
+                  value={formatSom(card.amount ?? 0)}
+                />
+              )}
+            </Field>
+          ) : null}
           {withAmount ? (
             <AmountFields
               t={t}

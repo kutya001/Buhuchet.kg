@@ -42,7 +42,7 @@ export interface ClosingFacts {
   tasksLeft: number;
   tasksPending: number;
   /** Банковские счета без сверки на конец месяца или позже. */
-  unreconciled: readonly string[];
+  unreconciled: readonly { key: string; name: string }[];
   /** Оплаты месяца, у которых не указан счёт. */
   withoutAccount: number;
   /** Контрагенты с обязательными показателями, у которых месяц не заполнен. */
@@ -62,6 +62,8 @@ export interface ClosingCondition {
   date?: IsoDate;
   sheet?: ClosingSheetState;
   names?: string[];
+  /** Первый счёт без сверки: его и открывает «Сверить» (прототип `maRecDlg(un[0].id)`). */
+  account?: string;
 }
 
 export function closingConditions(f: ClosingFacts): ClosingCondition[] {
@@ -80,7 +82,8 @@ export function closingConditions(f: ClosingFacts): ClosingCondition[] {
       key: 'rec',
       ok: f.unreconciled.length === 0,
       date: lastDayOf(f.month),
-      names: [...f.unreconciled],
+      names: f.unreconciled.map((a) => a.name),
+      ...(f.unreconciled[0] && { account: f.unreconciled[0].key }),
     },
     { key: 'acc', ok: f.withoutAccount === 0, n: f.withoutAccount },
     f.kpiEmpty > 0 ? { key: 'kpi', ok: false, n: f.kpiEmpty } : null,
