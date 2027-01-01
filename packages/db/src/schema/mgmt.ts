@@ -109,7 +109,8 @@ export const firmCategories = pgTable(
     id: uuid('id').primaryKey().defaultRandom(),
     orgId: orgColumn(),
     name: text('name').notNull(),
-    code: text('code', { enum: FIRM_SYSTEM_CATEGORY_CODES }),
+    /** Служебные статьи; `bank` — обычная статья, на неё сама записывается комиссия за перевод. */
+    code: text('code', { enum: [...FIRM_SYSTEM_CATEGORY_CODES, 'bank'] }),
     hidden: boolean('hidden').notNull().default(false),
     sortOrder: integer('sort_order').notNull().default(0),
     ...authored(),
@@ -126,7 +127,7 @@ export const firmCategories = pgTable(
     ),
     check(
       'firm_categories_code_check',
-      sql`${t.code} is null or (${t.code} in (${codes(FIRM_SYSTEM_CATEGORY_CODES)}) and not ${t.hidden})`,
+      sql`${t.code} is null or ${t.code} = 'bank' or (${t.code} in (${codes(FIRM_SYSTEM_CATEGORY_CODES)}) and not ${t.hidden})`,
     ),
     orgIsolation('firm_categories_isolation', t.orgId),
   ],

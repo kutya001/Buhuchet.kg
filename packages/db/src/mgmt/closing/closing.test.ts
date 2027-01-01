@@ -40,7 +40,8 @@ import { monthStats } from './month-stats';
 
 const TODAY = '2026-12-10';
 // Тексты соседних потоков подключает основа: чего в словаре ещё нет — ключ.
-const t: ListTexts = (key, params) => formatText(UI_TEXTS[key]?.ru ?? key, params);
+const t = ((key: keyof typeof UI_TEXTS, params?: Record<string, string>) =>
+  formatText(UI_TEXTS[key]?.ru ?? key, params ?? {})) as ListTexts;
 const CTX = {
   today: TODAY,
   features: { tasks: true, indicators: false, reportConfirm: false },

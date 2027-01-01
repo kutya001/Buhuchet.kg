@@ -1,5 +1,5 @@
 import type { IsoDate } from '../../common/dates';
-import { addMonths, monthLabel, monthLabelGen, type YearMonth } from '../../common/months';
+import { addMonths, monthLabelGen, type YearMonth } from '../../common/months';
 import type { ReportStatus } from '../../reports/rules';
 import type { MonthSection } from '../constants';
 
@@ -12,18 +12,6 @@ import type { MonthSection } from '../constants';
 /** Раздел, который владелец открывает в закрытом месяце отдельно (прототип `MC_ACC`). */
 export type ClosingSection = MonthSection;
 
-/** Названия разделов: в тексте отказа, переключателях и истории документа. */
-export const CLOSING_SECTION_NAMES: Readonly<Record<ClosingSection, string>> = {
-  ops: 'Операции «Учёта»',
-  fin: 'Деньги клиентов',
-  fee: 'Обслуживание и услуги',
-  pay: 'Зарплата и бонусы',
-  rep: 'Отчёты',
-  task: 'Задачи',
-  kpi: 'Показатели',
-  cp: 'Контрагенты',
-};
-
 /** Закрытый месяц и разделы, открытые в нём владельцем. */
 export interface ClosedMonth {
   month: YearMonth;
@@ -34,32 +22,6 @@ export interface ClosedMonth {
 /** Закрыт ли раздел месяца. */
 export const sectionClosed = (c: ClosedMonth | undefined, section: ClosingSection): boolean =>
   !!c && !c.open.has(section);
-
-const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/**
- * «Ноябрь 2026 закрыт. Доступ к разделу «Отчёты» открывает владелец: «Учёт» → «Закрытие месяца»» (О5;
- * прототип `mcWhy`).
- */
-export const monthClosedText = (month: YearMonth, section: ClosingSection): string =>
-  `${cap(monthLabel(month))} закрыт. Доступ к разделу «${CLOSING_SECTION_NAMES[section].replace(/[«»]/g, '')}» открывает владелец: «Учёт» → «Закрытие месяца»`;
-
-/**
- * Запись относится к закрытому месяцу. API отвечает 409 `mgmt_month_closed`, бот и ИИ показывают тот же текст;
- * брошенная в транзакции, откатывает всё действие.
- */
-export class MonthClosedError extends Error {
-  readonly code = 'mgmt_month_closed';
-
-  constructor(
-    readonly section: ClosingSection,
-    readonly month: YearMonth,
-    text = monthClosedText(month, section),
-  ) {
-    super(text);
-    this.name = 'MonthClosedError';
-  }
-}
 
 /**
  * Отказ органа приходит и после закрытия: «Сдан» → «Требует исправления» и снова «Сдан» в закрытом месяце

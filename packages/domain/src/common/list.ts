@@ -651,6 +651,23 @@ export const GRID_KEYS = [
   'ai.log',
   'ai.orglog',
   'ai.mylog',
+  // «Управленческий учёт» (доработки 01.01.2027; прототип v229, списки `ma-…`).
+  'ma.ops',
+  'ma.debt',
+  'ma.cp',
+  'ma.docs',
+  'ma.pls',
+  'ma.outs',
+  'ma.ppl',
+  'ma.time',
+  'ma.flow',
+  'ma.pf',
+  'ma.plan',
+  'ma.cal',
+  'ma.close',
+  'ma.sup',
+  'ma.cats',
+  'ma.accs',
 ] as const;
 export type GridKey = (typeof GRID_KEYS)[number];
 

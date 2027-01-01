@@ -155,6 +155,8 @@ function seen(s: BellSight): SQL {
       when 'storage_check' then app.is_platform_admin()
       when 'ai_adm' then app.is_platform_admin()
       when 'dm_token' then ${s.owner}::boolean
+      -- «Учёт» выключили — строки ждут его включения (право строки — в need).
+      when 'ma' then exists (select 1 from ${orgSettings} where (${orgSettings.features} ->> 'mgmt') = 'true')
       -- Запрос администратору: администратору платформы — всегда, в организации — пока запрос виден (RLS).
       when 'request' then app.is_platform_admin() or exists (select 1 from ${dictChangeRequests}
         where ${dictChangeRequests.id}::text = b.target_id)

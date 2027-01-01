@@ -155,12 +155,11 @@ export function monthLock(tx: Tx): Promise<MonthLock> {
 /** Запись с датами `dates` в разделе `section`: месяц закрыт — `MonthClosedError`, транзакция откатывается. */
 export async function assertMonthOpen(
   tx: Tx,
-  o: {
-    section: ClosingSection;
-    dates: readonly (IsoDate | YearMonth | null | undefined)[];
-  },
+  o: { section: ClosingSection } & (
+    { dates: readonly (IsoDate | YearMonth | null | undefined)[] } | { month: YearMonth }
+  ),
 ): Promise<void> {
-  (await monthLock(tx)).assert(o.section, ...o.dates);
+  (await monthLock(tx)).assert(o.section, ...('month' in o ? [o.month] : o.dates));
 }
 
 /** Закрытие не дождалось начатых записей: повторить. */

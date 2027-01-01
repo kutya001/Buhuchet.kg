@@ -1,4 +1,5 @@
 import {
+  BELL_MA_TABS,
   BELL_REPORT_TABS,
   bellAgo,
   bellDayGroup,
@@ -44,6 +45,9 @@ const EVENT_ICON: Readonly<Record<string, IconName>> = {
   profile_ask: 'image',
   ai_prop: 'spark',
   ai_act: 'spark',
+  ma_slip: 'wallet',
+  ma_due: 'calendar',
+  ma_intern: 'users',
 };
 
 export function bellAgoText(t: Translate, ago: BellAgo): string {
@@ -201,6 +205,11 @@ export function bellGoOf(
         kind: 'href',
         href: `${tabHref('orgs', 'sites')}?part=${id === 'sites' ? 'sites' : 'cmp'}`,
       };
+    // «Управленческий учёт» (доработки 01.01.2027; прототип v229): вкладка модуля.
+    case 'ma':
+      return (BELL_MA_TABS as readonly string[]).includes(id)
+        ? { kind: 'href', href: tabHref('ma', id) }
+        : null;
     default:
       return null;
   }

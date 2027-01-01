@@ -27,8 +27,8 @@ const AI_RES={'Ответ':['green','check'],'Отказ':['red','ban'],'Оши�
 const aiPermName=p=>(PERMS.find(x=>x[0]===p)||[])[1]||p;
 const aiAskSee=(u,p)=>u.role==='owner'||((ROLES.find(r=>r.id===u.role)||{}).perms||[]).includes(p);
 
-/* Доступы: ORG.aiAcc = {all:{раздел:{r}}, <роль>:{…}}; нет записи — открыто. Своя настройка роли важнее прежней общей. Меняются в правах роли (aiRoleSave) */
-function aiAccOf(role,sec){const a=ORG.aiAcc||{},x=(a[role]||a.all||{})[sec]||{};return {r:x.r!==0}}
+/* Доступы: ORG.aiAcc = {all:{раздел:{r}}, <роль>:{…}}; нет записи — открыто. У разделов учёта фирмы (off) наоборот: нет записи — закрыто. Своя настройка роли важнее прежней общей. Меняются в правах роли (aiRoleSave) */
+function aiAccOf(role,sec){const a=ORG.aiAcc||{},x=(a[role]||a.all||{})[sec]||{};return {r:(AI_SM[sec]||{}).off?x.r===1:x.r!==0}}
 function aiAccSet(key,sec,on){const a=ORG.aiAcc=ORG.aiAcc||{};
   // Первая правка роли начинается с копии прежней общей настройки (all): до доработок 25.12.2026, ч. 2 её задавали сразу всем ролям
   if(!a[key])a[key]=structuredClone(a.all||{});const t=a[key],x=t[sec]=Object.assign({},t[sec]);x.r=on?1:0;
@@ -78,17 +78,17 @@ function aiLogGrid(host,scope,o={}){const per=scope!=='me';
     scope==='all'&&{key:'org',label:'Организация',type:'enum',w:200,val:aiLogOrg},
     per&&{key:'who',label:'Сотрудник',type:'enum',w:170,val:aiLogWho},
     {key:'ai',label:'Какой ИИ',type:'enum',w:110,val:x=>x.ai},
-    {key:'q',label:'Что запросил',type:'text',w:300,val:x=>x.q,html:x=>`<span class="strong">${esc(x.q)}</span>`},
+    {key:'q',label:'Что запросил',type:'text',w:300,val:x=>aiMaHid(x)?aiSecT(x.sec):x.q,html:x=>`<span class="strong">${esc(aiMaHid(x)?aiSecT(x.sec):x.q)}</span>`},
     {key:'res',label:'Итог',type:'enum',w:150,val:x=>x.res,html:x=>pill(x.res,AI_RES)},
     {key:'sec',label:'Раздел',type:'enum',w:190,val:x=>aiSecT(x.sec)},
     {key:'rows',label:'Строк',type:'int',w:85,num:true,val:x=>x.rows},
-    {key:'args',label:'Условия запроса',type:'text',w:260,hide:1,val:x=>x.args},
-    {key:'ans',label:'Ответ платформы',type:'text',w:360,hide:1,val:x=>aiAnsText(x.ans)}].filter(Boolean),
+    {key:'args',label:'Условия запроса',type:'text',w:260,hide:1,val:x=>aiMaHid(x)?AI_MA_HID:x.args},
+    {key:'ans',label:'Ответ платформы',type:'text',w:360,hide:1,val:x=>aiMaHid(x)?AI_MA_HID:aiAnsText(x.ans)}].filter(Boolean),
     rows:()=>aiLogRows(scope),title:'q',noun:['обращение','обращения','обращений'],sort:{key:'at',dir:-1},open:aiLogDlg,preset:o.preset,simulateLoad:o.fresh,
     empty:{icon:'history',title:'Обращений ещё нет',text:'Каждый запрос ИИ и ответ платформы появятся здесь сами'}})}
 function aiAnsHtml(a){if(!a)return '<span class="faint">—</span>';
   return `${a.t?`<p class="ai-p">${esc(a.t)}</p>`:''}${a.rows&&a.rows.length?`<div class="tbl-wrap"><table class="mini"><thead><tr>${a.head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${a.rows.map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`:''}${a.x?`<p class="ai-p">${esc(a.x)}</p>`:''}`}
-function aiLogDlg(x){const un=()=>aiUndoOf(x),op=x.open&&(x.org===ORG.id||x.uid==='admin')&&aiCanOpen(x.open);
+function aiLogDlg(x){if(aiMaHid(x))x=Object.assign({},x,{q:aiSecT(x.sec),args:AI_MA_HID,rows:null,ans:{t:AI_MA_HID},open:null,prop:null});const un=()=>aiUndoOf(x),op=x.open&&(x.org===ORG.id||x.uid==='admin')&&aiCanOpen(x.open);
   openModal({size:'mid',kb:'aiLog',live:true,render:()=>({title:'Обращение через ИИ',sub:esc(`${fmtDT(x.at)} · ${aiLogWho(x)}${isAdmin()?' · '+aiLogOrg(x):''}`),body:`
     <div class="box"><h3>Запрос</h3><div class="kv"><div><span class="k">Что запросил</span><span class="v">${esc(x.q)}</span></div><div><span class="k">Раздел</span><span class="v">${esc(aiSecT(x.sec))}</span></div><div><span class="k">Какой ИИ</span><span class="v">${esc(x.ai)}</span></div><div><span class="k">Итог</span><span class="v">${pill(x.res,AI_RES)}</span></div><div><span class="k">Условия</span><span class="v">${esc(x.args||'без условий')}</span></div><div><span class="k">Строк в ответе</span><span class="v">${x.rows==null?'—':x.rows}</span></div></div></div>
     <div class="box"><h3>Ответ платформы</h3>${aiAnsHtml(x.ans)}</div>
@@ -101,6 +101,7 @@ function aiCanOpen(o){const id=o.id;return o.k==='report'?!isAdmin()&&visReports
 function aiOpen(o){if(!aiCanOpen(o))return toast('Запись удалена или больше вам не доступна','alert',true);
   if(o.k==='report')return openReport(REPORTS.find(r=>r.id===o.id));if(o.k==='task')return openTask(TASKS.find(t=>t.id===o.id));if(o.k==='cp')return openCp(CPM[o.id],o.tab);
   if(o.k==='prop')return aiPropOpen(AI_PROPS.find(p=>p.id===o.id));
+  if(o.k==='maexp'){const e=MA.exps.find(x=>x.id===o.id&&!x.del);return e?maExpDlg({e}):toast('Расход удалён','alert',true)}
   if(o.k==='art'){const a=KB_ARTS.find(x=>x.id===o.id);return a&&kbArtDlg(a)}
   if(o.k==='ask')return reqForm('q',{v:{topic:reqClip(o.q,120),text:o.q}});
   if(o.k==='dmt'){const t=DM_TPL.find(x=>x.id===o.id);if(!t)return toast('Шаблон удалён','alert',true);MODALS.slice().forEach(m=>m.close());go('dm','tpl');return setTimeout(()=>o.dash?ddDesign(t):dmEdit(t),60)}
@@ -177,8 +178,8 @@ function aiConsentDlg(done,N=AI_NAME){const adm=isAdmin(),u=me();let fin=false;
   openModal({size:'mid',kb:'aiConsent',noMax:true,onClose(){if(!fin){fin=true;aiWrite({conn:'',sec:'',q:'Подключение ИИ',args:'Окно закрыто без ответа',ans:{t:'Доступ не выдан'},res:'Отказ'});done(false)}},render:()=>({title:`Разрешить ${N} доступ?`,sub:`Запрос пришёл из ${N}`,body:`${AIV.test?`<div class="note warn">${ic('alert')}<span><b>Тестовый стенд.</b> Данные здесь тестовые, ${N} увидит сервер «Buhuchet.kg ТЕСТ».</span></div>`:''}
     <div class="ai-who"><span class="ai-lg">${ic('spark')}</span><span class="ai-arr">${ic('right')}</span><span class="ai-lg bu">B</span><div class="grow"><b>${esc(u.fio)}</b><span class="hint">${adm?'Платформа Buhuchet.kg, режим администратора':esc(ORG.name)}</span></div></div>
     <div class="ai-two"><div class="box flat"><h3>${ic('check','sm')} ИИ сможет</h3><ul>${(adm?['Читать организации, учётные записи, отчёты, заявки, запросы, подписки, запуски, журнал Telegram с текстом','Предлагать ответы, заметки, черновики, правки справочников и статей, рассылку: решаете вы']:['Читать то, что видите вы, в пределах разрешённых разделов',(L=>L.length?`Предлагать и записывать, что открыл владелец: ${L.map(a=>a.t[0].toLowerCase()+a.t.slice(1)).join('; ')}`:'Изменять пока ничего: действия открывает владелец организации')(aiActsOf(u))]).map(x=>`<li>${x}</li>`).join('')}</ul></div>
-    <div class="box flat"><h3>${ic('ban','sm')} ИИ не сможет</h3><ul>${(adm?['Подтвердить оплату подписки, изменить цены, создать или заблокировать организацию','Сбросить пароль, завершить сеанс, сменить владельца, опубликовать новость или шаблон']:['Провести деньги, изменить права и настройки, удалить, убрать в архив','Получить пароли, коды, файлы и переписку']).map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
-    <div class="note warn">${ic('alert')}<span>Ответы попадут в ваш разговор на серверах ${N==='ChatGPT'?'OpenAI':'Anthropic'}: в них есть данные клиентов. Если к этому ${N} подключены почта или другие сервисы, Buhuchet.kg не видит, куда уйдёт ответ из чата.</span></div>
+    <div class="box flat"><h3>${ic('ban','sm')} ИИ не сможет</h3><ul>${(adm?['Подтвердить оплату подписки, изменить цены, создать или заблокировать организацию','Сбросить пароль, завершить сеанс, сменить владельца, опубликовать новость или шаблон']:['Провести деньги клиентов, изменить права и настройки, удалить, убрать в архив','Получить пароли, коды, файлы и переписку']).map(x=>`<li>${x}</li>`).join('')}</ul></div></div>
+    <div class="note warn">${ic('alert')}<span>Ответы попадут в ваш разговор на серверах ${N==='ChatGPT'?'OpenAI':'Anthropic'}: в них есть данные клиентов${!adm&&typeof aiSecWhy==='function'&&maOn()&&!aiSecWhy(u,'ma_p')?', а ещё зарплата сотрудников фирмы':''}. Если к этому ${N} подключены почта или другие сервисы, Buhuchet.kg не видит, куда уйдёт ответ из чата.</span></div>
     <div class="hint">Отключить можно в любой момент: ${adm?'«ИИ» → «Подключения»':'«Мой профиль» → «Мой ИИ»'}. Без запросов ${adm?AI_IDLE_ADM:AI_IDLE} дней доступ закроется сам.</div>`,
     foot:'<button class="btn ghost" id="ac-no">Отказать</button><button class="btn cta" id="ac-ok">Разрешить</button>',
     mount(el,m){$('#ac-no',el).onclick=()=>{fin=true;aiWrite({conn:'',sec:'',q:'Подключение ИИ',args:'Нажато «Отказать»',ans:{t:'Доступ не выдан'},res:'Отказ'});m.close();refreshAll();done(false)};

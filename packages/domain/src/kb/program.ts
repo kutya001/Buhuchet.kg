@@ -106,6 +106,7 @@ export const KB_GROUP_FEATURES: Readonly<Record<string, Feature>> = {
   projects: 'projects',
   kpi: 'indicators',
   files: 'files',
+  ma: 'mgmt',
 };
 
 function isFeature(value: string, access: KbAccess): boolean {

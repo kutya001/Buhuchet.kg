@@ -99,6 +99,7 @@ function kTaxBind(el,id,r){const box=el.querySelector(`[data-ktx="${id}"]`);if(!
   const bind=()=>{$$('.ktx-in',box).forEach(x=>{x.addEventListener('focus',()=>x.select());x.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();x.blur()}});
       x.addEventListener('change',()=>{const i=IND.find(y=>y.id===x.dataset.ktxi),m=x.dataset.m;const v=kParse(i,x.value);
         if(Number.isNaN(v)){toast(`«${x.value}» — не число`,'alert',true);const o=kVal(c.id,i.id,m);x.value=o?kNum(i,o.v):'';return}
+        if(mcNo(mcKpi(kVal(c.id,i.id,m),m))){const o=kVal(c.id,i.id,m);x.value=kNum(i,o.v);return}
         if(kSet(c,i,m,v)){kLiveBadges();toast(`«${i.name}», ${ymLabel(m)}: записано в показатели`,'gauge')}setTimeout(redraw,0)})});
     $$('[data-ktx-on]',box).forEach(b=>b.onclick=()=>{const i=IND.find(y=>y.id===b.dataset.ktxOn);if(kSetOn(i,c,true)){if(ms[0]<kStart(i,c)){i.from[c.id]=ms[0]<ym(TODAY)?ms[0]:ym(TODAY);kResync()}toast(`«${i.name}»: ведётся у ${c.name}`,'gauge')}redraw()});
     $$('[data-ips-chk]',box).forEach(x=>x.onchange=()=>{IPS_CHK[r.id]=x.checked;redraw()});

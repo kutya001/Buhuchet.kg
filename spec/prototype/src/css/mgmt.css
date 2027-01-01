@@ -1,0 +1,335 @@
+/* Управленческий учёт и зарплата (доработки 01.01.2027) */
+.ma-top{align-items:center}
+#ma-r,#ma-x{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ma-segr{align-items:center;gap:8px;flex-wrap:wrap}
+.ma-segr .ma-scr{flex:0 1 auto;min-width:0;overflow:visible}
+.ma-segr .ma-scr .seg{flex-wrap:wrap;overflow:visible}
+.ma-segr .seg{max-width:100%;overflow-x:auto;scrollbar-width:none}
+.ma-segr .seg::-webkit-scrollbar{display:none}
+.ma-segr .seg button{white-space:nowrap;flex:none}
+.ma-msel{width:auto;min-width:160px}
+/* Условия закрытия месяца */
+.ma-sl{display:flex;gap:6px;flex-wrap:wrap}
+.ma-s{display:inline-flex;align-items:center;gap:7px;padding:6px 11px 6px 7px;border:1px solid var(--border);border-radius:999px;background:var(--raised);color:var(--muted);font-size:12.5px;cursor:pointer;transition:background var(--t-fast),border-color var(--t-fast)}
+.ma-s:hover{background:var(--btn-hover);border-color:var(--border-strong)}
+.ma-s i{font-style:normal;font-size:11px;font-weight:650;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;background:var(--label-bg);color:var(--label);flex:none}
+.ma-s.ok i{background:var(--green-bg);color:var(--green)}
+.ma-s.on{border-color:var(--accent);color:var(--text);font-weight:600}
+.ma-s.on i{background:var(--accent);color:var(--on-accent)}
+/* Счета фирмы */
+.ma-accs{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
+.ma-acc{border:1px solid var(--border);border-radius:var(--r-m);padding:11px 12px;background:var(--raised);display:flex;flex-direction:column;gap:8px;min-width:0}
+.ma-b{font-size:19px;font-weight:650}
+/* Итоги строкой: слева название, справа сумма */
+.ma-t{display:flex;justify-content:space-between;gap:14px;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--border)}
+.ma-t:last-of-type{border-bottom:0}
+.ma-t b{white-space:nowrap}
+.ma-t.sum{font-size:15px;font-weight:650;border-top:1px solid var(--border-strong);border-bottom:0;margin-top:2px;padding-top:8px}
+.ma-t.red b{color:var(--red)}
+.ma-t.green b{color:var(--green)}
+/* Таблицы отчётов и ведомость */
+.ma-scr{overflow-x:auto}
+.ma-rt td,.ma-rt th,.ma-sh td,.ma-sh th{white-space:nowrap}
+.ma-rt td:first-child,.ma-sh td:first-child{white-space:normal;min-width:170px}
+.ma-rt tr.clk:hover td{background:var(--row-hover)}
+.ma-sub td{font-weight:650;border-top:1px solid var(--border-strong);background:var(--pane-alt)}
+.ma-b1 td{font-weight:700;border-top:1px solid var(--border-strong)}
+.ma-sh tfoot td,.ma-sh tr:last-child td{font-weight:600}
+.ma-acc.cl{background:var(--yellow-bg);border-style:dashed}
+.ma-ait{width:100%}
+.ma-ait td:not(:first-child){white-space:nowrap}
+.ma-why{display:flex;flex-direction:column}
+.ma-l{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:7px 0;border-bottom:1px solid var(--border)}
+.ma-l:last-child{border-bottom:0}
+.ma-l>b{white-space:nowrap}
+.ma-det{margin-top:8px}
+.ma-det>summary{display:flex;gap:10px;justify-content:space-between;cursor:pointer;color:var(--link);font-weight:550;padding:6px 0}
+.ma-c2{align-items:start}
+.ma-3{display:grid;max-width:420px}
+/* План расходов */
+.ma-pl{display:grid;gap:10px}
+.ma-pp{display:grid;gap:5px}
+.ma-pp .bar i.over{background:var(--red)}
+/* Методы начисления */
+.ma-met{border:1px solid var(--border);border-radius:var(--r-m);padding:10px 12px;background:var(--raised);display:grid;gap:8px;margin-bottom:8px}
+.ma-met.on{border-color:var(--accent)}
+.ma-due,.ma-go{cursor:pointer}
+button.ma-go{width:100%;border:0;border-bottom:1px solid var(--border);background:none;color:inherit;font:inherit;text-align:left}
+button.ma-go:last-child{border-bottom:0}
+button.ma-go:hover{background:var(--row-hover)}
+button.ma-go span.t2,button.ma-go b.t1{display:block;white-space:normal}
+.ma-wz{display:flex;gap:6px;margin-bottom:12px;align-items:center}
+.ma-wz button{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:var(--raised);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;display:grid;place-items:center;flex:none;padding:0}
+.ma-wz .ok{background:var(--green-bg);color:var(--green);border-color:transparent}
+.ma-wz .on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.ma-wr{white-space:normal}
+.ma-wrap{flex-wrap:wrap;gap:6px}
+.ma-in{min-width:0}
+@media(max-width:767px){
+  .ma-top .hint{flex-basis:100%}
+  .ma-sl{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -4px;padding:0 4px}
+  .ma-sl::-webkit-scrollbar{display:none}
+  .ma-s{flex:none;min-height:44px}
+  .ma-accs{grid-template-columns:1fr}
+  .ma-segr .grow{display:none}
+  .ma-segr .ma-scr{flex-basis:100%;overflow-x:auto;scrollbar-width:none}
+  .ma-segr .ma-scr .seg{flex-wrap:nowrap;max-width:none;width:max-content}
+  .ma-msel{width:100%}
+  .ma-ait td,.ma-ait th{padding:7px 3px;font-size:11.5px}
+  .ma-ait th{font-size:10px}
+  .ma-due{flex-wrap:wrap}
+  .ma-due>.grow{flex:1 1 calc(100% - 64px)}
+  .ma-due>b{margin-left:auto}
+  .ma-due .t1{white-space:normal}
+}
+/* Итог ведомости на телефоне — такой же карточкой, как строки */
+@media(max-width:767px){
+  table.ma-sh>tfoot{display:block;width:100%}
+  table.ma-sh>tfoot>tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;padding:10px 12px;margin-top:8px;border:1px solid var(--border);border-radius:var(--r-m)}
+  table.ma-sh>tfoot>tr>td{display:block;padding:0!important;border:0!important;text-align:left!important}
+  table.ma-sh>tfoot>tr>td:first-child{grid-column:1/-1}
+  table.ma-sh>tfoot>tr>td[data-l]::before{content:attr(data-l);display:block;font-size:12px;font-weight:600;color:var(--muted)}
+}
+.mc-c{cursor:default}
+.mc-c .t1,.mc-c .t2{white-space:normal;overflow:visible}
+label.mc-c{cursor:pointer}
+.mc-cs{gap:0}
+.mc-s{display:flex;flex-direction:column;gap:14px;min-width:0}
+.mc-s .box>.btn{align-self:flex-start}
+@media(max-width:767px){.mc-c{flex-wrap:wrap}.mc-c>.grow{flex:1 1 calc(100% - 64px)}.mc-c>.btn{margin-left:auto}}
+/* ═════ Версия 230: новый интерфейс ═════ */
+:root{--ma-in:#1a6fa8;--ma-out:#b5541c}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--ma-in:#3d9fd6;--ma-out:#d27a35}}
+:root[data-theme="dark"]{--ma-in:#3d9fd6;--ma-out:#d27a35}
+.ma-top{flex-wrap:wrap;gap:8px}
+.ma-top .ma-scr{min-width:0;max-width:100%}
+.ma-top .seg{overflow-x:auto;scrollbar-width:none;max-width:100%}
+.ma-top .seg button,.ma-segr .seg button{white-space:nowrap;flex:none}
+.ma-asof{color:var(--muted)}
+#ma-c,#ma-p{display:flex;flex-direction:column;gap:14px;min-width:0}
+.orange{color:var(--orange)}
+/* Главное */
+.ma-tot{display:flex;flex-direction:column;gap:4px;justify-content:center;min-width:0}
+.ma-tot>span:first-child{color:var(--muted);font-weight:550}
+button.ma-acc{color:inherit;font:inherit;text-align:left;cursor:pointer;transition:border-color var(--t-fast)}
+button.ma-acc:hover{border-color:var(--border-strong)}
+.ma-acc .grow{display:flex;flex-direction:column;min-width:0}
+.ma-acc .grow b,.ma-acc .grow .hint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ma-b small{font-size:13px;font-weight:500;color:var(--muted)}
+.ma-io{display:flex;gap:10px;flex-wrap:wrap;font-size:12.5px}
+.ma-ln{width:100%;height:28px;display:block}
+.ma-ln path{fill:none;stroke:var(--ma-in);stroke-width:2;vector-effect:non-scaling-stroke;stroke-linejoin:round}
+.ma-step1{display:flex;align-items:center;gap:12px;padding:11px 14px;border:1px solid var(--border);border-radius:var(--r-m);background:var(--raised);color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ma-step1:hover{border-color:var(--border-strong)}
+.ma-step1 .grow{display:flex;flex-direction:column}
+/* График столбиками */
+.ma-leg{display:flex;gap:16px;font-size:12.5px;color:var(--muted)}
+.ma-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.ma-leg .in,.ma-cb .in{background:var(--ma-in)}
+.ma-leg .out,.ma-cb .out{background:var(--ma-out)}
+.ma-ch{display:grid;grid-template-columns:52px minmax(0,1fr);grid-template-rows:170px auto;gap:6px 8px;margin-top:6px}
+.ma-cy{position:relative;font-size:11.5px;color:var(--muted)}
+.ma-cy span{position:absolute;right:0;transform:translateY(50%);white-space:nowrap}
+.ma-cp{position:relative;display:flex;border-bottom:1px solid var(--border-strong)}
+.ma-cp>i{position:absolute;left:0;right:0;height:1px;background:var(--border);opacity:.7}
+.ma-cb{position:relative;flex:1 1 0;display:flex;align-items:flex-end;justify-content:center;gap:2px;height:100%;padding:0;border:0;background:none;cursor:pointer;min-width:0}
+.ma-cb:hover{background:var(--row-hover)}
+.ma-cb b{width:min(18px,34%);border-radius:4px 4px 0 0;display:block}
+.ma-cx{grid-column:2;display:flex;font-size:11.5px;color:var(--muted)}
+.ma-cx span{flex:1 1 0;text-align:center}
+/* Строки операций и плана */
+.ma-am{white-space:nowrap}
+.ma-due .t1{overflow:hidden;text-overflow:ellipsis}
+.ma-skip{opacity:.6}
+.ma-sec{display:flex;align-items:baseline;gap:8px;margin-top:10px;font-weight:600;flex-wrap:wrap}
+.ma-sec:first-of-type{margin-top:0}
+.ma-sec>span:first-child{flex:none}
+.ma-sec b{margin-left:auto}
+.ma-fold>summary{display:flex;align-items:center;gap:10px;padding:9px 4px;cursor:pointer;list-style:none}
+.ma-fold>summary::-webkit-details-marker{display:none}
+.ma-fold>summary .grow{display:flex;flex-direction:column;min-width:0}
+.ma-fold>summary>.ic:last-child{transition:transform var(--t-fast)}
+.ma-fold[open]>summary>.ic:last-child{transform:rotate(180deg)}
+.ma-c2x{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;align-items:start}
+/* Операции: срезы */
+.ma-chips{display:flex;gap:6px;flex-wrap:wrap}
+.ma-chips>button{padding:5px 11px;border:1px solid var(--border);border-radius:999px;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;white-space:nowrap}
+.ma-chips>button:hover:not(:disabled){border-color:var(--border-strong);color:var(--text)}
+.ma-chips>button.on{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.ma-chips>button:disabled{opacity:.4;cursor:default}
+.ma-chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;margin:2px 10px 2px 0;cursor:pointer}
+.ma-ty{display:flex;gap:6px 12px;align-items:baseline;flex-wrap:wrap;padding:2px 2px}
+.ma-ty>span{color:var(--muted)}
+.ma-ty>b{font-size:16px;margin-right:8px;white-space:nowrap}
+/* Календарь */
+.ma-nav{display:inline-flex;align-items:center;gap:8px}
+.ma-nav b{min-width:112px;text-align:center}
+.ma-year{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ma-mc{display:flex;flex-direction:column;gap:3px;padding:12px;border:1px solid var(--border);border-radius:var(--r-m);background:var(--raised);color:inherit;font:inherit;text-align:left;cursor:pointer;min-width:0}
+.ma-mc:hover:not(:disabled){border-color:var(--border-strong)}
+.ma-mc.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.ma-mc:disabled{opacity:.5;cursor:default}
+.ma-mc>.tnum{font-size:16px;font-weight:600}
+.ma-mh{display:flex;justify-content:space-between;align-items:center;gap:6px;min-height:22px}
+.ma-mon{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.ma-dw{text-align:center;color:var(--muted);font-size:12px;font-weight:600}
+.ma-dc{display:flex;flex-direction:column;gap:1px;min-height:92px;padding:7px 8px;border:1px solid var(--border);border-radius:var(--r-s,8px);background:var(--raised);color:inherit;font:inherit;font-size:12.5px;text-align:left;cursor:pointer;min-width:0;overflow:hidden}
+.ma-dc.no{visibility:hidden}
+.ma-dc.off{background:var(--pane-alt)}
+.ma-dc.now .ma-dn b{background:var(--accent);color:var(--on-accent);border-radius:999px;padding:0 7px}
+.ma-dc.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.ma-dc:hover{border-color:var(--border-strong)}
+.ma-dc .tnum{font-weight:600}
+.ma-dn{display:flex;align-items:center;gap:5px;color:var(--muted)}
+.ma-dn b{color:var(--text)}
+.ma-dn .ic{color:var(--green)}
+.ma-dt{color:var(--muted);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ma-3x{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.ma-3x div{display:flex;flex-direction:column}
+.ma-3x span{color:var(--muted);font-size:12.5px}
+.ma-3x b{font-size:18px}
+.ma-dir{width:max-content;margin-bottom:10px}
+/* Долги */
+/* Табель */
+.ma-tw{overflow-x:auto}
+.ma-tab{border-collapse:separate;border-spacing:0;font-size:12.5px;width:100%}
+.ma-tab th,.ma-tab td{padding:0;text-align:center;border-bottom:1px solid var(--border)}
+.ma-tab th b{display:block;font-weight:600}
+.ma-tab th span{font-size:10.5px;color:var(--muted);font-weight:500}
+.ma-tab th.off,.ma-tab td.off{background:var(--pane-alt);color:var(--muted)}
+.ma-tab th.now b{color:var(--accent)}
+.ma-tab th:first-child,.ma-tab td:first-child{position:sticky;left:0;z-index:1;background:var(--raised);text-align:left;padding:6px 10px 6px 2px;white-space:nowrap}
+.ma-tab td button{width:100%;min-width:26px;height:34px;padding:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
+.ma-tab td button:disabled{cursor:default}
+.ma-tab td button:hover:not(:disabled){background:var(--row-hover)}
+.ma-tab td.num{padding:0 8px;font-weight:600}
+.ma-tab .ed,.ma-tl .ed{background:var(--purple-bg);color:var(--purple);font-weight:650}
+.ma-tab .blue,.ma-tl .blue{background:var(--blue-bg);color:var(--blue)}
+.ma-tab .yellow,.ma-tl .yellow{background:var(--yellow-bg);color:var(--yellow)}
+.ma-tab .gray,.ma-tl .gray{background:var(--label-bg);color:var(--label)}
+.ma-tl{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}
+.ma-tl i{font-style:normal;display:inline-grid;place-items:center;min-width:22px;height:20px;border-radius:4px;border:1px solid var(--border);margin-right:6px;font-size:11.5px}
+/* Отчёты по зарплате */
+.ma-eb{display:flex;gap:8px;height:96px;align-items:flex-end}
+.ma-eb div{flex:0 1 46px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;font-size:11.5px;color:var(--muted)}
+.ma-eb i{width:22px;border-radius:4px 4px 0 0;background:var(--ma-in);flex:none;max-height:calc(100% - 20px)}
+.ma-slip{max-width:640px;display:flex;flex-direction:column;gap:10px}
+.ma-slip h3{margin:0}
+.ma-dt1{font-size:15px}
+.ma-set{align-items:flex-start}
+.ma-next{align-items:center}
+.ma-sh td .ma-wr{max-width:360px}
+@media(max-width:1100px){.ma-c2x{grid-template-columns:minmax(0,1fr)}.ma-year{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:767px){
+  .ma-top .grow{display:none}
+  .ma-top .ma-scr{flex-basis:100%;overflow-x:auto;scrollbar-width:none}
+  .ma-year{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .ma-mc{padding:10px}
+  .ma-mc>.tnum{font-size:14.5px}
+  .ma-mon{gap:3px}
+  .ma-dc{min-height:60px;padding:4px 3px;font-size:10.5px;gap:0}
+  .ma-dn{font-size:12px;gap:3px}
+  .ma-dc .tnum{white-space:nowrap;letter-spacing:-.03em}
+  .ma-nav{width:100%;justify-content:space-between}
+  .ma-ch{grid-template-columns:44px minmax(0,1fr)}
+  .ma-nom{display:none!important}
+  .ma-in1,.ma-out1{flex:1}
+  .ma-tab td button{min-width:32px;height:40px}
+}
+@media(min-width:900px){.cols2.ma-eq{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ma-accs{grid-template-columns:repeat(auto-fit,minmax(205px,1fr))}
+.ma-kp{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ma-k{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--r-m);background:var(--raised);color:inherit;font:inherit;text-align:left;min-width:0}
+button.ma-k{cursor:pointer}
+button.ma-k:hover{border-color:var(--border-strong)}
+.ma-k span{color:var(--muted);font-size:13px}
+.ma-k b{font-size:21px}
+.ma-k small{color:var(--muted);font-size:12px}
+.ma-sm .pill,.ma-sm [data-mplm]{display:none}
+.ma-step1 .grow,#ma-p .note .grow{flex:1}
+.ma-sh tbody tr:last-child td{font-weight:400}
+.ma-sh tbody tr:last-child td.strong{font-weight:650}
+.ma-tab td button{min-width:21px}
+.ma-tab td:first-child{max-width:118px;overflow:hidden;text-overflow:ellipsis}
+.ma-tab td.num{padding:0 6px}
+@media(max-width:767px){.ma-kp{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ma-tab td button{min-width:32px}}
+@media(max-width:767px){#ma-c .mini th,#ma-c .mini td{padding-left:4px;padding-right:4px;font-size:12px}}
+@media(max-width:767px){.li.ma-due[data-mop]{flex-wrap:nowrap}.ma-due[data-mop] .ma-am{flex:none}}
+/* v229: табель с выделением, ведомость на выплату, карточка «Оплата труда» */
+#mt-sk:empty{display:none}
+.ma-tab td[data-sr]{min-width:22px;height:34px;padding:0 2px}
+.ma-tab .ex-in{text-align:center;padding:0;min-height:30px}
+.ma-tp{position:sticky;top:0;z-index:3;display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:2px 0 8px;background:var(--raised)}
+.ma-tp>span{min-width:104px;color:var(--muted);font-size:13px}
+.ma-tp i{font-style:normal;font-weight:650;border-radius:4px;padding:0 5px}
+.ma-tp .blue{background:var(--blue-bg);color:var(--blue)}.ma-tp .yellow{background:var(--yellow-bg);color:var(--yellow)}.ma-tp .gray{background:var(--label-bg);color:var(--label)}
+.ma-plf{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.ma-plr{cursor:default}.ma-plr.done{cursor:pointer}
+.ma-plr .ma-in{width:140px;flex:none}
+.ma-plt{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;padding-top:6px}
+.ma-plt b{font-size:17px}
+.ma-e1{width:36px}
+.ma-fix{border-color:var(--yellow)}
+.ma-dh{display:block;margin:-2px 0 10px}
+.ma-crd{display:flex;flex-direction:column;gap:12px}
+.ma-crd>*{margin:0}
+.ma-cc{align-items:start}
+.ma-ml{display:flex;flex-direction:column}
+.ma-mt{display:flex;flex-direction:column;gap:8px;padding:10px 0;border-top:1px solid var(--border)}
+.ma-mt:first-child{border-top:0;padding-top:0}
+.ma-mt label{display:flex;gap:10px;align-items:center;cursor:pointer}
+.ma-mt .grow{display:flex;flex-direction:column}
+.ma-mt .fld{padding-left:48px}
+.ma-mt .fld .row{flex-wrap:nowrap}
+.ma-mt .fld .inp{max-width:170px}
+.ma-sv{position:sticky;bottom:0;z-index:4;display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:10px 14px;border:1px solid var(--accent);border-radius:var(--r-m);background:var(--raised)}
+.ma-sv[hidden]{display:none}
+@media(max-width:767px){.ma-sv .hint{display:none}.ma-tab td[data-sr]{min-width:34px;height:40px}.ma-tp{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}.ma-tp>*{flex:none}.ma-tp>span{min-width:0}.ma-plr .ma-in{width:112px}.ma-plt .btn{width:100%}.ma-sv .btn{flex:1}.ma-mt .fld{padding-left:0}}
+.ma-tab td.num,.ma-tab th:nth-last-child(-n+2){padding-left:8px;text-align:right}
+/* v229: общий стиль — карточки, шапка документа в окне */
+.ma-p4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.ma-hg{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px}
+.ma-hg>div{display:flex;flex-direction:column;gap:5px;align-items:flex-start;min-width:0}
+.ma-hg>div>span:first-child{color:var(--muted);font-size:12.5px}
+.ma-hg .inp{width:100%}
+@media(max-width:1100px){.ma-p4{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:767px){.ma-p4{gap:8px}.ma-p4 .plate{padding:10px 12px;gap:4px}.ma-hg{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ma-p4 .plate{flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:7px;padding:12px 14px 13px}
+.ma-p4 .plate .pl-top{flex:none;min-width:0}
+.ma-p4 .plate .pl-val{font-size:23px;margin:0;text-align:left}
+.ma-p4 .plate .pl-sub{position:static;width:auto;height:auto;clip:auto;white-space:normal;line-height:1.35}
+@media(max-width:767px){.ma-p4 .plate{padding:10px 12px}.ma-p4 .plate .pl-val{font-size:18px}.ma-p4 .plate .pl-dot{display:none}.ma-p4 .plate .pl-top{font-size:12px;line-height:1.25}}
+/* Отчёты: строка периода, формула карточками, строки с полосой */
+.ma-rh{align-items:center;gap:8px 10px;flex-wrap:wrap}
+.ma-msel[data-pery]{width:92px;min-width:0}.ma-msel[data-perm]{width:132px;min-width:0}
+.ma-l b{text-align:right}
+.note:has(>[data-mnp]){align-items:center}
+@media(min-width:768px){.ma-2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.ma-rq{font-weight:600}
+.ma-fx{display:flex;align-items:stretch;gap:10px}
+.ma-fx>div{flex:1 1 0;min-width:0;border:1px solid var(--border);border-radius:var(--r-l);background:var(--raised);padding:10px 14px;display:flex;flex-direction:column;gap:3px}
+.ma-fx>i{align-self:center;font-style:normal;font-size:20px;color:var(--muted)}
+.ma-fx span{font-size:12.5px;color:var(--muted);font-weight:600}
+.ma-fx b{font-size:21px;font-weight:700;white-space:nowrap}
+.ma-fx b small{font-size:12px;font-weight:500;color:var(--muted)}
+.ma-fx em{font-style:normal;font-size:12px;color:var(--muted)}
+.ma-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+.ma-lns{display:flex;flex-direction:column}
+.ma-l{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(40px,1fr) 88px 40px;align-items:center;gap:10px;padding:6px 4px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.ma-l:hover{background:var(--row-hover)}
+.ma-l u{display:block;height:8px;border-radius:4px;background:var(--pane-alt);overflow:hidden}
+.ma-l u i{display:block;height:100%;border-radius:4px}
+.ma-l u i.in{background:var(--ma-in)}.ma-l u i.out{background:var(--ma-out)}
+.ma-l small{color:var(--muted);text-align:right}
+.ma-plt2 td .bar{height:5px;margin-top:5px;max-width:260px}.ma-plt2 .bar i.over{background:var(--red)}
+.ma-plt2 tbody tr.clk{cursor:pointer}
+.ma-big2{font-size:26px;font-weight:700}.ma-big2 small{font-size:13px;color:var(--muted);font-weight:500}
+.ma-how{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:7px;line-height:1.45}
+@media(max-width:767px){.ma-fx{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ma-fx>i{display:none}.ma-fx.n3>div:last-child,.ma-fx.n1>div{grid-column:1/-1}.ma-fx>div{padding:9px 12px}.ma-fx b{font-size:18px}.ma-msel[data-pery],.ma-msel[data-perm]{width:auto;flex:1 1 40%}.ma-rq{flex-basis:100%}.ma-l{grid-template-columns:minmax(0,1fr) auto 36px;min-height:40px}.ma-l u{grid-column:1/-1;grid-row:2}}
+#mr-em{max-width:215px}@media(max-width:767px){#mr-em{max-width:none}}
+/* Доступ к разделам закрытого месяца */
+.mc-ac{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 20px;margin-bottom:8px}
+.mc-ac .check-row{align-items:center;padding:6px 8px;border-radius:8px}
+.mc-ac .check-row.on{background:var(--yellow-bg,rgba(200,150,0,.1))}
+@media(max-width:767px){.mc-ac{grid-template-columns:1fr}}
+.ma-h3{margin:14px 0 8px}

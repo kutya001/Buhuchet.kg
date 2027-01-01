@@ -34,7 +34,7 @@ CREATE TABLE "firm_categories" (
 	"version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "firm_categories_id_org_unique" UNIQUE("id","org_id"),
 	CONSTRAINT "firm_categories_name_check" CHECK (char_length(btrim("firm_categories"."name")) > 0 and char_length("firm_categories"."name") <= 60),
-	CONSTRAINT "firm_categories_code_check" CHECK ("firm_categories"."code" is null or ("firm_categories"."code" in ('pay', 'paytax', 'intern', 'bonus') and not "firm_categories"."hidden"))
+	CONSTRAINT "firm_categories_code_check" CHECK ("firm_categories"."code" is null or "firm_categories"."code" = 'bank' or ("firm_categories"."code" in ('pay', 'paytax', 'intern', 'bonus') and not "firm_categories"."hidden"))
 );
 --> statement-breakpoint
 ALTER TABLE "firm_categories" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
@@ -457,6 +457,7 @@ CREATE TABLE "pay_sheet_rows" (
 	"cost" bigint NOT NULL,
 	"deduction" bigint NOT NULL,
 	"average" bigint DEFAULT 0 NOT NULL,
+	"average_applied" boolean DEFAULT false NOT NULL,
 	"tax_base" bigint DEFAULT 0 NOT NULL,
 	"sick" bigint DEFAULT 0 NOT NULL,
 	"sort_order" integer DEFAULT 0 NOT NULL,
@@ -477,6 +478,7 @@ CREATE TABLE "pay_sheets" (
 	"approved_by" uuid,
 	"approved_at" timestamp with time zone,
 	"config" jsonb DEFAULT '{}'::jsonb NOT NULL,
+	"rates" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"fix_at" timestamp with time zone,
 	"fix_by" uuid,
 	"fix_reason" text,
@@ -490,7 +492,7 @@ CREATE TABLE "pay_sheets" (
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"version" integer DEFAULT 1 NOT NULL,
 	CONSTRAINT "pay_sheets_id_org_unique" UNIQUE("id","org_id"),
-	CONSTRAINT "pay_sheets_check" CHECK ("pay_sheets"."month" = date_trunc('month', "pay_sheets"."month")::date and "pay_sheets"."status" in ('draft', 'ok') and ("pay_sheets"."status" = 'ok') = ("pay_sheets"."approved_at" is not null) and ("pay_sheets"."fix_at" is null or "pay_sheets"."status" = 'ok') and ("pay_sheets"."fix_at" is null) = ("pay_sheets"."fix_reason" is null) and char_length(coalesce("pay_sheets"."fix_reason", '')) <= 500 and jsonb_typeof("pay_sheets"."config") = 'object'),
+	CONSTRAINT "pay_sheets_check" CHECK ("pay_sheets"."month" = date_trunc('month', "pay_sheets"."month")::date and "pay_sheets"."status" in ('draft', 'ok') and ("pay_sheets"."status" = 'ok') = ("pay_sheets"."approved_at" is not null) and ("pay_sheets"."fix_at" is null or "pay_sheets"."status" = 'ok') and ("pay_sheets"."fix_at" is null) = ("pay_sheets"."fix_reason" is null) and char_length(coalesce("pay_sheets"."fix_reason", '')) <= 500 and jsonb_typeof("pay_sheets"."config") = 'object' and jsonb_typeof("pay_sheets"."rates") = 'object'),
 	CONSTRAINT "pay_sheets_delete_check" CHECK (("pay_sheets"."deleted_at" is null) = ("pay_sheets"."deleted_by" is null) and ("pay_sheets"."deleted_at" is null) = ("pay_sheets"."delete_reason" is null) and char_length(coalesce("pay_sheets"."delete_reason", '')) <= 500)
 );
 --> statement-breakpoint
@@ -664,6 +666,7 @@ CREATE TABLE "month_closings" (
 );
 --> statement-breakpoint
 ALTER TABLE "month_closings" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "telegram_outbox" DROP CONSTRAINT "telegram_outbox_kind_check";--> statement-breakpoint
 ALTER TABLE "avg_wages" DROP CONSTRAINT "avg_wages_amount_check";--> statement-breakpoint
 ALTER TABLE "avg_wages" ADD COLUMN "full_amount" bigint;--> statement-breakpoint
 ALTER TABLE "bonus_writeoffs" ADD COLUMN "account_kind" text;--> statement-breakpoint
@@ -857,6 +860,7 @@ CREATE INDEX "pay_withholdings_org_idx" ON "pay_withholdings" USING btree ("org_
 CREATE INDEX "contractor_responsible_log_org_idx" ON "contractor_responsible_log" USING btree ("org_id","employee_id");--> statement-breakpoint
 CREATE INDEX "contractor_responsible_log_previous_idx" ON "contractor_responsible_log" USING btree ("previous_employee_id");--> statement-breakpoint
 CREATE INDEX "month_closing_events_closing_idx" ON "month_closing_events" USING btree ("closing_id","created_at");--> statement-breakpoint
+ALTER TABLE "telegram_outbox" ADD CONSTRAINT "telegram_outbox_kind_check" CHECK ("telegram_outbox"."kind" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint', 'site_appeal', 'site_appeal_rep', 'cp_msg', 'ai_admin', 'owner_changed', 'handover', 'stand_in', 'info_change', 'contract_end', 'ma_slip', 'ma_due', 'ma_intern'));--> statement-breakpoint
 ALTER TABLE "avg_wages" ADD CONSTRAINT "avg_wages_amount_check" CHECK (("avg_wages"."amount" is null or ("avg_wages"."amount" > 0 and "avg_wages"."amount" % 100 = 0)) and ("avg_wages"."full_amount" is null or ("avg_wages"."full_amount" > 0 and "avg_wages"."full_amount" % 100 = 0)));--> statement-breakpoint
 ALTER TABLE "bonus_writeoffs" ADD CONSTRAINT "bonus_writeoffs_account_check" CHECK (case when "bonus_writeoffs"."account_kind" is null then "bonus_writeoffs"."account_id" is null and "bonus_writeoffs"."account_label" = '' else "bonus_writeoffs"."account_kind" in ('account', 'cash', 'owner') and ("bonus_writeoffs"."account_kind" = 'account') = ("bonus_writeoffs"."account_id" is not null) and char_length("bonus_writeoffs"."account_label") <= 200 end);--> statement-breakpoint
 ALTER TABLE "one_off_service_payments" ADD CONSTRAINT "one_off_service_payments_account_check" CHECK (case when "one_off_service_payments"."account_kind" is null then "one_off_service_payments"."account_id" is null and "one_off_service_payments"."account_label" = '' else "one_off_service_payments"."account_kind" in ('account', 'cash', 'owner') and ("one_off_service_payments"."account_kind" = 'account') = ("one_off_service_payments"."account_id" is not null) and char_length("one_off_service_payments"."account_label") <= 200 end);--> statement-breakpoint
@@ -996,8 +1000,7 @@ CREATE POLICY "contractor_responsible_log_isolation" ON "contractor_responsible_
 CREATE POLICY "month_closing_events_isolation" ON "month_closing_events" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("month_closing_events"."org_id" = app.current_org_id()) WITH CHECK ("month_closing_events"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "month_closing_events_no_update" ON "month_closing_events" AS RESTRICTIVE FOR UPDATE TO "buhuchet_app" USING (false);--> statement-breakpoint
 CREATE POLICY "month_closing_events_no_delete" ON "month_closing_events" AS RESTRICTIVE FOR DELETE TO "buhuchet_app" USING (false);--> statement-breakpoint
-CREATE POLICY "month_closings_isolation" ON "month_closings" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("month_closings"."org_id" = app.current_org_id()) WITH CHECK ("month_closings"."org_id" = app.current_org_id());
---> statement-breakpoint
+CREATE POLICY "month_closings_isolation" ON "month_closings" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("month_closings"."org_id" = app.current_org_id()) WITH CHECK ("month_closings"."org_id" = app.current_org_id());--> statement-breakpoint
 -- Журнал ответственных: пишет только триггер, в каком бы окне, импорте или задаче ответственного ни сменили.
 -- Несколько смен за день (по Бишкеку) — одна строка с последним; `previous_employee_id` — кто был до этого дня.
 CREATE FUNCTION app.contractor_responsible_track()
@@ -1021,6 +1024,10 @@ CREATE TRIGGER contractors_responsible_log_insert AFTER INSERT ON public.contrac
 CREATE TRIGGER contractors_responsible_log_update AFTER UPDATE OF responsible_employee_id ON public.contractors
   FOR EACH ROW WHEN (OLD.responsible_employee_id IS DISTINCT FROM NEW.responsible_employee_id)
   EXECUTE FUNCTION app.contractor_responsible_track();--> statement-breakpoint
+-- «Куда поступили деньги» можно указать и у прежних оплат услуг и проектов (столбцы их таблиц правят по списку,
+-- 0081 и 0086).
+GRANT UPDATE (account_kind, account_id, account_label)
+  ON TABLE public.one_off_service_payments, public.project_payments TO buhuchet_app;--> statement-breakpoint
 -- Роль приложения журнал только читает.
 REVOKE INSERT, UPDATE, DELETE ON TABLE public.contractor_responsible_log FROM buhuchet_app;--> statement-breakpoint
 -- Начальная строка — нынешний ответственный со дня создания карточки: прежних смен в базе нет.

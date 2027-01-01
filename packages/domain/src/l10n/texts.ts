@@ -44,7 +44,6 @@ import { DATAMART_TEXTS } from './datamart-texts';
 import { DICTS_TEXTS } from './dicts-texts';
 import { REQUESTS_TEXTS } from './requests-texts';
 import { FEE_TEXTS } from './fees-texts';
-import { MGMT_PAYROLL_TEXTS } from './mgmt-payroll-texts';
 import { FINANCE_TEXTS } from './finance-texts';
 import { FILES_TEXTS } from './files-texts';
 import { GRID_TEXTS } from './grid-texts';
@@ -59,6 +58,10 @@ import { IP_SELF_TEXTS } from './ip-self-texts';
 import { KPI_TEXTS } from './kpi-texts';
 import { LANDING_PRODUCT_TEXTS, LANDING_TEXTS } from './landing-texts';
 import { LEADS_TEXTS } from './leads-texts';
+import { MGMT_CLOSING_TEXTS } from './mgmt-closing-texts';
+import { MGMT_MONEY_TEXTS } from './mgmt-money-texts';
+import { MGMT_PAYROLL_TEXTS } from './mgmt-payroll-texts';
+import { MGMT_REPORTS_TEXTS } from './mgmt-reports-texts';
 import { MONEY_TEXTS, TAX_MONEY_TEXTS } from './money-texts';
 import { NEWS_TEXTS } from './news-texts';
 import { ONBOARDING_TEXTS } from './onboarding-texts';
@@ -180,7 +183,10 @@ export const UI_TEXTS = {
   ...FINANCE_TEXTS,
   ...STAFF_BONUS_TEXTS,
   ...PROJECTS_TEXTS,
+  ...MGMT_MONEY_TEXTS,
   ...MGMT_PAYROLL_TEXTS,
+  ...MGMT_CLOSING_TEXTS,
+  ...MGMT_REPORTS_TEXTS,
   ...KPI_TEXTS,
   ...IP_SELF_TEXTS,
   ...FILES_TEXTS,

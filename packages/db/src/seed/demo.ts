@@ -10,7 +10,7 @@ import {
   ORG_LEGAL_FORMS,
   SCOPE_GROUPS,
 } from '@buhuchet/domain';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import { seedDemoLoginLocks } from './demo-auth';
@@ -19,6 +19,7 @@ import { seedDemoContractors } from './demo-contractors';
 import { seedDemoDictRequests } from './demo-dicts';
 import { seedDemoFees } from './demo-fees';
 import { seedDemoFileFolders } from './demo-files';
+import { seedDemoMgmt } from './demo-mgmt';
 import { seedDemoMoney } from './demo-money';
 import { seedDemoMoneyTax } from './demo-money-tax';
 import { seedDemoKpi } from './demo-kpi';
@@ -76,7 +77,26 @@ export type DemoKind =
   | 'site_version'
   | 'site_appeal'
   | 'site_appeal_message'
-  | 'site_complaint';
+  | 'site_complaint'
+  | 'firm_category'
+  | 'firm_supplier'
+  | 'firm_expense'
+  | 'firm_expense_payment'
+  | 'firm_recurring'
+  | 'firm_move'
+  | 'firm_reconciliation'
+  | 'pay_worker'
+  | 'pay_term'
+  | 'pay_absence'
+  | 'pay_premium'
+  | 'pay_sheet'
+  | 'pay_sheet_row'
+  | 'pay_list'
+  | 'pay_list_row'
+  | 'pay_out'
+  | 'pay_tax_payment'
+  | 'month_closing'
+  | 'month_closing_event';
 export type DemoIdOf = (kind: DemoKind, protoId: string) => string;
 
 /**
@@ -355,6 +375,14 @@ export async function seedDemoOrganization(
       .update(orgSettings)
       .set({ extApi: org.apiOn ?? false })
       .where(eq(orgSettings.orgId, orgId));
+    // Функция, которой у демо-организации ещё не было («Управленческий учёт», доработки 01.01.2027): как в
+    // прототипе. Включённое и выключенное раньше не меняется.
+    if (org.features.mgmt === true) {
+      await db
+        .update(orgSettings)
+        .set({ features: sql`${orgSettings.features} || '{"mgmt": true}'::jsonb` })
+        .where(and(eq(orgSettings.orgId, orgId), sql`${orgSettings.features} -> 'mgmt' is null`));
+    }
   }
 
   // Виды отчётов демо-организации (модуль «Справочники», задача 2.02): автор — демо-сотрудник.
@@ -402,6 +430,8 @@ export async function seedDemoOrganization(
   await seedDemoFileFolders(db, file, { orgId, demoId });
   // Сайт-образец и обращения с сайта (доработки 20.12.2026, сайт П10).
   await seedDemoSite(db, file, { orgId, demoId, employees: employeeIds });
+  // «Управленческий учёт» (доработки 01.01.2027) — после денег, проектов и услуг: на них он ссылается.
+  await seedDemoMgmt(db, file, { orgId, demoId, employees: employeeIds, update: options.update });
   // Заявки с сайта в Админке (задача #165): данные платформы, как запросы в справочники.
   await seedDemoLeads(db, file, demoId);
 
