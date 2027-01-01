@@ -103,7 +103,7 @@ export const planPending = (x: Pick<PlanRow, 'skipped' | 'open' | 'left'>): bool
   !x.skipped && (x.open || x.left > 0);
 
 export const moveName = (t: Translate, kind: FirmMoveKind): string =>
-  t(`mar.mv.${kind}` as UiTextKey);
+  t(`mar.mv.${kind.replace('+', '_in').replace('-', '_out')}` as UiTextKey);
 
 /** «Аренда» или «Займ возвращён» — вид планового платежа (прототип `maRecKind`). */
 export const recurringKind = (
