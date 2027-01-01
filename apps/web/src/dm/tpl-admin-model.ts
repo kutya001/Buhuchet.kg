@@ -51,6 +51,7 @@ export const TPL_PARAM_TYPE_KEY = {
   'list:emp': 'dm.ptype.list_emp',
   'list:rtype': 'dm.ptype.list_rtype',
   'list:status': 'dm.ptype.list_status',
+  'list:mon': 'dm.ptype.list_mon',
 } as const satisfies Record<DmTemplateParamInput['type'], string>;
 
 /** Что вводит администратор в окне шаблона (прототип `dmEdit` → `st`). */

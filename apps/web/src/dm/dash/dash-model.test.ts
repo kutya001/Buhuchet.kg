@@ -162,6 +162,12 @@ describe('меню «⋯» элемента и «Печать / PDF» (этап 
       sub: 'dm.de.xls_no',
     });
     expect(ids(ddItemMenu(t, card, { mode: 'admin', canExport: true }))).toContain('xls');
+    // Шаблон «Учёта»: файла элемента нет ни у кого, и причины «нужно право» нет.
+    for (const canExport of [true, false])
+      expect(ids(ddItemMenu(t, card, { mode: 'org', canExport, itemExcel: false }))).toEqual([
+        'full',
+        'table',
+      ]);
     for (const mode of ['link', 'cp'] as const) {
       expect(ids(ddItemMenu(t, card, { mode, canExport: true }))).toEqual(['full', 'table']);
       expect(ddHasExcel(mode)).toBe(false);

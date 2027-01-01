@@ -14,7 +14,7 @@ import {
   skipRecurring,
   updateRecurring,
 } from '@buhuchet/db';
-import { monthOf, type YearMonth } from '@buhuchet/domain';
+import { monthOf, planLastMonth, type YearMonth } from '@buhuchet/domain';
 import {
   ListExportParams,
   ListQueryParams,
@@ -59,9 +59,8 @@ const tags = ['mgmt'];
 const maView = requirePermission('maView');
 const maEdit = requirePermission('maEdit');
 
-/** Дальше двух лет вперёд план не считается: там только повторы. */
 const nearMonth = (month: YearMonth | undefined, today: string): YearMonth => {
-  const last = `${Number(today.slice(0, 4)) + 2}-12`;
+  const last = planLastMonth(today);
   const m = month ?? monthOf(today);
   return m > last ? last : m;
 };

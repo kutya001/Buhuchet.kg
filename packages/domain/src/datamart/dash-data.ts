@@ -1,5 +1,5 @@
 import type { Dash, DashItem, DashValue } from './dash';
-import { dashUsedFields } from './dash';
+import { DASH_GRID_COLUMNS, dashUsedFields } from './dash';
 
 /*
  * Данные для дашборда (доработки 11.12.2026: дашборды в Витрине данных и просмотр по ссылке, блок 1,
@@ -105,5 +105,41 @@ export function dashSomToTyiyn(
         ? { ...f, v: Math.round(Number(f.v) * 100) }
         : f,
     ),
+  };
+}
+
+/**
+ * Дашборд без полей, которых человеку не видно (шаблон «Учёта» без «Видеть зарплату всех»): закрытое
+ * значение уходит из элемента, а элемент без значений, оси или поля среза — с дашборда; сосед по ряду
+ * встаёт на его место.
+ */
+export function dashWithOnly(dash: Dash, codes: ReadonlySet<string>): Dash {
+  if ([...dashUsedFields(dash)].every((f) => codes.has(f))) return dash;
+  const has = (f: string | null | undefined) => !f || codes.has(f);
+  const fits = (it: DashItem): DashItem | null => {
+    if (![it.ax, it.ax2, it.lg, it.f].every(has)) return null;
+    const v = it.v?.filter((x) => x.a === 'count' || codes.has(x.f));
+    if (it.v?.length && !v?.length) return null;
+    if (it.rows?.length && !it.rows.some((f) => codes.has(f))) return null;
+    return {
+      ...it,
+      ...(v ? { v } : {}),
+      ...(it.rows ? { rows: it.rows.filter((f) => codes.has(f)) } : {}),
+    };
+  };
+  const shown = new Set(dash.pages.flatMap((pg) => pg.items.filter(fits).map((it) => it.id)));
+  return {
+    pages: dash.pages.map((pg) => {
+      const kept = pg.items.flatMap((it) => fits(it) ?? []);
+      const beside = (a: DashItem, list: readonly DashItem[]) =>
+        list.filter((b) => b.id !== a.id && b.y < a.y + a.h && a.y < b.y + b.h).length;
+      return {
+        ...pg,
+        items: kept.map((it) =>
+          beside(it, pg.items) && !beside(it, kept) ? { ...it, x: 0, w: DASH_GRID_COLUMNS } : it,
+        ),
+      };
+    }),
+    flt: (dash.flt ?? []).filter((f) => has(f.f) && (!f.it || shown.has(f.it))),
   };
 }

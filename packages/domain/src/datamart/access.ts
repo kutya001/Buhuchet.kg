@@ -91,6 +91,9 @@ export function dmTemplateSeen(
   if (needFeature && features[needFeature] !== true) return false;
   if (group?.view && !hasPermission(subject, group.view)) return false;
   if (t.needPermission && !isPermission(t.needPermission, subject)) return false;
+  // «Учёт» — деньги самой фирмы, области «Свои» у него нет: «Видеть деньги и отчёты фирмы», а поимённая
+  // зарплата — «Видеть зарплату всех»; какое бы другое право ни поставили шаблону в Админке.
+  if (t.module === 'ma') return t.needPermission === 'payView' || hasPermission(subject, 'maView');
   if (dmHasContractorColumn(t.columns)) return true;
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-95 — модуль без области без «Контрагента» — по «Контрагентам».
   // ОТКЛОНЕНИЕ: docs/deviations.md#К-28 — и по группам второго модуля готового шаблона.
@@ -100,6 +103,12 @@ export function dmTemplateSeen(
   ];
   return groups.every((g) => scopeOf(subject, g) === 'all');
 }
+
+/**
+ * Уходят ли шаблоны модуля наружу — по токену и по ссылке с кодом. «Учёт» (деньги фирмы и зарплата) —
+ * никогда: ни новые токены и ссылки, ни выданные раньше (план «Учёта», п. 2.16).
+ */
+export const dmModuleShared = (module: string | null): boolean => module !== 'ma';
 
 /**
  * Можно ли выпустить или перевыпустить токен к шаблону (строже прототипа `dmNewDlg`): токен отдаёт
@@ -115,5 +124,9 @@ export function dmTemplateTokenable(
   subject: AccessSubject,
   features: Readonly<Partial<Record<Feature, boolean>>>,
 ): boolean {
-  return dmTemplateSeen(t, subject, features) && !dmOwnScope(t.module, subject, t.columns, t.code);
+  return (
+    dmModuleShared(t.module) &&
+    dmTemplateSeen(t, subject, features) &&
+    !dmOwnScope(t.module, subject, t.columns, t.code)
+  );
 }

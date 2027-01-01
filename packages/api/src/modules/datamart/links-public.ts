@@ -47,6 +47,7 @@ import {
   dmLinkDevice,
   dmLinkVisitorName,
   dmParamDefault,
+  dmModuleShared,
   dmTemplateSeen,
   systemOf,
   type Dash,
@@ -221,7 +222,7 @@ export async function openLinkTemplate(
   templateId: string,
 ): Promise<{ tpl: DmOutputTemplate; dash: DmDashboard; query: string } | null> {
   const tpl = await dmOutputTemplateById(tx, templateId, 'org');
-  if (!tpl || tpl.state !== 'published') return null;
+  if (!tpl || tpl.state !== 'published' || !dmModuleShared(tpl.module)) return null;
   const { features } = await orgMenuSettings(tx, orgId);
   const visible = dmTemplateSeen(
     {
