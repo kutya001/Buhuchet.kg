@@ -1,3 +1,4 @@
+import { MONTH_TOTAL_KEYS, type MonthTotals } from '@buhuchet/domain';
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import {
@@ -413,7 +414,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
       month: '2026-09-01',
       status: 'closed',
       closedAt: new Date('2026-10-05T04:00:00Z'),
-      totals: {},
+      totals: Object.fromEntries(MONTH_TOTAL_KEYS.map((k) => [k, 0])) as MonthTotals,
       closedBy: f.people['acc-a']!.userId,
     });
     expect(
