@@ -4,7 +4,7 @@ import type { PayrollMessage } from '@buhuchet/domain';
 export class PayrollError extends Error {
   constructor(
     readonly code: PayrollMessage,
-    readonly status: 400 | 409 = 409,
+    readonly status: 400 | 404 | 409 = 409,
     readonly field?: string,
     readonly params: Readonly<Record<string, string>> = {},
   ) {

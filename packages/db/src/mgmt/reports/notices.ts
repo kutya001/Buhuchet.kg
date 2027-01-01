@@ -1,7 +1,8 @@
-import type { PermissionId } from '@buhuchet/domain';
+import { addDays, firmDue, type DueRow, type PermissionId } from '@buhuchet/domain';
 import { and, asc, eq, exists, or } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { employees, rolePermissions, roles, users } from '../../schema';
+import { loadFirmBook, type FirmBookOptions } from './book';
 
 /** Действующие сотрудники с правом `permission` (владелец — всегда): кому напоминания «Учёта». */
 export async function firmNoticeUsers(tx: Tx, permission: PermissionId): Promise<string[]> {
@@ -32,4 +33,18 @@ export async function firmNoticeUsers(tx: Tx, permission: PermissionId): Promise
     )
     .orderBy(asc(employees.createdAt), asc(employees.id));
   return rows.map((r) => r.userId);
+}
+
+/**
+ * Что напоминать «оплатить до»: счета поставщиков и повторяющиеся расходы со сроком через `days` дней и раньше
+ * (прототип `maBell`). Взносы и налог с зарплаты сюда не входят: они видны в календаре.
+ */
+export async function firmDueSoon(
+  tx: Tx,
+  o: Omit<FirmBookOptions, 'payView' | 'until'>,
+  days: number,
+): Promise<DueRow[]> {
+  const book = await loadFirmBook(tx, { ...o, payView: false });
+  const last = addDays(o.today, days);
+  return firmDue(book, o.t).filter((x) => x.kind !== 'paytax' && x.due <= last);
 }

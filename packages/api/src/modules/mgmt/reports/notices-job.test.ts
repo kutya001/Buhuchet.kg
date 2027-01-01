@@ -99,7 +99,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: напоминания об
     expect(ids).toEqual([]);
     const seen = await withOrgContext(
       f.t.app.db,
-      { orgId: f.b.orgId, userId: f.people['owner-b']!.userId },
+      { orgId: f.b.orgId, userId: f.b.ownerUserId },
       (tx) =>
         tx
           .select({ id: schema.bellNotifications.id })

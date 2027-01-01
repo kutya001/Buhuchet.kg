@@ -1,6 +1,6 @@
 import {
+  firmDueSoon,
   firmNoticeUsers,
-  loadFirmBook,
   orgIds,
   orgMenuSettings,
   orgSubscriptionClosed,
@@ -8,9 +8,7 @@ import {
   type Tx,
 } from '@buhuchet/db';
 import {
-  addDays,
   bishkekDate,
-  firmDue,
   formatDateRu,
   formatSomWithUnit,
   formatText,
@@ -32,10 +30,7 @@ const DUE_DAYS = 3;
 async function dueNotices(tx: Tx, today: IsoDate, t: Translate): Promise<StaffNotice[]> {
   const users = await firmNoticeUsers(tx, 'maView');
   if (!users.length) return [];
-  const book = await loadFirmBook(tx, { today, t, payView: false });
-  const rows = firmDue(book, t).filter(
-    (x) => x.kind !== 'paytax' && x.due <= addDays(today, DUE_DAYS),
-  );
+  const rows = await firmDueSoon(tx, { today, t }, DUE_DAYS);
   return rows.flatMap((x) => {
     const when = x.due > today ? 'soon' : x.due === today ? 'day' : 'over';
     const som = formatSomWithUnit(x.sum);

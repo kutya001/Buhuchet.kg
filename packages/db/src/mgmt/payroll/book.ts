@@ -21,6 +21,7 @@ import {
   type PayOutKind,
   type PayPerson,
   type PayPremium,
+  type PayRates,
   type PayRow,
   type PayRowLine,
   type PayRowVariant,
@@ -145,6 +146,8 @@ export interface PaySheetInfo {
   fix: { reason: string; at: Date } | null;
   fixCount: number;
   version: number;
+  /** Ставки, по которым посчитан документ. */
+  rates: PayRates | null;
   rows: PayRow[];
   fixRows: PayRow[];
 }
@@ -297,6 +300,11 @@ const asRow = (
   })),
   noContract: false,
 });
+
+const ratesOf = (x: Record<string, number>): PayRates | null =>
+  x.emp === undefined || x.firm === undefined
+    ? null
+    : { emp: x.emp, firm: x.firm, cap: x.cap ?? null, avgWage: x.avgWage ?? 0 };
 
 const accountOf = (r: {
   accountKind: FirmAccountKind;
@@ -566,6 +574,7 @@ export async function loadPayBook(tx: Tx, today: IsoDate): Promise<PayBook> {
       fix: s.fixAt ? { reason: s.fixReason ?? '', at: s.fixAt } : null,
       fixCount: s.fixCount,
       version: s.version,
+      rates: ratesOf(s.rates),
       rows: rowsOf(s.id, 'current').map(contract),
       fixRows: rowsOf(s.id, 'fix').map(contract),
     };

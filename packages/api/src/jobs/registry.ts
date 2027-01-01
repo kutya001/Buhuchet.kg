@@ -31,6 +31,7 @@ import { reregJob } from '../modules/contractors/rereg';
 import { plannedChangesJob } from '../modules/contractors/info-changes';
 import { contractorNoticesJob } from '../modules/contractors/notices-job';
 import { mgmtDueJob } from '../modules/mgmt/reports/notices-job';
+import { internshipEndJob } from '../modules/mgmt/payroll/notices';
 import { substitutionsJob } from '../modules/staff/substitutions-job';
 import { cleanupVideoUploadsJob } from '../modules/kb/video-cleanup';
 import { duesRecalcJob } from '../modules/platform-dicts/admin-dues';
@@ -255,6 +256,8 @@ export function jobsFor(
     taskSeriesNotifyJob(config.APP_BASE_URL),
     // «Учёт»: напоминания «оплатить до» (доработки 01.01.2027).
     mgmtDueJob,
+    // «Управленческий учёт» (доработки 01.01.2027, П7): конец стажировки — тем, кто видит зарплату.
+    internshipEndJob,
   ];
   if (
     !config.TELEGRAM_BOT_TOKEN ||
