@@ -128,6 +128,56 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     await expect(row).toContainText(som(870));
   });
 
+  test('«Повторять в календаре»: расход стал первым разом, следующий месяц — в календаре, оплата — за месяц срока', async ({
+    page,
+    baseURL,
+  }) => {
+    const { api, origin } = await firm(page, baseURL!);
+    const today = bishkekToday();
+    const form = (await (
+      await api.get('/api/mgmt/recurring/form', { maxRetries: 2 })
+    ).json()) as Firm;
+    const category = form.categories[0]!;
+    const made = await api.post('/api/mgmt/money/expenses', {
+      headers: { origin },
+      data: {
+        month: today.slice(0, 7),
+        categoryId: category.id,
+        amount: 250_000,
+        note: 'Интернет офиса',
+        pay: { account: 'cash', date: today },
+      },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+
+    await page.goto('/app/ma/ops');
+    await page
+      .locator('[data-ma-ops]')
+      .getByText(/Интернет офиса/)
+      .first()
+      .click();
+    await page.locator('[data-ma-repeat]').click();
+    const win = page.getByRole('dialog', { name: 'Повторять в календаре' });
+    await expect(win).toContainText(`${category.name} 2`);
+    await expect(win.getByLabel(/^Сумма, сом/)).toHaveValue(/^2\s?500/);
+    await expect(win.getByLabel('Название')).toHaveValue('Интернет офиса');
+    await win.locator('[data-rec-save]').click();
+    await expect(win).toBeHidden();
+
+    // Этот месяц оплачен самой операцией, следующий ждёт в ближайших платежах «Главного».
+    await page.goto('/app/ma/cal');
+    const first = page.locator('[data-cal-plan] [data-plan-row]').filter({ hasText: 'Интернет' });
+    await expect(first).toHaveCount(1);
+    await expect(first).toHaveAttribute('data-plan-status', 'paid');
+    const [y, m] = today.split('-').map(Number) as [number, number];
+    const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+    await page.goto('/app/ma/main');
+    const wait = page.locator('[data-nearest] [data-plan-row]').filter({ hasText: 'Интернет' });
+    await wait.locator('[data-plan-pay]').click();
+    const pay = page.getByRole('dialog', { name: 'Оплачено' });
+    await expect(pay.getByLabel(/^За какой месяц/)).toHaveValue(next);
+  });
+
   test('шаг «Повторяющиеся платежи» настройки: добавили аренду, она в списке шага', async ({
     page,
     baseURL,
@@ -215,6 +265,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     await rep.locator('[data-share]').filter({ hasText: category.name }).click();
     const list = page.getByRole('dialog').filter({ hasText: category.name });
     await expect(list).toContainText('Сквозной Отчёт');
+    await expect(list.locator('[data-sum-total]')).toHaveText(som(7300));
     await list.locator('[data-list-done]').click();
     await expect(list).toBeHidden();
     await rep.locator('[data-rep-how]').click();
