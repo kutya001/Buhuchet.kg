@@ -7,12 +7,6 @@ import { monthOf, type YearMonth } from '../../common/months';
  * `maPaid`, `maExpLeft`, `maExpOver`, `maExpSt`, `maSupAdv`, `maSupDebt`, `maExpIn`).
  */
 
-/** Раскладка расхода вперёд: 1 — не раскладывать. */
-export const FIRM_SPREAD_MAX = 12;
-export const FIRM_NOTE_MAX = 500;
-export const FIRM_NAME_MAX = 200;
-export const FIRM_CATEGORY_NAME_MAX = 60;
-
 export interface FirmExpensePaymentLike {
   amount: Tyiyn;
   /** Зачёт аванса поставщика: денег со счёта не было. */

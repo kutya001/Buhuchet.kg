@@ -563,6 +563,14 @@ export const MGMT_MONEY_TEXTS = {
     ru: 'Уже записан расход {amount}: {category}, {month}. Записать ещё один?',
     section: S,
   },
+  'err.firm_supplier_advance': {
+    ru: 'По расходу есть аванс поставщику: поставщика сменить нельзя',
+    section: S,
+  },
+  'err.firm_advance_used': {
+    ru: 'Переплата по этому расходу уже зачтена в другом счёте: сначала удалите его',
+    section: S,
+  },
   'err.firm_deleted': { ru: 'Запись уже удалена', section: S },
   'err.firm_recurring_taken': { ru: 'Этот платёж из календаря уже записан', section: S },
   'err.firm_supplier_exists': { ru: 'Такой поставщик уже есть', section: S },

@@ -12,7 +12,7 @@ import {
 
 /* ───────────── Списки из посчитанных строк ───────────── */
 
-type SqlType = 'text' | 'integer' | 'real' | 'date' | 'timestamptz' | 'boolean';
+type SqlType = 'text' | 'integer' | 'bigint' | 'real' | 'date' | 'timestamptz' | 'boolean';
 
 /** Столбец списка из посчитанных строк: тип, подпись, тип в SQL и поле сортировки. */
 export interface RowColumn {

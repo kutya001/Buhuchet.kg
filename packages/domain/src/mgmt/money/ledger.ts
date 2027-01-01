@@ -1,5 +1,6 @@
 import { addDays, diffDays, type IsoDate } from '../../common/dates';
 import type { Tyiyn } from '../../common/money';
+import type { FirmMoveKind } from '../constants';
 import { lastDayOf, monthOf, type YearMonth } from '../../common/months';
 
 /*
@@ -8,9 +9,6 @@ import { lastDayOf, monthOf, type YearMonth } from '../../common/months';
  * `maLine`). Строка — деньги на одном счёте: приход с плюсом, уход с минусом; перевод — две строки.
  */
 
-/** Вид движения, которое вводят вручную (прототип `MA_MV`). */
-export const FIRM_MOVE_KINDS = ['tr', 'own+', 'own-', 'loan+', 'loan-', 'inc'] as const;
-export type FirmMoveKind = (typeof FIRM_MOVE_KINDS)[number];
 /** Знак движения на счёте; у перевода со счёта «Откуда» — минус. */
 export const firmMoveSign = (kind: FirmMoveKind): 1 | -1 =>
   kind === 'tr' || kind === 'own-' || kind === 'loan-' ? -1 : 1;

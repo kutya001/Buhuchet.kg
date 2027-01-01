@@ -5,9 +5,6 @@ import type { YearMonth } from '../../common/months';
  * modules/mgmt-core.js — `MA_CATS`, `MA_METS`; modules/mgmt-setup.js — `MA_WIZ`, `maSinceMax`).
  */
 
-/** Служебные статьи: заполняются сами, вручную не выбираются. */
-export const FIRM_SYSTEM_CATEGORIES = ['pay', 'paytax', 'intern', 'bonus'] as const;
-export type FirmSystemCategory = (typeof FIRM_SYSTEM_CATEGORIES)[number];
 /** Комиссия за перевод — расход этой статьи. */
 export const FIRM_BANK_CATEGORY = 'bank';
 

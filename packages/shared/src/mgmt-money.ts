@@ -129,9 +129,7 @@ export type FirmMain = z.infer<typeof FirmMain>;
 
 export const FirmAccountCard = FirmAccount.extend({
   balance: Signed,
-  months: z.array(
-    z.object({ month: Month, start: Signed, in: Tyiyn, out: Tyiyn, end: Signed }),
-  ),
+  months: z.array(z.object({ month: Month, start: Signed, in: Tyiyn, out: Tyiyn, end: Signed })),
   ops: z.array(FirmOp),
   opsTotal: z.number().int().nonnegative(),
   lastCheck: z.object({ date: IsoDate, diff: Signed }).nullable(),
@@ -354,7 +352,10 @@ const SupplierFields = {
 };
 export const FirmSupplierRequest = z.strictObject(SupplierFields);
 export type FirmSupplierRequest = z.input<typeof FirmSupplierRequest>;
-export const FirmSupplierEditRequest = z.strictObject({ ...SupplierFields, version: RecordVersion });
+export const FirmSupplierEditRequest = z.strictObject({
+  ...SupplierFields,
+  version: RecordVersion,
+});
 export type FirmSupplierEditRequest = z.input<typeof FirmSupplierEditRequest>;
 
 export const FirmSupplierCard = FirmSupplierRow.extend({
