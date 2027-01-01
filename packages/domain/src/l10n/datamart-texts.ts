@@ -133,6 +133,7 @@ export const DATAMART_TEXTS = {
   'dm.mod.projects': { ru: 'Проекты контрагентов', section: S },
   'dm.mod.kpi': { ru: 'Показатели контрагентов', section: S },
   'dm.mod.staff': { ru: 'Сотрудники', section: S },
+  'dm.mod.ma': { ru: 'Учёт', section: S },
   'dm.mod.other': { ru: 'Прочее', section: S },
   // Токен один раз (прототип `dmShowTok`).
   'dm.tok.show.title': { ru: 'Скопируйте токен. Больше он не покажется', section: S },

@@ -1,10 +1,13 @@
 'use client';
 
-import { bishkekDate, REPORT_STATUSES } from '@buhuchet/domain';
+import { bishkekDate, monthTitle, REPORT_STATUSES } from '@buhuchet/domain';
 import type { DmParam } from '@buhuchet/shared';
 import { inputClass, MonthInput, type FieldControl } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { outYearOptions } from './param-model';
+
+/** Месяцы года: «01»–«12». */
+const MONTHS = Array.from({ length: 12 }, (_, i) => String(i + 1).padStart(2, '0'));
 
 /** Поле параметра по типу (прототип `dmParHtml`): дата, месяц, год, статус, «Да / Нет», иначе текст. */
 export function ParamInput({
@@ -57,6 +60,17 @@ export function ParamInput({
           {REPORT_STATUSES.map((s) => (
             <option key={s} value={s}>
               {t(`status.report.${s}`)}
+            </option>
+          ))}
+        </select>
+      );
+    case 'list:mon':
+      return (
+        <select {...props}>
+          <option value="">{t('dm.par.whole_year')}</option>
+          {MONTHS.map((m) => (
+            <option key={m} value={m}>
+              {monthTitle(`2027-${m}`).split(' ')[0]}
             </option>
           ))}
         </select>

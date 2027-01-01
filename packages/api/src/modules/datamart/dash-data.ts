@@ -9,9 +9,17 @@ import {
   withOrgContext,
   withUserContext,
   type DmOutputTemplate,
+  type MgmtDmView,
   type Tx,
 } from '@buhuchet/db';
-import { DASH_CACHE_SECONDS, dashParts, dmBind, type IsoDate } from '@buhuchet/domain';
+import {
+  DASH_CACHE_SECONDS,
+  dashParts,
+  dashWithOnly,
+  dmBind,
+  type Dash,
+  type IsoDate,
+} from '@buhuchet/domain';
 import { ApiError, DmDashData, DmDashDataInput } from '@buhuchet/shared';
 import { createHash } from 'node:crypto';
 import type { ApiDeps } from '../../deps';
@@ -75,6 +83,8 @@ export interface DashSpec {
   input: Readonly<Record<string, string | null>>;
   /** Контрагенты области «Свои» или закреплённый ссылкой; null — все строки организации. */
   own: readonly string[] | null;
+  /** Шаблон «Учёта»: права сотрудника на деньги фирмы; у ссылок и Админки не задаётся. */
+  mgmt?: MgmtDmView | null;
   /** Только эти столбцы (по ссылке — поля дашборда, блок 8, пункт 6); null — все, кроме «Контрагента». */
   only: ReadonlySet<string> | null;
   today: IsoDate;
@@ -112,11 +122,13 @@ const shown = (c: DmOutputTemplate['columns'][number]) => !c.contractor && c.typ
  * видит одно и то же, получает один и тот же результат; разная область — разные ключи.
  */
 export function dashCacheKey(
-  spec: Pick<DashSpec, 'orgId' | 'tpl' | 'query' | 'own'>,
+  spec: Pick<DashSpec, 'orgId' | 'tpl' | 'query' | 'own' | 'mgmt'>,
   params: readonly unknown[],
   columns: readonly string[],
 ): string {
   const scope = spec.own === null ? 'all' : [...spec.own].sort();
+  // «Учёт»: с зарплатой людей и без неё — разные результаты; пустой образец — третий.
+  const money = spec.mgmt ? [`ma${+spec.mgmt.maView}${+spec.mgmt.payView}`] : [];
   return sha256(
     JSON.stringify([
       'dash:v1',
@@ -126,6 +138,7 @@ export function dashCacheKey(
       params,
       columns,
       scope,
+      ...money,
     ]),
   );
 }
@@ -201,6 +214,7 @@ export async function dashData(
           ? { kind: 'org', orgId, userId: spec.userId }
           : { kind: 'admin', adminId: spec.userId! },
       ownContractorIds: spec.own,
+      mgmt: spec.mgmt,
       via: 'screen',
       tokenId: null,
       ip: null,
@@ -288,6 +302,7 @@ export function dashDataHandler(deps: ApiDeps): RouteHandler<typeof DASH_DATA_RO
         query: facts.query,
         input: input.params,
         own: facts.own,
+        mgmt: facts.mgmt,
         only: null,
         today: todayOf(deps),
       },
@@ -299,16 +314,19 @@ export function dashDataHandler(deps: ApiDeps): RouteHandler<typeof DASH_DATA_RO
     );
     // Дашборд — с первой частью: браузер рисует его по этим столбцам; своё представление сотрудника — рядом
     // (блок 3): «Версия N», на которой оно сделано, говорит браузеру, показать ли «Администратор обновил».
+    // Поля, которых сотруднику не видно («Учёт» без «Видеть зарплату всех»), — и в дашборде.
+    const codes = new Set(facts.tpl.columns.map((c) => c.code));
+    const shownBody = (body: unknown) => dashWithOnly(body as Dash, codes);
     const own = found.own
       ? {
-          body: found.own.body,
+          body: shownBody(found.own.body),
           number: Math.min(found.own.baseNumber, found.dash.number),
           changedAt: found.own.changedAt.toISOString(),
         }
       : null;
     const dash =
       input.part === 0
-        ? { body: found.dash.body, number: found.dash.number, own, draft: false }
+        ? { body: shownBody(found.dash.body), number: found.dash.number, own, draft: false }
         : null;
     return c.json(DmDashData.parse({ ...data, dash }), 200);
   };

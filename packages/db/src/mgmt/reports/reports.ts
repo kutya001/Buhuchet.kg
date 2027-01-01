@@ -317,7 +317,7 @@ const contractorColumns = (payView: boolean): ComputedColumn<ContractorView>[] =
   ...contractorHidden(),
 ];
 
-async function contractorList(tx: Tx, o: PeriodOptions) {
+async function contractorViews(tx: Tx, o: PeriodOptions): Promise<ContractorView[]> {
   const { book, months, rows } = await contractorRows(tx, o);
   const ids = [...rows.keys()];
   const from = `${months[0] ?? o.today.slice(0, 7)}-01`;
@@ -361,33 +361,41 @@ async function contractorList(tx: Tx, o: PeriodOptions) {
   const tasksOf = new Map(finished.map((x) => [x.id, x.n]));
   const fees = new Map(book.contractors.map((c) => [c.id, c]));
   const cur = monthOf(o.today);
-  return computedList(
-    ids.map((id): ContractorView => {
-      const x = rows.get(id)!;
-      const fee = fees.get(id);
-      const net = x.work === null ? null : x.income - x.work;
-      return {
-        id,
-        name: book.contractorNames.get(id) ?? '—',
-        responsible: names.get(x.responsibleId ?? '') ?? '',
-        income: x.income,
-        work: x.work,
-        net,
-        percent: net !== null && x.income > 0 ? Math.round((net / x.income) * 100) : null,
-        tariff: fee?.fees.find((f) => f.month === months.at(-1))?.charge ?? 0,
-        debt: sumOf(fee?.fees.filter((f) => f.month <= cur && !f.soonDue) ?? [], (f) =>
-          Math.max(0, f.charge - f.got),
-        ),
-        advance: fee?.advance ?? 0,
-        reports: reportsOf.get(id) ?? 0,
-        tasks: tasksOf.get(id) ?? 0,
-        cells: extras.get(id) ?? {},
-      };
-    }),
-    contractorColumns(o.payView),
-    { key: o.payView ? 'net' : 'income', dir: 'desc' },
-  );
+  return ids.map((id): ContractorView => {
+    const x = rows.get(id)!;
+    const fee = fees.get(id);
+    const net = x.work === null ? null : x.income - x.work;
+    return {
+      id,
+      name: book.contractorNames.get(id) ?? '—',
+      responsible: names.get(x.responsibleId ?? '') ?? '',
+      income: x.income,
+      work: x.work,
+      net,
+      percent: net !== null && x.income > 0 ? Math.round((net / x.income) * 100) : null,
+      tariff: fee?.fees.find((f) => f.month === months.at(-1))?.charge ?? 0,
+      debt: sumOf(fee?.fees.filter((f) => f.month <= cur && !f.soonDue) ?? [], (f) =>
+        Math.max(0, f.charge - f.got),
+      ),
+      advance: fee?.advance ?? 0,
+      reports: reportsOf.get(id) ?? 0,
+      tasks: tasksOf.get(id) ?? 0,
+      cells: extras.get(id) ?? {},
+    };
+  });
 }
+
+const contractorList = async (tx: Tx, o: PeriodOptions) =>
+  computedList(await contractorViews(tx, o), contractorColumns(o.payView), {
+    key: o.payView ? 'net' : 'income',
+    dir: 'desc',
+  });
+
+/** Контрагенты периода от больших к меньшим — строки шаблона «Витрины». */
+export const contractorRowsOf = async (tx: Tx, o: PeriodOptions): Promise<ContractorView[]> =>
+  (await contractorViews(tx, o)).sort((a, b) =>
+    o.payView ? (b.net ?? 0) - (a.net ?? 0) : b.income - a.income,
+  );
 
 export async function listFirmContractors(tx: Tx, o: PeriodOptions, query: ListQuery) {
   const page = await (await contractorList(tx, o)).page(tx, query);

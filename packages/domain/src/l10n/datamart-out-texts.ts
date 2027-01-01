@@ -44,6 +44,10 @@ export const DATAMART_OUT_TEXTS = {
   },
   'dm.out.ro': { ru: 'Значения в выводе не правятся', section: S },
   // Запись в историю организации: администратор платформы выгрузил шаблон «глазами организации» в Excel.
+  'dm.out.history_mgmt_export': {
+    ru: 'Шаблон витрины данных «{name}» выгружен в Excel',
+    section: S,
+  },
   'dm.out.history_porg_export': {
     ru: 'Шаблон витрины данных «{name}» выгружен в Excel глазами организации',
     section: S,
@@ -57,6 +61,7 @@ export const DATAMART_OUT_TEXTS = {
   'dm.out.no': { ru: 'Нет', section: S },
   // Параметры (прототип `dmParHtml`, `dmParRead`).
   'dm.par.all_status': { ru: 'Все статусы', section: S },
+  'dm.par.whole_year': { ru: 'Весь год', section: S },
   'dm.par.any': { ru: 'Не важно', section: S },
   'dm.par.err.required': { ru: 'Укажите значение', section: S },
   'dm.par.err.type': { ru: 'Неверное значение', section: S },
@@ -250,10 +255,12 @@ export const DATAMART_OUT_TEXTS = {
   'dm.ptype.list_emp': { ru: 'Сотрудник из списка', section: S },
   'dm.ptype.list_rtype': { ru: 'Вид отчёта из списка', section: S },
   'dm.ptype.list_status': { ru: 'Статус отчёта из списка', section: S },
+  'dm.ptype.list_mon': { ru: 'Месяц года из списка', section: S },
   'dm.pdef.none': { ru: '—', section: S },
   'dm.pdef.today': { ru: 'Сегодня', section: S },
   'dm.pdef.month': { ru: 'Текущий месяц', section: S },
   'dm.pdef.year': { ru: 'Текущий год', section: S },
+  'dm.pdef.mon': { ru: 'Текущий месяц года', section: S },
   'dm.pdef.month_start': { ru: 'Начало текущего месяца', section: S },
   'dm.pdef.month_end': { ru: 'Конец текущего месяца', section: S },
   'dm.pdef.days_ago_30': { ru: '30 дней назад', section: S },

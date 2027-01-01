@@ -40,6 +40,7 @@ import {
   dmExtRows,
   dmExtTokenInQuery,
   dmParamDefault,
+  dmModuleShared,
   dmTemplateSeen,
   dmTokenState,
   formatText,
@@ -320,6 +321,7 @@ export function extHandler(deps: ApiDeps): RouteHandler<typeof EXT_ROUTE, AppEnv
     const offByFeature =
       fact.orgId !== null &&
       (!template ||
+        !dmModuleShared(template.module) ||
         !dmTemplateSeen(
           {
             audience: 'org',

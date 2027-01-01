@@ -2,7 +2,9 @@ import {
   DM_ROWS_MAX,
   dmErrorOf,
   dmParamDefsOf,
+  isMgmtDmTemplate,
   logDmRequest,
+  mgmtDmRows,
   releaseRateLimit,
   runDmAdmin,
   runDmOrg,
@@ -13,18 +15,21 @@ import {
   type DmRequestEntry,
   type DmResult,
   type DmTemplateColumn,
+  type MgmtDmView,
   type RateLimit,
 } from '@buhuchet/db';
 import {
   dmBind,
   dmContractorColumn,
   dmCountQuery,
+  dmParamDefault,
   dmScopeQuery,
   formatText,
   type DmQueryProblem,
   type DmSqlProblem,
   type IsoDate,
 } from '@buhuchet/domain';
+import { sql } from 'drizzle-orm';
 import type { ApiDeps } from '../../deps';
 import { apiFail } from '../../errors';
 import { serverTexts } from '../l10n/texts';
@@ -65,6 +70,12 @@ export interface DmRunRequest {
   who: DmRunWho;
   /** Контрагенты области «Свои» (`dmOwnContractorIds`); null — все строки организации. */
   ownContractorIds: readonly string[] | null;
+  /**
+   * Готовый шаблон «Учёта» от вошедшего сотрудника организации: его права на деньги фирмы и зарплату —
+   * строки считает модуль (`mgmtDmRows`). Не задано (Админка, токен, ссылка, проверка) — выполняется
+   * запрос шаблона, а он у «Учёта» строк не отдаёт.
+   */
+  mgmt?: MgmtDmView | null;
   via: 'screen' | 'api';
   /**
    * Место пула запусков уже взято вызывающим (`withDmPoolSlot`): «В Excel» берёт его до места выгрузки,
@@ -187,6 +198,9 @@ export async function withDmPoolSlot<T>(
 /** Шаблоны, о которых журнал уже сказал «нет разборщика SQL» (`dmPublishedSqlProblem`). */
 const unparsedLogged = new Set<string>();
 
+/** Предел одного запроса расчёта «Учёта» — как у исполнителя «Витрины». */
+const MGMT_TIMEOUT_MS = 15_000;
+
 /** Код ошибки PostgreSQL «запрос прерван по пределу времени». */
 const QUERY_CANCELED = '57014';
 
@@ -218,6 +232,48 @@ export async function logDmRun(
         logDmRequest(tx, entry),
       )
     : withUserContext(deps.db, who.adminId, (tx) => logDmRequest(tx, entry));
+}
+
+/** Строки шаблона «Учёта» — расчётом модуля в контексте организации, в столбцах шаблона. */
+async function runMgmt(
+  deps: ApiDeps,
+  tr: DmTr,
+  who: Extract<DmRunWho, { kind: 'org' }>,
+  r: DmRunRequest,
+  view: MgmtDmView,
+): Promise<DmResult> {
+  const started = performance.now();
+  const param = (code: string) => {
+    const p = r.template.params.find((x) => x.code === code);
+    if (!p) return null;
+    const given = Object.hasOwn(r.input, code) ? r.input[code] : undefined;
+    return given === undefined ? dmParamDefault(p.default, r.today) : given;
+  };
+  const month = param('month');
+  const list = await withOrgContext(
+    deps.db,
+    { orgId: who.orgId, userId: who.userId },
+    async (tx) => {
+      await tx.execute(
+        sql`select set_config('statement_timeout', ${String(r.timeoutMs ?? MGMT_TIMEOUT_MS)}, true)`,
+      );
+      return mgmtDmRows(tx, r.template.code, {
+        ...view,
+        today: r.today,
+        t: tr,
+        year: param('year') || r.today.slice(0, 4),
+        ...(month ? { month } : {}),
+      });
+    },
+  );
+  const columns = r.template.columns.map((c) => c.code);
+  const kept = list.slice(0, r.maxRows);
+  return {
+    columns,
+    rows: kept.map((row) => columns.map((c) => row[c] ?? null)),
+    more: list.length > kept.length,
+    ms: Math.round(performance.now() - started),
+  };
 }
 
 /**
@@ -291,7 +347,10 @@ export async function runDmTemplate(deps: ApiDeps, r: DmRunRequest): Promise<DmR
       who.kind === 'org'
         ? runDmOrg(deps.db, { orgId: who.orgId, userId: who.userId }, query)
         : runDmAdmin(deps.db, who.adminId, query);
+    const mgmt = r.mgmt;
     const exec = async () => {
+      if (mgmt && who.kind === 'org' && isMgmtDmTemplate(r.template))
+        return runMgmt(deps, tr, who, r, mgmt);
       const main = await run(q);
       const want = r.total;
       if (!main.more || !want || want.upTo <= r.maxRows) return main;

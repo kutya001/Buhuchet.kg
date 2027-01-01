@@ -8,6 +8,7 @@ import {
   type DmTemplateParam,
 } from '../datamart/datamart-output';
 import { dmTemplateSql, dmTemplates } from '../schema';
+import { DM_MGMT_SQL, DM_MGMT_TEMPLATES } from './datamart-mgmt';
 import { DM_BUILTIN_SQL } from './datamart-templates';
 import type { SeedOptions, SeedReport } from './platform';
 
@@ -108,6 +109,7 @@ export const DM_PRODUCT_TEMPLATES: readonly z.input<typeof Template>[] = [
     state: 'Опубликован',
     src: 'system',
   },
+  ...DM_MGMT_TEMPLATES,
 ];
 
 /** Строка `dm_templates` и запрос готового шаблона из записи refDB.json. */
@@ -122,7 +124,7 @@ export function dmBuiltinRows(section: unknown) {
   return list.map((t) => {
     if (codes.has(t.code)) throw new Error(`dmTemplates: код «${t.code}» дважды`);
     codes.add(t.code);
-    const query = DM_BUILTIN_SQL[t.code];
+    const query = DM_BUILTIN_SQL[t.code] ?? DM_MGMT_SQL[t.code];
     if (!query) throw new Error(`dmTemplates: у готового шаблона «${t.code}» нет запроса продукта`);
     if ((t.kind === 'org') !== (t.mod !== null))
       throw new Error(`dmTemplates: «${t.code}» — модуль только у шаблона организаций`);
