@@ -54,7 +54,7 @@ import {
 } from './sheets';
 import { payHistoryOf } from './service';
 import { payRows, payTotals } from './totals';
-import { payHowOf } from './views';
+import { payHowOf, paySheetView } from './views';
 
 /* Зарплата фирмы в базе: люди и условия, документ начисления, ведомость, налог, удержание (правила П5–П11, К3–К7, часть 8). */
 
@@ -535,6 +535,14 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
     expect(bk.withheld).toHaveLength(1);
     expect(bk.balances.left(nov, '2026-11')).toBe(nov.net - max);
     expect(bk.balances.excess(x, '2026-10')).toBe(over - max);
+    // На экране удержанное стоит в «Авансе»: «На руки» − «Аванс» = «К выплате».
+    const [shown] = (
+      await inA(async (tx) => {
+        const b2 = await loadPayBook(tx, TODAY);
+        return paySheetView(tx, b2, b2.sheet('2026-11')!.id, NAMES);
+      })
+    ).rows;
+    expect([shown!.advance, shown!.due, shown!.paid]).toEqual([max, nov.net - max, 0]);
     await inA((tx) => cancelWithhold(tx, CTX, h.id));
     bk = await book();
     expect([bk.withheld.length, bk.balances.excess(x, '2026-10')]).toEqual([0, over]);
@@ -619,7 +627,7 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
     });
   });
 
-  it('закрытый месяц: выплату, налог, удержание и исправление не отменить', async () => {
+  it('закрытый месяц: выплату, налог и исправление не отменить', async () => {
     const x = await worker('Асанова Айгуль');
     await make('2026-10');
     const net = (await sheet('2026-10')).rows[0]!.net;

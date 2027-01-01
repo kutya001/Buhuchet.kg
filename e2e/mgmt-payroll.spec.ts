@@ -137,6 +137,14 @@ test('(доработки 01.01.2027, П5, П7, П11, К5, К6) документ
   await expect(list).toBeHidden();
   await page.keyboard.press('Escape');
   await expect(doc).toBeHidden();
+  // Закрытое окно снимает свою запись истории «Назад»: уходить со страницы — после неё (№ 6).
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
 
   // Сотрудник: раздела «Зарплата» нет, методы закрыты, свой листок — в профиле.
   await page.goto('about:blank');
