@@ -1,3 +1,5 @@
+import { lastProjectAccount } from '../mgmt/money/pay-account';
+import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import {
   auditActorName,
   formatSomWithUnit,
@@ -67,6 +69,8 @@ export interface ProjectPaymentInput {
   note: string;
   /** Ключ повтора от окна (аудит 06.12, Н-82): повтор с ним отвечает первой записью. */
   requestKey?: string | null;
+  /** «Куда поступили» — при включённом «Управленческом учёте»; у возврата — счёт последней оплаты. */
+  account?: FirmAccountColumns;
 }
 
 /**
@@ -117,6 +121,7 @@ export async function addProjectPayment(
   const [row] = await tx
     .insert(projectPayments)
     .values({
+      ...input.account,
       projectId: project.id,
       movedFromId: ctx.movedFromId ?? null,
       amount: input.amount,
@@ -207,6 +212,7 @@ export async function addProjectRefund(
   const [row] = await tx
     .insert(projectPayments)
     .values({
+      ...(await lastProjectAccount(tx, project.id)),
       projectId: project.id,
       back: true,
       amount: input.amount,

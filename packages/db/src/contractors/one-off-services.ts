@@ -1,3 +1,5 @@
+import { lastServiceAccount } from '../mgmt/money/pay-account';
+import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import {
   closesWithMonth,
   formatSomWithUnit,
@@ -650,6 +652,8 @@ export interface ServicePaymentInput {
   note: string;
   /** Ключ повтора от окна (аудит 06.12, Н-82): повтор с ним отвечает первой записью. */
   requestKey?: string | null;
+  /** «Куда поступили» — при включённом «Управленческом учёте»; у возврата — счёт последней оплаты. */
+  account?: FirmAccountColumns;
 }
 
 /**
@@ -724,9 +728,11 @@ export async function addServicePayment(
     if (await monthClosed(tx, input.date)) throw refuse('refund_month_closed', 400, 'date');
     if (!input.note.trim()) throw refuse('op_reason_required', 400, 'reason');
   }
+  const account = ctx.back ? await lastServiceAccount(tx, service.id) : input.account;
   const [row] = await tx
     .insert(oneOffServicePayments)
     .values({
+      ...account,
       serviceId: service.id,
       back: !!ctx.back,
       movedFromId: ctx.movedFromId ?? null,

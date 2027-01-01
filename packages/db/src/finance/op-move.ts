@@ -840,7 +840,12 @@ async function replace(
     );
     return made.id;
   }
-  const input = { amount: s.amount, date: s.date, note: s.note };
+  // Деньги пришли на тот же счёт: «Куда поступили» переходит вместе с оплатой.
+  const was = s.locked.payment;
+  const account = was.accountKind
+    ? { accountKind: was.accountKind, accountId: was.accountId, accountLabel: was.accountLabel }
+    : undefined;
+  const input = { amount: s.amount, date: s.date, note: s.note, account };
   if (s.kind === 'sp') {
     await deleteServicePayment(tx, s.locked, why, c.name);
     const service = await oneOffServiceOf(tx, view.target!, scope, true);

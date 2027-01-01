@@ -1,3 +1,4 @@
+import { FirmAccountKey } from './mgmt-money';
 import {
   BONUS_LOG_KINDS,
   BONUS_NOTE_MAX,
@@ -747,11 +748,13 @@ export const ServicePaymentRequest = z.strictObject({
    * отвечает первой; ключ в ответах и истории не возвращается.
    */
   requestKey: Uuid.optional(),
+  /** «Куда поступили»: счёт фирмы (`FirmAccountKey`) — при включённом «Управленческом учёте». */
+  account: FirmAccountKey.optional(),
 });
 export type ServicePaymentRequest = z.input<typeof ServicePaymentRequest>;
 
 /** «Возврат по услуге» (версия 223, П8): причина обязательна — сервер откажет у поля. */
-export const ServiceRefundRequest = ServicePaymentRequest.omit({ note: true }).extend({
+export const ServiceRefundRequest = ServicePaymentRequest.omit({ note: true, account: true }).extend({
   reason: Note,
 });
 export type ServiceRefundRequest = z.input<typeof ServiceRefundRequest>;
@@ -872,6 +875,8 @@ export const BonusOutRequest = z.strictObject({
   amount: Tyiyn,
   date: IsoDate,
   note: z.string().max(BONUS_NOTE_MAX),
+  /** С какого счёта фирмы выдан — при включённом «Управленческом учёте». */
+  account: FirmAccountKey.optional(),
 });
 export type BonusOutRequest = z.input<typeof BonusOutRequest>;
 

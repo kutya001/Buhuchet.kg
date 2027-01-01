@@ -1,3 +1,5 @@
+import { serverTexts } from '../l10n/texts';
+import { paymentAccount } from '../mgmt/money/pay-account';
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addServicePayment,
@@ -656,6 +658,7 @@ export function servicePayHandler(deps: ApiDeps): RouteHandler<typeof servicePay
     const input = c.req.valid('json');
     const subject = subjectOf(c);
     const t = await translateOf(deps);
+    const texts = await serverTexts(deps);
     const saved = await inServices(deps, c, async (tx, features) => {
       checkUpload(subject, features, input.files);
       return addServicePayment(
@@ -666,6 +669,7 @@ export function servicePayHandler(deps: ApiDeps): RouteHandler<typeof servicePay
           date: input.date,
           note: input.note ?? '',
           requestKey: input.requestKey ?? null,
+          account: await paymentAccount(tx, features, input.account, texts),
         },
         { today: todayOf(deps) },
       );

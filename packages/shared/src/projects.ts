@@ -1,3 +1,4 @@
+import { FirmAccountKey } from './mgmt-money';
 import {
   HISTORY_ACTIONS,
   MONEY_AMOUNT_MAX,
@@ -340,6 +341,8 @@ export const ProjectPaymentRequest = z.strictObject({
    * отвечает первой; ключ в ответах и истории не возвращается.
    */
   requestKey: Uuid.optional(),
+  /** «Куда поступили»: счёт фирмы — при включённом «Управленческом учёте». */
+  account: FirmAccountKey.optional(),
 });
 export type ProjectPaymentRequest = z.input<typeof ProjectPaymentRequest>;
 
