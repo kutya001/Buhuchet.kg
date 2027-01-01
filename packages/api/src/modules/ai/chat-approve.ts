@@ -1,4 +1,5 @@
 import {
+  getAiProposal,
   aiConnectionHost,
   aiPlatformSettings,
   getOrgPolicy,
@@ -24,6 +25,7 @@ import { proposalKindOf as kindOf } from './proposal-kinds';
 import {
   acceptProposal,
   contextOf,
+  firmSection,
   inCallerContext,
   lineRefusal,
   proposalView,
@@ -443,11 +445,12 @@ export function chatApproval(deps: ApiDeps, caller: AiCaller) {
         out = { text: (await lineRefusal(err, t)).why, failed: true, log: true };
       }
       if (out.log) {
+        const p = await inCallerContext(deps, caller, (tx) => getAiProposal(tx, state.id));
         await logAi(deps, caller, {
           userName: callerName(caller),
           connectionId: caller.connectionId,
           aiName: caller.aiName,
-          section: tool.section,
+          section: firmSection(p ? kindOf(p.kind) : undefined) ?? tool.section,
           tool: tool.name,
           title: t(tool.title),
           args: t('ai.chat.log'),

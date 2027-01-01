@@ -292,7 +292,7 @@ describe.skipIf(!databaseAvailable())('«Учёт» через ИИ', () => {
     const again = await apiRequest(f.app, 'POST', `/api/ai/proposals/${p.id}/accept`, owner, {
       lines: (await get(p.id)).lines.map((l) => l.id),
     });
-    expect(again.status).toBeGreaterThanOrEqual(200);
+    expect(again.status).toBe(200);
     expect(await expenses()).toHaveLength(1);
 
     expect(await undo()).toBe(1);
@@ -444,5 +444,61 @@ describe.skipIf(!databaseAvailable())('«Учёт» через ИИ', () => {
     const seen = await ok(AiLogRecord, res);
     expect(JSON.stringify(seen)).toContain('скрыто');
     expect(JSON.stringify(seen)).not.toContain(accName);
+  });
+
+  it('«Показать предложение»: содержание «Учёта» в журнале администратора тоже скрыто — карточка, список, поиск, Excel', async () => {
+    const p = await ask('propose_premium', {
+      person: accName,
+      amount: 3000,
+      reason: 'За отчёт',
+      month: '2026-10',
+    });
+    expect(p.failed, p.text).toBe(false);
+    const shown = await ask('show_proposal');
+    expect(shown.text).toContain(accName);
+    const boss = await signIn(f.app, 'platform-admin', TEST_PASSWORD);
+    const [row] = await admin()
+      .select()
+      .from(schema.aiLog)
+      .where(and(eq(schema.aiLog.orgId, f.a.orgId), eq(schema.aiLog.tool, 'show_proposal')))
+      .orderBy(desc(schema.aiLog.id))
+      .limit(1);
+    const text = async (path: string, cookie = boss) => {
+      const res = await apiRequest(f.app, 'GET', `/api${path}`, cookie);
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+    expect(await text(`/ai/log/${row!.id}`, owner)).toContain(accName);
+    const card = await text(`/admin/ai/log/${row!.id}`);
+    expect(card).toContain('скрыто');
+    expect(card).not.toContain(accName);
+    expect(await text('/admin/ai/log')).not.toContain(accName);
+    const found = JSON.parse(await text(`/admin/ai/log?q=${encodeURIComponent('За отчёт')}`)) as {
+      items: unknown[];
+    };
+    expect(found.items).toEqual([]);
+  });
+
+  it('задача через ИИ: срок попал в закрытый месяц — «Принять» не записывает и называет причину', async () => {
+    const ownerRole = f.a.roles.find((r) => r.isOwner)!.id;
+    await settings({
+      aiActs: { ...ACTS(), tasks: [ownerRole] },
+      features: {
+        files: true,
+        taxpay: true,
+        accounts: true,
+        finops: true,
+        fee: true,
+        mgmt: true,
+        tasks: true,
+      },
+    });
+    const p = await ask('propose_tasks', { tasks: [{ title: 'Сверка', due: '2026-10-23' }] });
+    expect(p.failed, p.text).toBe(false);
+    await closeMonth('2026-10');
+    const body = { lines: (await get(p.id)).lines.map((l) => l.id) };
+    const res = await apiRequest(f.app, 'POST', `/api/ai/proposals/${p.id}/accept`, owner, body);
+    expect(await res.text()).toMatch(/закрыт/i);
+    expect(await admin().select().from(schema.tasks)).toEqual([]);
   });
 });

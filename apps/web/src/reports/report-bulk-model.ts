@@ -8,16 +8,17 @@ import { reportFacts, type ReportMenuRow } from './report-menu';
  * проверяет то же сам и считает пропуски заново (вдруг отчёт изменили), окно только перечисляет их.
  */
 
-export type BulkSkipWhy = 'old' | 'na' | 'done' | 'money' | 'archived';
+export type BulkSkipWhy = 'old' | 'na' | 'done' | 'money' | 'archived' | 'shut';
 
 /**
  * Почему отчёту нельзя поставить «Не требуется» (прототип v196 `why` в `repNaDlg`); null — можно. С
  * деньгами — оплатой или разнесённым поступлением — «есть оплата» (аудит 06.12, Н-8; ТЗ П4).
  */
-export function naSkipWhy(r: ReportMenuRow, confirmOn: boolean): BulkSkipWhy | null {
+export function naSkipWhy(r: ReportMenuRow, confirmOn: boolean, shut = ''): BulkSkipWhy | null {
   if (r.superseded) return 'old';
   if (r.status === 'not_required') return 'na';
   if (!reportNotRequiredAllowed(reportFacts(r), confirmOn)) return 'done';
+  if (shut) return 'shut';
   return reportMoneyHeld(r) > 0 ? 'money' : null;
 }
 
@@ -52,6 +53,7 @@ const WHY_KEY = {
   done: 'report.bulk.why_done',
   money: 'report.bulk.why_money',
   archived: 'report.bulk.why_archived',
+  shut: 'report.bulk.why_shut',
 } as const satisfies Record<BulkSkipWhy, string>;
 
 export const bulkWhyText = (t: Translate, why: BulkSkipWhy) => t(WHY_KEY[why]);

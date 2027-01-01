@@ -285,6 +285,10 @@ export const KPI_TEXTS = {
 
   // Окно «контрагент × месяц»
   'kpi.entry.sub': { ru: 'Показатели за {month} · заполнить до {due}', section: S },
+  'kpi.closed_note': {
+    ru: '{why}. Внесённое не меняется, пустое внести можно.',
+    section: S,
+  },
   'kpi.entry.note': {
     ru: 'Пусто — «не заполнено», 0 — «внесено, равно нулю».',
     section: S,

@@ -804,6 +804,10 @@ export async function propose(
 }
 
 /** Предложение для окна: состояние, строки и почему какую-то из них сейчас не принять. */
+/** Раздел «Учёта» у предложения: по нему журнал скрывает содержание от администратора платформы (п. У3-2). */
+export const firmSection = (kind: Pick<AiProposalKind, 'section'> | undefined) =>
+  kind?.section.startsWith('ma_') ? kind.section : undefined;
+
 export async function proposalView(
   deps: ApiDeps,
   caller: AiCaller,

@@ -36,6 +36,7 @@ import {
   scaleView,
   statusEvents,
 } from '../status/status-view';
+import { KpiClosedNote } from './kpi-closed-note';
 import { entryQuery, useKpiRefresh } from './kpi-data';
 import { monthName, numberText, parseCell, unitText, valueText } from './kpi-format';
 import { InfoTip } from './kpi-table';
@@ -291,6 +292,7 @@ function EntryDialog({
             ) : null}
           </Box>
         ) : null}
+        <KpiClosedNote months={[data.month]} />
         <Note>
           {t('kpi.entry.note')}
           {data.editable ? '' : ` ${t('kpi.entry.readonly')}`}
