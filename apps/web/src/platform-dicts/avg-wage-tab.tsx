@@ -80,7 +80,7 @@ type Office = AdminAvgWages['offices'][number];
 type WageSlot = { wage: Wage | null; base: Wage | null };
 
 const GRID_KEY = 'pdicts.smz';
-const COLUMN_KEYS = ['place', 'region', 'ugns', 'from', 'sum', 'source', 'verify', 'ips'];
+const COLUMN_KEYS = ['place', 'region', 'ugns', 'from', 'sum', 'full', 'source', 'verify', 'ips'];
 const DEFAULT_SORT: ListSort = { key: 'region', dir: 'asc' };
 
 /** УГНС записи краткими названиями через запятую (прототип awUgTxt). */
@@ -88,6 +88,7 @@ const officesText = (w: Wage, names: ReadonlyMap<string, string>) =>
   w.offices.map((code) => names.get(code) ?? code).join(', ');
 
 /** Сумма записи целыми сомами: «28 829»; без суммы — пусто. */
+const fullText = (w: Wage) => (w.fullAmount === null ? '' : formatSom(w.fullAmount, 'auto'));
 const sumText = (w: Wage) => (w.amount === null ? '' : formatSom(w.amount, 'auto'));
 
 function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColumn<Wage>[] {
@@ -144,6 +145,21 @@ function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColu
         ),
     },
     {
+      key: 'full',
+      label: t('pdicts.smz.col.full'),
+      type: 'int',
+      width: 130,
+      numeric: true,
+      text: sumText,
+      emptyCell: true,
+      cell: (w) =>
+        w.fullAmount === null ? (
+          <span className="text-faint">{t('pdicts.smz.full_same')}</span>
+        ) : (
+          <span className="tabular-nums">{fullText(w)}</span>
+        ),
+    },
+    {
       key: 'source',
       label: t('pdicts.smz.col.source'),
       type: 'text',
@@ -181,6 +197,7 @@ function wageColumns(t: Translate, names: ReadonlyMap<string, string>): GridColu
 const SORT_VALUE: Record<string, (w: Wage) => number> = {
   from: (w) => Date.parse(w.from),
   sum: (w) => w.amount ?? -1,
+  full: (w) => w.fullAmount ?? -1,
   ips: (w) => w.ips,
 };
 
@@ -496,6 +513,7 @@ interface WageForm {
   region: string;
   from: string;
   amount: string;
+  fullAmount: string;
   source: string;
   note: string;
   offices: string[];
@@ -518,6 +536,7 @@ function wageFormOf(wage: Wage | null, base: Wage | null, today: string): WageFo
     region: src?.region ?? '',
     from,
     amount: wage && wage.amount !== null ? formatSom(wage.amount, 'auto') : '',
+    fullAmount: wage && wage.fullAmount !== null ? formatSom(wage.fullAmount, 'auto') : '',
     source: wage?.source ?? '',
     note: wage?.note ?? '',
     offices: [...(src?.offices ?? [])],
@@ -600,6 +619,7 @@ function WageDialog({
 
   const save = async () => {
     const amount = wageAmount(form.amount);
+    const fullAmount = wageAmount(form.fullAmount);
     const value = {
       key: current?.key ?? '',
       place: form.place.trim(),
@@ -607,6 +627,7 @@ function WageDialog({
       offices: form.offices,
       from: form.from,
       amount: Number.isNaN(amount) ? -1 : amount,
+      fullAmount: Number.isNaN(fullAmount) ? -1 : fullAmount,
       source: form.source.trim(),
       note: form.note.trim(),
       verify: form.verify,
@@ -759,6 +780,24 @@ function WageDialog({
             )}
           </Field>
           {text('source', t('pdicts.smz.col.source'), { full: true })}
+          <Field
+            id={`${id}-full`}
+            label={t('pdicts.smz.f.full')}
+            hint={t('pdicts.smz.hint.full')}
+            error={wageErrText(t, 'fullAmount', errors.fullAmount)}
+          >
+            {(c) => (
+              <input
+                {...c}
+                inputMode="decimal"
+                value={form.fullAmount}
+                onChange={(e) => set('fullAmount', e.target.value)}
+                placeholder={t('pdicts.smz.ph.full')}
+                className={`${inputClass()} tabular-nums`}
+                data-smz-field="fullAmount"
+              />
+            )}
+          </Field>
           <Field
             id={`${id}-note`}
             label={t('pdicts.smz.f.note')}

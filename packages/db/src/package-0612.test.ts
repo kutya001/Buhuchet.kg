@@ -397,8 +397,10 @@ describe.skipIf(!databaseAvailable())('Пакет 06.12.2026, этап 0: миг
       // Остальные оплаты — тот же частичный уникальный индекс по организации и ключу.
       const indexes = await raw()<{ indexname: string; indexdef: string }[]>`
         select indexname, indexdef from pg_indexes
-        where schemaname = 'public' and indexname like '%request_key' order by indexname`;
-      expect(indexes.map((i) => i.indexname)).toEqual([
+        where schemaname = 'public' and indexname like '%request_key'
+          -- Таблицы «Учёта» (миграция 0223) — того же вида, их сверяет цикл ниже.
+          order by indexname`;
+      expect(indexes.map((i) => i.indexname).filter((n) => !/^(firm|pay)_/.test(n))).toEqual([
         'fee_payments_request_key',
         'money_operations_request_key',
         'one_off_service_payments_request_key',
