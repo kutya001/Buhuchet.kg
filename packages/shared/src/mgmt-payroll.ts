@@ -593,3 +593,21 @@ export const PaySlips = z.object({
   items: z.array(z.object({ month: PayMonth, net: Tyiyn, left: Tyiyn })),
 });
 export type PaySlips = z.infer<typeof PaySlips>;
+
+/* ── История ── */
+
+export const PayHistoryParam = z.object({
+  entity: z.enum(['pay_sheet', 'pay_list', 'pay_terms']),
+  id: Uuid,
+});
+export const PayHistoryItems = z.object({
+  items: z.array(
+    z.object({
+      id: z.string(),
+      at: z.iso.datetime(),
+      who: z.string().nullable(),
+      text: z.string(),
+    }),
+  ),
+});
+export type PayHistoryItems = z.infer<typeof PayHistoryItems>;

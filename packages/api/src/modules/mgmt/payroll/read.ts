@@ -1,6 +1,7 @@
 import {
   payAccounts,
   payGrossNow,
+  payHistoryOf,
   payHowOf,
   payListView,
   payOptionsOf,
@@ -25,6 +26,8 @@ import {
 } from '@buhuchet/domain';
 import {
   PayGross,
+  PayHistoryItems,
+  PayHistoryParam,
   PayHow,
   PayListView,
   PayMonthParam,
@@ -229,5 +232,19 @@ export const readMethods: readonly PayMethod[] = [
         req.t,
       );
     },
+  }),
+  payMethod({
+    method: 'get',
+    path: '/history/{entity}/{id}',
+    summary: 'История документа, ведомости или сотрудника — словами',
+    right: 'view',
+    params: PayHistoryParam,
+    out: PayHistoryItems,
+    run: async (tx, req, { params }) => ({
+      items: (await payHistoryOf(tx, params.entity, params.id, req.t)).map((x) => ({
+        ...x,
+        at: x.at.toISOString(),
+      })),
+    }),
   }),
 ];
