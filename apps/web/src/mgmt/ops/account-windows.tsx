@@ -111,6 +111,7 @@ export function AccountDialog({
           <Box>
             <MiniTable
               label={t('ma.card.month')}
+              empty={t('ma.load_error')}
               phoneCards={false}
               columns={[
                 { key: 'month', label: t('ma.card.month') },
@@ -228,7 +229,11 @@ export function ReconcileDialog({
     <FirmFormModal
       title={t('ma.rec.title', { name: account.name })}
       sub={
-        d?.last ? t('ma.rec.last', { date: formatDateRu(d.last) }) : d ? t('ma.rec.first') : undefined
+        d?.last
+          ? t('ma.rec.last', { date: formatDateRu(d.last) })
+          : d
+            ? t('ma.rec.first')
+            : undefined
       }
       open={open}
       onClose={onClose}

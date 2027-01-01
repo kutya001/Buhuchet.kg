@@ -53,8 +53,7 @@ function OpPlates({
   const { shown } = useModuleStats('ma');
   const s = stats ?? { in: 0, out: 0, net: 0, inCount: 0, outCount: 0, moves: 0 };
   const som = t('report.plate.som');
-  const click = (k: FirmOpKind) =>
-    onKind ? () => onKind(kind === k ? null : k) : undefined;
+  const click = (k: FirmOpKind) => (onKind ? () => onKind(kind === k ? null : k) : undefined);
   return (
     <Plates shown={shown} static={!onKind}>
       <Plate
@@ -153,9 +152,7 @@ function OpsRows(props: OpsTableProps) {
   const total = pages?.[0]?.total ?? 0;
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {plates ? (
-        <OpPlates stats={(pages?.[0] as OpsPage | undefined)?.stats} kind={null} />
-      ) : null}
+      {plates ? <OpPlates stats={(pages?.[0] as OpsPage | undefined)?.stats} kind={null} /> : null}
       <Box>
         <input
           type="search"
@@ -255,7 +252,10 @@ function OpsGrid(props: OpsTableProps) {
     [t, payView],
   );
   const { from, to, flowOnly } = props;
-  const extra = useMemo(() => extraOf({ windows, from, to, flowOnly }), [windows, from, to, flowOnly]);
+  const extra = useMemo(
+    () => extraOf({ windows, from, to, flowOnly }),
+    [windows, from, to, flowOnly],
+  );
   const list = useListPage({
     gridKey: 'ma.ops',
     columns,
@@ -280,7 +280,7 @@ function OpsGrid(props: OpsTableProps) {
     [extra],
   );
   const k = filters.k;
-  const kind = k?.type === 'enum' && k.values.length === 1 ? (k.values[0] ?? null) : null;
+  const kind = k?.type === 'enum' && k.vals.length === 1 ? (k.vals[0] ?? null) : null;
   return (
     <div data-ma-ops="" className="flex min-w-0 flex-col gap-3.5">
       {plates ? (
@@ -289,7 +289,7 @@ function OpsGrid(props: OpsTableProps) {
           kind={kind}
           onKind={(next) => {
             const rest = Object.fromEntries(Object.entries(filters).filter(([c]) => c !== 'k'));
-            setFilters(next ? { ...rest, k: { type: 'enum', values: [next] } } : rest);
+            setFilters(next ? { ...rest, k: { type: 'enum', vals: [next] } } : rest);
           }}
         />
       ) : null}

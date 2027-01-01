@@ -470,6 +470,8 @@ export const FirmSettingsView = z.object({
   today: IsoDate,
   tariff: z.string(),
   tariffs: z.array(z.object({ id: z.string(), title: z.string() })),
+  /** Виды отчётов организации: «Своя сумма для вида отчёта». */
+  reportTypes: z.array(z.object({ code: z.string(), title: z.string() })),
   payDay: z.number().int().min(1).max(31),
   methods: FirmMethods,
   /** У кого назначен метод: выключить нельзя. */
@@ -519,6 +521,8 @@ export const FirmPickList = z.object({
       contractorId: Uuid.nullable(),
       due: IsoDate.nullable(),
       sum: Tyiyn,
+      /** Бонус: сколько из остатка ещё у фирмы — со счёта или без движения. */
+      firm: Signed,
     }),
   ),
 });

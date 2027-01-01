@@ -323,7 +323,9 @@ export function SupplierCardDialog({
                 cells: {
                   month: monthLabel(e.month),
                   cat: e.category,
-                  pay: <ExpenseStatusPill t={t} size="sm" status={e.overdue ? 'overdue' : e.status} />,
+                  pay: (
+                    <ExpenseStatusPill t={t} size="sm" status={e.overdue ? 'overdue' : e.status} />
+                  ),
                   due: e.dueOn ? formatDateRu(e.dueOn) : '—',
                   sum: formatSom(e.amount),
                   left: formatSom(e.left),

@@ -118,16 +118,7 @@ export function lackText(
   });
 }
 
-type ExpField =
-  | 'sum'
-  | 'cat'
-  | 'sup'
-  | 'supname'
-  | 'due'
-  | 'acc'
-  | 'date'
-  | 'month'
-  | 'files';
+type ExpField = 'sum' | 'cat' | 'sup' | 'supname' | 'due' | 'acc' | 'date' | 'month' | 'files';
 const EXP_FIELDS: Readonly<Record<string, ExpField>> = {
   firm_category_invalid: 'cat',
   firm_supplier_invalid: 'sup',
@@ -937,4 +928,3 @@ function ExpensePayForm({
     </FirmFormModal>
   );
 }
-

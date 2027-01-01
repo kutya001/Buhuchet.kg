@@ -1,6 +1,6 @@
 'use client';
 
-import { formatSom, type GridKey, type ListSort } from '@buhuchet/domain';
+import { formatMomentRu, formatSom, type GridKey, type ListSort } from '@buhuchet/domain';
 import type { FirmAccountRow, ListValues } from '@buhuchet/shared';
 import {
   ConfirmDialog,
@@ -9,6 +9,7 @@ import {
   Pill,
   useToast,
   type ActionEntry,
+  type GridAudit,
   type GridColumn,
   type IconName,
 } from '@buhuchet/ui';
@@ -66,7 +67,7 @@ function FirmGrid<R>({
   columns: GridColumn<R>[];
   visible: readonly string[];
   sort: ListSort | null;
-  audit: boolean;
+  audit: GridAudit<R> | false;
   fetchPage: FetchListPage<R>;
   loadValues: (col: string, q?: string) => Promise<ListValues>;
   exportRows: Parameters<typeof useListExport>[0] extends () => infer P
@@ -87,7 +88,7 @@ function FirmGrid<R>({
   const list = useListPage({
     gridKey,
     columns,
-    audit,
+    audit: Boolean(audit),
     defaultVisible: visible,
     settings: view.settings,
     defaultSort: sort,
@@ -104,7 +105,7 @@ function FirmGrid<R>({
   return (
     <DataGrid
       columns={columns}
-      audit={audit}
+      audit={audit || undefined}
       defaultVisible={visible}
       defaultSort={sort}
       settings={view.settings}
@@ -167,6 +168,12 @@ const money = <R,>(
   text: (r) => formatSom(value(r)),
 });
 
+const SUP_AUDIT: GridAudit<SupplierListRow> = {
+  createdBy: (s) => s.audit.createdBy ?? '',
+  updatedBy: (s) => s.audit.updatedBy ?? s.audit.createdBy ?? '',
+  createdAt: (s) => formatMomentRu(new Date(s.audit.createdAt)),
+  updatedAt: (s) => formatMomentRu(new Date(s.audit.updatedAt)),
+};
 const SUP_VISIBLE = ['name', 'inn', 'phone', 'rq', 'debt', 'adv', 'note'];
 
 export function SuppliersList({ windows }: { windows: MoneyWindows }) {
@@ -251,7 +258,7 @@ export function SuppliersList({ windows }: { windows: MoneyWindows }) {
         columns={columns}
         visible={SUP_VISIBLE}
         sort={NAME_ASC}
-        audit
+        audit={SUP_AUDIT}
         fetchPage={fetchSuppliers}
         loadValues={fetchSupplierValues}
         exportRows={exportSuppliers}

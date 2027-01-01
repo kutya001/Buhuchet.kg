@@ -1,15 +1,8 @@
 'use client';
 
-import { formatDateRu, formatSomWithUnit, type FirmMoveKind } from '@buhuchet/domain';
+import { formatDateRu, formatSomWithUnit, searchText, type FirmMoveKind } from '@buhuchet/domain';
 import type { FirmOp, FirmPick } from '@buhuchet/shared';
-import {
-  Box,
-  buttonClass,
-  Icon,
-  inputClass,
-  Modal,
-  type IconName,
-} from '@buhuchet/ui';
+import { Box, buttonClass, Icon, inputClass, Modal, type IconName } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../l10n/provider';
@@ -20,13 +13,7 @@ import { GoRow, TotalLine, WindowState } from './parts';
 /* «Приход» и «Расход»: сначала что именно, потом короткая форма (прототип v229 maOpDlg, maPick, maListDlg). */
 
 /** Что произошло: выбор контрагента, услуги, счёта, бонуса, окна зарплаты или движение денег. */
-export type OpChoice =
-  | FirmPickWhat
-  | 'exp'
-  | 'pay'
-  | 'adv'
-  | 'tax'
-  | Exclude<FirmMoveKind, 'tr'>;
+export type OpChoice = FirmPickWhat | 'exp' | 'pay' | 'adv' | 'tax' | Exclude<FirmMoveKind, 'tr'>;
 
 function CloseFooter({ onClose }: { onClose: () => void }) {
   const t = useT();
@@ -141,7 +128,6 @@ const PICK_TEXTS = {
   bill: ['ma.pick.bill', 'ma.pick.bill_sub', 'ma.pick.bill_none'],
   bon: ['ma.pick.bon', 'ma.pick.bon_sub', 'ma.pick.bon_none'],
 } as const;
-const norm = (s: string) => s.toLowerCase().replaceAll('ё', 'е');
 
 /** Кто, за что, какой счёт, кому: нажали на строку — открылась её форма. */
 export function PickDialog({
@@ -172,7 +158,9 @@ export function PickDialog({
               : x.sub
             : '';
   const items = query.data ?? [];
-  const shown = items.filter((x) => norm(`${x.title} ${x.sub}`).includes(norm(q.trim())));
+  const shown = items.filter((x) =>
+    searchText(`${x.title} ${x.sub}`).includes(searchText(q.trim())),
+  );
   return (
     <Modal
       open={open}
