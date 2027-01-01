@@ -5,11 +5,11 @@ import {
   type IsoDate,
   type KpiContractor,
   type MonthTotals,
-  type Translate,
   type YearMonth,
 } from '@buhuchet/domain';
 import { sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
+import type { ListTexts } from '../../list';
 import { kpiContractorOf, kpiContractorRecords, loadKpiData } from '../../kpi/kpi';
 import { monthBooks, type MonthBooks } from './sources';
 
@@ -147,18 +147,19 @@ export interface MonthStats extends MonthBooks {
   totals: MonthTotals;
 }
 
-/** Цифры нескольких месяцев: работа и показатели — одним запросом на всех, деньги и прибыль — по месяцу. */
+/** Цифры нескольких месяцев: работа и показатели — одним запросом на всех, журнал денег — один раз. */
 export async function monthStats(
   tx: Tx,
   months: readonly YearMonth[],
-  o: { today: IsoDate; features: MonthFeatures; t: Translate },
+  o: { today: IsoDate; features: MonthFeatures; t: ListTexts },
 ): Promise<Map<YearMonth, MonthStats>> {
   const list = [...new Set(months)].sort();
   const work = await monthWork(tx, list, o.features);
   const kpi = await monthKpi(tx, list, o.features.indicators);
+  const all = await monthBooks(tx, list, o);
   const out = new Map<YearMonth, MonthStats>();
   for (const month of list) {
-    const books = await monthBooks(tx, month, o);
+    const books = all.get(month)!;
     const w = work.get(month)!;
     const k = kpi.get(month)!;
     out.set(month, {

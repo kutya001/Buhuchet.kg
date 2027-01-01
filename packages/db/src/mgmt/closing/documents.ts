@@ -1,4 +1,5 @@
 import {
+  addMonths,
   closingBroken,
   closingBrokenShown,
   closingConditions,
@@ -20,11 +21,11 @@ import {
   type MonthSection,
   type MonthTotals,
   type TaskTerm,
-  type Translate,
   type YearMonth,
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
+import type { ListTexts } from '../../list';
 import { updateWithHistory } from '../../history';
 import { employees, monthClosingEvents, monthClosings, tasks } from '../../schema';
 import { lockClosing, monthLock, readClosedMonths } from './month-lock';
@@ -37,7 +38,6 @@ import { accountingSince, monthChecks } from './sources';
  */
 
 export const CLOSING_REFUSALS = {
-  closing_not_set: 'Сначала укажите, с какого месяца вести учёт: «Учёт» → настройка',
   closing_not_ready: 'Сначала выполните условия закрытия',
   closing_already: 'Месяц уже закрыт',
   closing_not_closed: 'Месяц не закрыт',
@@ -65,7 +65,7 @@ export class ClosingRefusedError extends Error {
 export interface ClosingContext {
   today: IsoDate;
   features: MonthFeatures;
-  t: Translate;
+  t: ListTexts;
 }
 
 export interface ClosingRecord {
@@ -156,7 +156,7 @@ export async function closingCheck(
   const checks = await monthChecks(tx, month, o);
   const end = lastDayOf(month);
   const closed = await readClosedMonths(tx);
-  const previous = [...closed.keys()].some((m) => m < month && nextIs(m, month));
+  const previous = closed.has(addMonths(month, -1));
   const conditions = closingConditions({
     month,
     today: o.today,
@@ -175,21 +175,9 @@ export async function closingCheck(
   });
   return { conditions, broken: closingBroken(conditions, stats.work.tasksLeftOwn) };
 }
-const nextIs = (m: YearMonth, next: YearMonth): boolean => {
-  const [y, mm] = m.split('-').map(Number) as [number, number];
-  return next === (mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, '0')}`);
-};
-
-/** «Вести учёт с» или отказ: без начала учёта закрывать нечего. */
-export async function requireSince(tx: Tx): Promise<YearMonth> {
-  const since = await accountingSince(tx);
-  if (!since) throw new ClosingRefusedError('closing_not_set');
-  return since;
-}
-
 /** Месяц нового документа — самый ранний незакрытый. */
 export async function closingMonthNow(tx: Tx, today: IsoDate): Promise<YearMonth> {
-  const since = await requireSince(tx);
+  const since = await accountingSince(tx, today);
   return closingWorkMonth(since, new Set((await readClosedMonths(tx)).keys()), today);
 }
 
@@ -272,7 +260,7 @@ export async function closeClosing(
   version: number,
   ctx: ClosingContext,
 ): Promise<{ month: YearMonth; totals: MonthTotals }> {
-  const since = await requireSince(tx);
+  const since = await accountingSince(tx, ctx.today);
   const d = await lockDocument(tx, id, version);
   if (d.status === 'closed') throw new ClosingRefusedError('closing_already');
   const stats = await statsOf(tx, d.ym, ctx);
@@ -315,7 +303,7 @@ export async function setClosingSection(
   input: { version: number; section: MonthSection; open: boolean; reason: string },
   ctx: ClosingContext,
 ): Promise<{ changed: boolean; month: YearMonth }> {
-  const since = await requireSince(tx);
+  const since = await accountingSince(tx, ctx.today);
   const d = await lockDocument(tx, id, input.version);
   if (d.status !== 'closed') throw new ClosingRefusedError('closing_not_closed');
   const access: MonthAccess = { ...d.access };
@@ -348,7 +336,7 @@ export async function acceptClosingTotals(
   version: number,
   ctx: ClosingContext,
 ): Promise<{ month: YearMonth }> {
-  const since = await requireSince(tx);
+  const since = await accountingSince(tx, ctx.today);
   const d = await lockDocument(tx, id, version);
   if (d.status !== 'closed') throw new ClosingRefusedError('closing_not_closed');
   const stats = await statsOf(tx, d.ym, ctx);

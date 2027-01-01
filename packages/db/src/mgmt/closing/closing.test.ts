@@ -1,10 +1,11 @@
-import { formatText, UI_TEXTS, type Translate } from '@buhuchet/domain';
+import { formatText, UI_TEXTS } from '@buhuchet/domain';
 import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { withOrgContext, type OrgContext } from '../../context';
 import { createContractor, type ContractorFields } from '../../contractors/contractors';
 import { createOneOffService } from '../../contractors/one-off-services';
 import { addTariff, markFeeOff } from '../../fees/fees';
+import type { ListTexts } from '../../list';
 import { lockOperation, deleteOperation } from '../../finance/finance';
 import { createReceipt } from '../../money/money-tax';
 import { createOrganization, type CreatedOrganization } from '../../organizations';
@@ -38,7 +39,8 @@ import { monthStats } from './month-stats';
 /* Закрытый месяц «Учёта»: документ закрытия, доступ по разделам и отказ в записях других модулей (правила v229 Н1–Н10, О1–О5). */
 
 const TODAY = '2026-12-10';
-const t: Translate = (key, params) => formatText(UI_TEXTS[key].ru, params);
+// Тексты соседних потоков подключает основа: чего в словаре ещё нет — ключ.
+const t: ListTexts = (key, params) => formatText(UI_TEXTS[key]?.ru ?? key, params);
 const CTX = {
   today: TODAY,
   features: { tasks: true, indicators: false, reportConfirm: false },
