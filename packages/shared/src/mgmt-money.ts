@@ -57,6 +57,10 @@ export type FirmAccount = z.infer<typeof FirmAccount>;
 
 /* ───────────── Операции ───────────── */
 
+/** Дополнительные столбцы: ключ столбца → значение (сначала скрыты, О2). */
+export const ExtraCells = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
+export type ExtraCells = z.infer<typeof ExtraCells>;
+
 /** Что открывает нажатие на строку. */
 export const FirmOpTarget = z.object({
   kind: z.enum(['fee', 'svc', 'proj', 'expense', 'move', 'out', 'tax', 'bonus']),
@@ -82,6 +86,14 @@ export const FirmOp = z.object({
   target: FirmOpTarget,
 });
 export type FirmOp = z.infer<typeof FirmOp>;
+export const FirmOpListRow = FirmOp.extend({ extra: ExtraCells });
+export type FirmOpListRow = z.infer<typeof FirmOpListRow>;
+/** Отбор списка: даты и «Движение денег» — без переводов и без оплат, где счёт не указан. */
+export const FirmOpFilter = z.object({
+  from: IsoDate.optional(),
+  to: IsoDate.optional(),
+  flow: z.literal('1').optional(),
+});
 export const FirmOpTotals = z.object({
   in: Signed,
   out: Signed,
@@ -91,7 +103,7 @@ export const FirmOpTotals = z.object({
   moves: z.number().int().nonnegative(),
 });
 export type FirmOpTotals = z.infer<typeof FirmOpTotals>;
-export const FirmOpList = listPageSchema(FirmOp).extend({
+export const FirmOpList = listPageSchema(FirmOpListRow).extend({
   /** «Статистика» — по всем строкам после фильтра и поиска. */
   stats: FirmOpTotals,
 });
@@ -108,6 +120,11 @@ const AccountBalance = FirmAccount.extend({
 });
 export const FirmMonthBar = z.object({ month: Month, income: Tyiyn, expense: Tyiyn });
 export type FirmMonthBar = z.infer<typeof FirmMonthBar>;
+
+/** Сколько месяцев показывают столбики «Доходы и расходы». */
+export const FirmMainQuery = z.object({
+  months: z.coerce.number().int().min(1).max(36).default(6),
+});
 
 export const FirmMain = z.object({
   today: IsoDate,
@@ -337,7 +354,8 @@ export const FirmSupplierRow = z.object({
   audit: RecordAudit,
 });
 export type FirmSupplierRow = z.infer<typeof FirmSupplierRow>;
-export const FirmSupplierList = listPageSchema(FirmSupplierRow);
+export const FirmSupplierList = listPageSchema(FirmSupplierRow.extend({ extra: ExtraCells }));
+export type FirmSupplierList = z.infer<typeof FirmSupplierList>;
 
 const SupplierFields = {
   name: z.string().trim().min(1).max(FIRM_NAME_MAX),
@@ -389,7 +407,8 @@ export const FirmCategoryRow = z.object({
   sum: Signed,
 });
 export type FirmCategoryRow = z.infer<typeof FirmCategoryRow>;
-export const FirmCategoryList = listPageSchema(FirmCategoryRow);
+export const FirmCategoryList = listPageSchema(FirmCategoryRow.extend({ extra: ExtraCells }));
+export type FirmCategoryList = z.infer<typeof FirmCategoryList>;
 const CategoryName = z.string().trim().min(1).max(FIRM_CATEGORY_NAME_MAX);
 export const FirmCategoryRequest = z.strictObject({ name: CategoryName });
 export const FirmCategoryEditRequest = z.strictObject({
@@ -399,9 +418,14 @@ export const FirmCategoryEditRequest = z.strictObject({
 });
 export type FirmCategoryEditRequest = z.infer<typeof FirmCategoryEditRequest>;
 
-export const FirmAccountRow = FirmAccount.extend({ opening: Signed, balance: Signed });
+export const FirmAccountRow = FirmAccount.extend({
+  opening: Signed,
+  balance: Signed,
+  extra: ExtraCells,
+});
 export type FirmAccountRow = z.infer<typeof FirmAccountRow>;
 export const FirmAccountList = listPageSchema(FirmAccountRow);
+export type FirmAccountList = z.infer<typeof FirmAccountList>;
 
 /* ───────────── Настройка учёта ───────────── */
 
