@@ -155,3 +155,13 @@ export const firmClientMoney = (org: Tyiyn, staff: readonly Tyiyn[]) => ({
   org,
   staff: staff.reduce((a, x) => a + Math.max(0, x), 0),
 });
+
+/** Ключ словаря с названием движения: «+» и «−» в ключах не бывает. */
+export const firmMoveTextKey = (kind: FirmMoveKind) =>
+  `ma.mv.${kind.replace('+', '_in').replace('-', '_out')}` as
+    | 'ma.mv.tr'
+    | 'ma.mv.own_in'
+    | 'ma.mv.own_out'
+    | 'ma.mv.loan_in'
+    | 'ma.mv.loan_out'
+    | 'ma.mv.inc';

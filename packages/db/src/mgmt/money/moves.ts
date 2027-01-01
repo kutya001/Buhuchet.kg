@@ -214,7 +214,7 @@ export async function firmMoveCard(tx: Tx, id: string, t: ListTexts): Promise<Fi
     note: r.note,
     recurringId: r.recurringId,
     deleted: !!r.deletedAt,
-    lock: r.deletedAt ? null : await opsLock(tx, [r.movedOn], t),
+    lock: r.deletedAt ? null : await opsLock(tx, [r.movedOn]),
     audit: auditOut(audit),
   };
 }
