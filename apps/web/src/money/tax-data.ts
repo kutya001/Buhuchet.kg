@@ -90,7 +90,8 @@ export async function uploadMoneyFiles(
       | 'money_operation'
       | 'one_off_service'
       | 'one_off_service_payment'
-      | 'project_payment';
+      | 'project_payment'
+      | 'firm_expense';
     id: string;
   },
   picked: readonly File[],

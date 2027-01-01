@@ -52,7 +52,7 @@ export type ExtraKey =
   | (typeof PERSON_EXTRA_KEYS)[number];
 export type ExtraCells = Partial<Record<ExtraKey, string | Tyiyn | null>>;
 
-const TYPES: Partial<Record<ExtraKey, RowColumn['type']>> = {
+export const EXTRA_TYPES: Partial<Record<ExtraKey, RowColumn['type']>> = {
   c_resp: 'enum',
   c_form: 'enum',
   c_reg: 'enum',
@@ -68,13 +68,13 @@ const TYPES: Partial<Record<ExtraKey, RowColumn['type']>> = {
 export function extraColumnDefs(keys: readonly ExtraKey[]): Record<string, RowColumn> {
   return Object.fromEntries(
     keys.map((k) => {
-      const type = TYPES[k] ?? 'text';
+      const type = EXTRA_TYPES[k] ?? 'text';
       return [
         k,
         {
           type,
           label: `mac.${k}`,
-          sqlType: type === 'date' ? 'date' : type === 'money' ? 'real' : 'text',
+          sqlType: type === 'date' ? 'date' : type === 'money' ? 'bigint' : 'text',
         } satisfies RowColumn,
       ];
     }),

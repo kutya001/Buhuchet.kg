@@ -104,7 +104,29 @@ describe('«Что ИИ может менять»: действия (П13, П14)
 
   it('сначала закрыто всё, у владельца тоже', () => {
     const owner = { ...state({}), subject: { ...subject(), isOwner: true } };
-    for (const act of AI_ACTIONS) expect(aiActionStop(owner, act)).toEqual({ why: 'act_closed' });
+    // «Учёт фирмы» закрыт и на чтение, пока владелец не откроет раздел (доработки 01.01.2027, П14).
+    for (const act of AI_ACTIONS) {
+      const why = act.startsWith('ma_') ? 'closed' : 'act_closed';
+      expect(aiActionStop(owner, act), act).toEqual({ why });
+    }
+    const open = { ...owner, access: { all: { ma_m: { r: true }, ma_p: { r: true } } } };
+    for (const act of AI_ACTIONS) expect(aiActionStop(open, act)).toEqual({ why: 'act_closed' });
+  });
+
+  it('«Учёт фирмы»: зарплата — только с «Видеть зарплату», действия — с «Зарплатой»', () => {
+    const access: AiAccess = { all: { ma_m: { r: true }, ma_p: { r: true }, ma_r: { r: true } } };
+    const acts: AiActs = { ma_exp: ['r1'], ma_calc: ['r1'], ma_ok: ['r1'], ma_out: ['r1'] };
+    const who = (...p: PermissionId[]) => ({ ...state(acts, ...p), access });
+    expect(aiSectionStop(who('maView'), 'ma_m')).toBeNull();
+    expect(aiSectionStop(who('maView'), 'ma_p')).toMatchObject({ why: 'no_right' });
+    expect(aiActionStop(who('maView'), 'ma_exp')).toMatchObject({ why: 'act_right' });
+    expect(aiActionStop(who('maView', 'maEdit'), 'ma_exp')).toBeNull();
+    for (const act of ['ma_calc', 'ma_ok', 'ma_out'] as const) {
+      expect(aiActionStop(who('maView', 'payView'), act), act).toMatchObject({
+        why: 'act_right',
+      });
+      expect(aiActionStop(who('maView', 'payView', 'payRun'), act), act).toBeNull();
+    }
   });
 
   it('нужны оба условия: действие открыто роли и есть обычное право', () => {
@@ -166,6 +188,12 @@ describe('«Что ИИ может менять»: действия (П13, П14)
       'rep_none',
       'rep_due',
       'rep_make',
+      'ma_exp',
+      'ma_pay',
+      'ma_move',
+      'ma_prem',
+      'ma_ok',
+      'ma_out',
     ]);
     expect(of('steps')).toEqual(['message']);
   });

@@ -5,14 +5,28 @@ import {
   RecordChangedError,
   RecordNotFoundError,
   type FirmExpenseLike,
+  type HistoryAction,
+  type HistoryChange,
   type HistoryEntity,
   type IsoDate,
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, desc, eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  sql,
+  type AnyColumn,
+  type SQL,
+  getTableName,
+} from 'drizzle-orm';
 import type { Tx } from '../../client';
 import {
+  auditLog,
   firmExpensePayments,
   firmExpenses,
   firmRecurring,
@@ -31,18 +45,19 @@ export const FIRM_ENTITIES = {
   supplier: 'firm_supplier',
   category: 'firm_category',
   reconciliation: 'firm_reconciliation',
-} as unknown as Record<
-  'settings' | 'expense' | 'move' | 'supplier' | 'category' | 'reconciliation',
-  HistoryEntity
->;
+} as const satisfies Record<string, HistoryEntity>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (id: string): boolean => UUID.test(id);
 
 /** Кто сейчас пишет. */
 export const me = sql`app.current_user_id()`;
+// В запросе из одной таблицы Drizzle пишет столбец без имени таблицы, и внутри подзапроса он стал бы
+// столбцом `employees`, — поэтому имя целиком.
 export const byName = (user: AnyColumn): SQL<string | null> =>
-  sql<string | null>`(select e.short_name from employees e where e.user_id = ${user} limit 1)`;
+  sql<
+    string | null
+  >`(select e.short_name from employees e where e.user_id = ${sql.raw(`"${getTableName(user.table)}"."${user.name}"`)} limit 1)`;
 export const isoStamp = (c: AnyColumn): SQL<string> => sql<string>`to_json(${c}) #>> '{}'`;
 
 interface AuthoredTable {
@@ -69,6 +84,42 @@ export const auditOut = (r: FirmAudit): FirmAudit => ({
   updatedAt: new Date(r.updatedAt).toISOString(),
   updatedBy: r.updatedBy,
 });
+
+/** Запись истории карточки: что изменили, текстом её пишет экран. */
+export interface FirmHistoryRow {
+  id: number;
+  at: string;
+  actor: string | null;
+  action: HistoryAction;
+  changes: HistoryChange[];
+  reason: string | null;
+}
+
+/** История расхода, движения или поставщика: сначала новые (прототип `histBox('ma', id)`). */
+export async function firmHistory(
+  tx: Tx,
+  entity: HistoryEntity,
+  id: string,
+): Promise<FirmHistoryRow[]> {
+  const rows = await tx
+    .select({
+      id: auditLog.id,
+      at: isoStamp(auditLog.at),
+      actor: byName(auditLog.actorUserId),
+      action: auditLog.action,
+      changes: auditLog.changes,
+      reason: auditLog.reason,
+    })
+    .from(auditLog)
+    .where(and(eq(auditLog.entity, entity), eq(auditLog.entityId, id)))
+    .orderBy(desc(auditLog.at), desc(auditLog.id));
+  return rows.map((r) => ({
+    ...r,
+    at: new Date(r.at).toISOString(),
+    action: r.action as HistoryAction,
+    changes: r.changes as HistoryChange[],
+  }));
+}
 
 /**
  * Запись денег фирмы: строка настройки блокируется первой, поэтому записи одной организации идут по

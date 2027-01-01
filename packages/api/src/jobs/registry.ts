@@ -30,6 +30,7 @@ import { syncServiceStatusesJob } from '../modules/contractors/job';
 import { reregJob } from '../modules/contractors/rereg';
 import { plannedChangesJob } from '../modules/contractors/info-changes';
 import { contractorNoticesJob } from '../modules/contractors/notices-job';
+import { mgmtDueJob } from '../modules/mgmt/reports/notices-job';
 import { internshipEndJob } from '../modules/mgmt/payroll/notices';
 import { substitutionsJob } from '../modules/staff/substitutions-job';
 import { cleanupVideoUploadsJob } from '../modules/kb/video-cleanup';
@@ -253,6 +254,8 @@ export function jobsFor(
     dmLinkExpiryJob(config.APP_BASE_URL),
     // Сообщения о задачах по повтору (доработки 28.11.2026, блок 5): кнопка «Открыть задачу».
     taskSeriesNotifyJob(config.APP_BASE_URL),
+    // «Учёт»: напоминания «оплатить до» (доработки 01.01.2027).
+    mgmtDueJob,
     // «Управленческий учёт» (доработки 01.01.2027, П7): конец стажировки — тем, кто видит зарплату.
     internshipEndJob,
   ];

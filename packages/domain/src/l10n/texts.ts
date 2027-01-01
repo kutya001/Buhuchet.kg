@@ -58,6 +58,7 @@ import { IP_SELF_TEXTS } from './ip-self-texts';
 import { KPI_TEXTS } from './kpi-texts';
 import { LANDING_PRODUCT_TEXTS, LANDING_TEXTS } from './landing-texts';
 import { LEADS_TEXTS } from './leads-texts';
+import { MGMT_AI_TEXTS } from './mgmt-ai-texts';
 import { MGMT_CLOSING_TEXTS } from './mgmt-closing-texts';
 import { MGMT_MONEY_TEXTS } from './mgmt-money-texts';
 import { MGMT_PAYROLL_TEXTS } from './mgmt-payroll-texts';
@@ -186,6 +187,7 @@ export const UI_TEXTS = {
   ...MGMT_MONEY_TEXTS,
   ...MGMT_PAYROLL_TEXTS,
   ...MGMT_CLOSING_TEXTS,
+  ...MGMT_AI_TEXTS,
   ...MGMT_REPORTS_TEXTS,
   ...KPI_TEXTS,
   ...IP_SELF_TEXTS,

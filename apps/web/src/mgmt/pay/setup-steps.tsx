@@ -5,6 +5,7 @@ import { buttonClass, Icon, MiniTable, Note } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '../../l10n/provider';
 import { payOptionsQuery, payOverviewQuery } from './data';
+import { ExampleWindow } from './how';
 import { Dot, fmt, Gate, monthText, Row } from './parts';
 import { usePayWin } from './wins';
 import { PayWindowsProvider } from './windows';
@@ -118,25 +119,11 @@ function Try({ month: m }: { month: YearMonth }) {
   );
 }
 
-/** «Пример расчёта»: кнопка с окном, где сотрудник выдуманный. */
-export function PayExample({ label }: { label?: string }) {
+/** Окно «Пример расчёта»: сотрудник выдуманный. Кнопку ставит экран, который его открывает. */
+export function PayExample({ open, onClose }: { open: boolean; onClose: () => void }) {
   return (
     <PayWindowsProvider>
-      <ExampleButton label={label} />
+      <ExampleWindow open={open} onClose={onClose} />
     </PayWindowsProvider>
-  );
-}
-function ExampleButton({ label }: { label?: string }) {
-  const t = useT();
-  const win = usePayWin();
-  return (
-    <button
-      type="button"
-      data-pay-example=""
-      className={buttonClass('default', 'sm')}
-      onClick={() => win.open({ w: 'example' })}
-    >
-      {label ?? t('pay.w.example')}
-    </button>
   );
 }

@@ -20,8 +20,10 @@ import {
   type ListQuery,
   type Tyiyn,
   type YearMonth,
+  type LedgerKind,
+  type LedgerRow,
 } from '@buhuchet/domain';
-import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { writeHistory } from '../../history';
 import type { ListTexts } from '../../list';
@@ -29,6 +31,7 @@ import { createdByMe, replayed, requestBody } from '../../request-key';
 import {
   contractors,
   employees,
+  files,
   firmReconciliations,
   moneyOperations,
   oneOffServicePayments,
@@ -57,7 +60,7 @@ import {
 } from '../extra-columns';
 import { computedList, extraOf, type ComputedColumn } from './computed-list';
 import { FirmRefusedError } from './errors';
-import { lastReconciliations, ledger, type LedgerKind, type LedgerRow } from './ledger';
+import { lastReconciliations, ledger } from './ledger';
 import { assertOpsOpen } from './lock';
 
 /*
@@ -95,7 +98,13 @@ export const firmOpOut = (x: LedgerRow): FirmOpRow => ({
   kind: firmOpKind(x),
   group: x.groupName,
   title: x.title,
-  account: x.otherAccountName === null ? x.accountName : `${x.accountName} → ${x.otherAccountName}`,
+  // В окне счёта видна и половина перевода «пришло»: направление всё равно «откуда → куда».
+  account:
+    x.otherAccountName === null
+      ? x.accountName
+      : x.sum > 0
+        ? `${x.otherAccountName} → ${x.accountName}`
+        : `${x.accountName} → ${x.otherAccountName}`,
   accountKey: x.account,
   sum: x.sum,
   target: { kind: x.ref.kind, id: x.ref.id, contractorId: x.ref.contractorId },
@@ -104,6 +113,7 @@ export const firmOpOut = (x: LedgerRow): FirmOpRow => ({
 interface OpExtraRow extends LedgerRow {
   expense: { amount: Tyiyn; left: Tyiyn } | null;
   by: string;
+  files: number | null;
 }
 
 const OP_CONTRACTOR_KEYS = CONTRACTOR_EXTRA_KEYS.filter((k) => k !== 'c_cont' && k !== 'c_from');
@@ -150,6 +160,23 @@ async function sharedExtras(
   ];
 }
 
+/** Сколько чеков и счетов прикреплено к расходам. */
+async function expenseFileCounts(tx: Tx, ids: readonly string[]): Promise<Map<string, number>> {
+  if (!ids.length) return new Map();
+  const rows = await tx
+    .select({ id: files.sourceId, n: count() })
+    .from(files)
+    .where(
+      and(
+        eq(files.sourceKind, 'firm_expense'),
+        eq(files.state, 'ready'),
+        inArray(files.sourceId, [...ids]),
+      ),
+    )
+    .groupBy(files.sourceId);
+  return new Map(rows.flatMap((r) => (r.id ? [[r.id, r.n] as const] : [])));
+}
+
 export async function firmOpList(
   tx: Tx,
   o: Ctx & {
@@ -173,6 +200,7 @@ export async function firmOpList(
       })
     ).map((e) => [e.id, { amount: e.amount, left: firmExpenseLeft(e) }]),
   );
+  const attached = await expenseFileCounts(tx, [...expenses.keys()]);
   const users = [...new Set(rows.flatMap((x) => (x.createdBy ? [x.createdBy] : [])))];
   const names = new Map(
     users.length
@@ -188,6 +216,7 @@ export async function firmOpList(
     ...x,
     expense: x.ref.id ? (expenses.get(x.ref.id) ?? null) : null,
     by: (x.createdBy && names.get(x.createdBy)) || '',
+    files: (x.ref.kind === 'expense' && x.ref.id && attached.get(x.ref.id)) || null,
   }));
   const extra: ComputedColumn<OpExtraRow>[] = [
     { key: 'who', type: 'text', label: 'ma.op.col.who', val: (x) => x.party },
@@ -210,6 +239,7 @@ export async function firmOpList(
       label: 'ma.op.col.e_left',
       val: (x) => x.expense?.left ?? null,
     },
+    { key: 'files', type: 'int', label: 'ma.op.col.files', val: (x) => x.files },
     { key: 'by', type: 'enum', label: 'ma.op.col.by', val: (x) => x.by },
     {
       key: 'at',

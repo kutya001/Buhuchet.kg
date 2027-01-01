@@ -33,9 +33,11 @@ import {
   paySheets,
   payTerms,
   payWorkers,
+  reports,
+  reportTypes,
 } from '../../schema';
 import { socfundDict } from '../../money/socfund';
-import { withPayAccess } from '../access';
+import { withPayAccess } from '../payroll/access';
 import { firmAccountColumns, type FirmAccountInfo } from './accounts';
 import { FirmRefusedError } from './errors';
 
@@ -138,6 +140,8 @@ export interface FirmSettingsState extends FirmBooks {
   /** Метод → кому назначен: пока назначен, выключить нельзя. */
   methodUse: Record<string, string[]>;
   tariffs: { id: string; title: string }[];
+  /** Виды отчётов, которые сдаёт организация: «Своя сумма для вида отчёта». */
+  reportTypes: { code: string; title: string }[];
   hasClosed: boolean;
   /** Первый месяц с утверждённым документом начисления. */
   firstApproved: YearMonth | null;
@@ -146,9 +150,14 @@ export interface FirmSettingsState extends FirmBooks {
 /** Всё для окна настройки: имена людей видит только владелец (проверяет API). */
 export async function firmSettingsState(tx: Tx, today: IsoDate): Promise<FirmSettingsState> {
   const books = await ensureFirmBooks(tx, today);
-  const [dict, hasClosed, pay] = await Promise.all([
+  const [dict, hasClosed, types, pay] = await Promise.all([
     socfundDict(tx, []),
     hasClosedMonth(tx, books.startsOn),
+    tx
+      .selectDistinct({ code: reportTypes.code, title: reportTypes.shortName })
+      .from(reports)
+      .innerJoin(reportTypes, eq(reportTypes.code, reports.reportTypeCode))
+      .orderBy(asc(reportTypes.shortName)),
     withPayAccess(tx, async () => {
       const [approved] = await tx
         .select({ month: sql<string | null>`min(${paySheets.month})::text` })
@@ -182,6 +191,7 @@ export async function firmSettingsState(tx: Tx, today: IsoDate): Promise<FirmSet
       title: [x.name, x.total].filter(Boolean).join(' · '),
     })),
     hasClosed,
+    reportTypes: types,
     methodUse,
     firstApproved: pay.approved ? monthOf(pay.approved) : null,
   };

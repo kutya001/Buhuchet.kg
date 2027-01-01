@@ -42,7 +42,9 @@ import {
   lockFirmBooks,
   me,
   plannedColumns,
+  firmHistory,
   type FirmAudit,
+  type FirmHistoryRow,
   type FirmExpenseFacts,
 } from './common';
 import { FirmRefusedError } from './errors';
@@ -593,6 +595,7 @@ export interface FirmExpenseCardData {
   deleted: boolean;
   lock: string | null;
   audit: FirmAudit;
+  history: FirmHistoryRow[];
 }
 
 /** Карточка расхода. */
@@ -654,7 +657,8 @@ export async function firmExpenseCard(
       };
     }),
     deleted: row.deleted,
-    lock: row.deleted ? null : await opsLock(tx, expenseDates(e), ctx.t),
+    lock: row.deleted ? null : await opsLock(tx, expenseDates(e)),
     audit: auditOut(row),
+    history: await firmHistory(tx, FIRM_ENTITIES.expense, id),
   };
 }

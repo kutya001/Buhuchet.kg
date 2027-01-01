@@ -24,7 +24,9 @@ import {
   lockFirmBooks,
   me,
   plannedColumns,
+  firmHistory,
   type FirmAudit,
+  type FirmHistoryRow,
 } from './common';
 import { FirmRefusedError } from './errors';
 import { assertOpsOpen, opsLock } from './lock';
@@ -181,6 +183,7 @@ export interface FirmMoveCardData {
   deleted: boolean;
   lock: string | null;
   audit: FirmAudit;
+  history: FirmHistoryRow[];
 }
 
 export async function firmMoveCard(tx: Tx, id: string, t: ListTexts): Promise<FirmMoveCardData> {
@@ -214,7 +217,8 @@ export async function firmMoveCard(tx: Tx, id: string, t: ListTexts): Promise<Fi
     note: r.note,
     recurringId: r.recurringId,
     deleted: !!r.deletedAt,
-    lock: r.deletedAt ? null : await opsLock(tx, [r.movedOn], t),
+    lock: r.deletedAt ? null : await opsLock(tx, [r.movedOn]),
     audit: auditOut(audit),
+    history: await firmHistory(tx, FIRM_ENTITIES.move, id),
   };
 }
