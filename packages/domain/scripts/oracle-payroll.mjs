@@ -231,7 +231,7 @@ try {
     const balances = {
       sheets: MA.sheets.map((s) => ({
         month: s.m,
-        state: s.st === 'ok' ? 'approved' : 'draft',
+        status: s.st === 'ok' ? 'ok' : 'draft',
         rows: s.rows.map((r) => ({
           personId: r.emp,
           ...Object.fromEntries(['net', 'soc', 'tax', 'firm', 'top'].map((k) => [k, t(r[k])])),

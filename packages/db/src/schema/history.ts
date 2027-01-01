@@ -75,6 +75,13 @@ export const auditLog = pgTable(
       to: appRole,
       withCheck: sql`${t.actorUserId} is not distinct from app.current_user_id() and ${t.at} = now() and app.history_actor_allowed(${t.actorUserId}, ${t.orgId})`,
     }),
+    // История зарплаты («Учёт», записи `pay_*`) — только тем, кто видит зарплату всех.
+    pgPolicy('audit_log_pay_read', {
+      as: 'restrictive',
+      for: 'select',
+      to: appRole,
+      using: sql`${t.entity} not in ('pay_sheet', 'pay_list', 'pay_terms') or (select app.pay_access())`,
+    }),
   ],
 ).enableRLS();
 

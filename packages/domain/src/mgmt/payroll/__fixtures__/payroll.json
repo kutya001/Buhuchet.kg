@@ -190,7 +190,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -810,7 +810,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -1491,7 +1491,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -2189,7 +2189,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -2879,7 +2879,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -3569,7 +3569,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -4251,7 +4251,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           [
             "1",
@@ -4970,7 +4970,7 @@
             "approvedGross": { "2026-11": 1200000 }
           }
         ],
-        "config": { "off": [], "skip": {} },
+        "config": { "off": [], "met": {} },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -5713,7 +5713,7 @@
             "approvedGross": {}
           }
         ],
-        "config": { "off": ["e5"], "skip": { "e3": ["fee"], "e4": ["prem"] } },
+        "config": { "off": ["e5"], "met": { "e3": ["fee"], "e4": ["prem"] } },
         "responsible": [
           ["1", { "current": "e3", "log": [] }],
           ["2", { "current": "e3", "log": [] }],
@@ -6220,7 +6220,7 @@
     "sheets": [
       {
         "month": "2026-11",
-        "state": "approved",
+        "status": "ok",
         "rows": [
           {
             "personId": "e2",
@@ -6266,7 +6266,7 @@
       },
       {
         "month": "2026-12",
-        "state": "approved",
+        "status": "ok",
         "rows": [
           {
             "personId": "e2",
