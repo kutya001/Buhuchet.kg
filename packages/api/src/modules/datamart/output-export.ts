@@ -185,7 +185,9 @@ async function exportFile(
         return output();
       }),
     );
-    return fileOf(c, deps, run, query, cols, t);
+    const file = fileOf(c, deps, run, query, cols, t);
+    await run.saved?.();
+    return file;
   } finally {
     if (ticket !== null) await releaseExportSlot(deps, userId, ticket);
   }

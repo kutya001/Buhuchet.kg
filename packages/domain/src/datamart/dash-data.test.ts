@@ -174,6 +174,9 @@ describe('dashWithOnly: дашборд без закрытых столбцов'
     flt: [
       { id: 'f1', lv: 'i', it: 'd', f: 'who', op: 'ge', v: '!' },
       { id: 'f2', lv: 'i', it: 'd', f: 'name', op: 'ge', v: '!' },
+      // «Первые N» у элемента, которого не стало, уходит вместе с ним.
+      { id: 'f3', lv: 'i', it: 'c', f: null, op: 'top', v: '5' },
+      { id: 'f4', lv: 'i', it: 'd', f: null, op: 'top', v: '5' },
     ],
   } as unknown as Dash;
 
@@ -183,7 +186,7 @@ describe('dashWithOnly: дашборд без закрытых столбцов'
     expect(items.map((x) => x.id)).toEqual(['b', 'd']);
     expect(items[0]).toMatchObject({ x: 0, w: 12 });
     expect(items[1]).toMatchObject({ rows: ['name'], v: [{ f: 'sum', a: 'sum' }] });
-    expect(shown.flt?.map((f) => f.id)).toEqual(['f2']);
+    expect(shown.flt?.map((f) => f.id)).toEqual(['f2', 'f4']);
   });
 
   it('все столбцы открыты — дашборд прежний', () => {

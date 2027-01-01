@@ -127,6 +127,7 @@ export function dashWithOnly(dash: Dash, codes: ReadonlySet<string>): Dash {
       ...(it.rows ? { rows: it.rows.filter((f) => codes.has(f)) } : {}),
     };
   };
+  const shown = new Set(dash.pages.flatMap((pg) => pg.items.filter(fits).map((it) => it.id)));
   return {
     pages: dash.pages.map((pg) => {
       const kept = pg.items.flatMap((it) => fits(it) ?? []);
@@ -139,6 +140,6 @@ export function dashWithOnly(dash: Dash, codes: ReadonlySet<string>): Dash {
         ),
       };
     }),
-    flt: (dash.flt ?? []).filter((f) => has(f.f)),
+    flt: (dash.flt ?? []).filter((f) => has(f.f) && (!f.it || shown.has(f.it))),
   };
 }

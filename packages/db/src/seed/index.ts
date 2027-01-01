@@ -29,6 +29,7 @@ export {
   type DmTemplateColumn,
   type DmTemplateParam,
 } from './datamart';
+export { DM_MGMT_SQL } from './datamart-mgmt';
 export { DM_BUILTIN_SQL } from './datamart-templates';
 export { dmBuiltinDashboards, seedDmDashboards } from './datamart-dashboards';
 export { seedPlatformAdmin, type PlatformAdminReport, type PlatformAdminSeed } from './admin';

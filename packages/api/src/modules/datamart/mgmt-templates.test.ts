@@ -1,3 +1,4 @@
+import { fixedClock } from '@buhuchet/adapters';
 import { dmLinkCodeHash, dmLinkSlugHash, newDmLinkSlug } from '@buhuchet/adapters/secret-box';
 import { schema } from '@buhuchet/db';
 import { seedAll } from '@buhuchet/db/seed';
@@ -7,6 +8,7 @@ import {
   ApiError,
   DmCatalog,
   DmDashData,
+  DmLinkForm,
   DmRunResult,
   DmTokenForm,
   DmTokenIssued,
@@ -23,8 +25,9 @@ import {
   PaySheetView,
   PaySummaryReport,
 } from '@buhuchet/shared';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../../app';
 import {
   apiRequest,
   createStaffFixture,
@@ -67,6 +70,7 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
   let payer = '';
   let none = '';
   let ownerB = '';
+  let contractorId = '';
   const ids = new Map<string, string>();
 
   const ok = async <T>(res: Response, s: { parse: (x: unknown) => T }, status = 200) => {
@@ -173,6 +177,7 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
         paysTo: 'emp',
       })
       .returning({ id: schema.contractors.id });
+    contractorId = cp!.id;
     await db.insert(schema.oneOffServices).values({
       orgId,
       contractorId: cp!.id,
@@ -408,6 +413,86 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
     );
   });
 
+  it('ответственный — на конец месяца: до первой записи журнала прежний или нынешний, дальше по журналу', async () => {
+    const log = schema.contractorResponsibleLog;
+    const db = f.t.admin.db;
+    const who = async (month: string) =>
+      (await rows('ma-contractors', { year: '2026', month }))[0]!.responsible;
+    const was = await db.select().from(log).where(eq(log.contractorId, contractorId));
+    const [a, b] = ['acc-a', 'senior-a'].map((l) => f.people[l]!.employeeId) as [string, string];
+    const put = async (list: [string, string, string | null][]) => {
+      await db.delete(log).where(eq(log.contractorId, contractorId));
+      await db.insert(log).values(
+        list.map(([fromDate, employeeId, previousEmployeeId]) => ({
+          orgId: f.a.orgId,
+          contractorId,
+          fromDate,
+          employeeId,
+          previousEmployeeId,
+        })),
+      );
+    };
+    try {
+      // Карточка создана позже месяца, прежнего нет — нынешний ответственный.
+      expect(await who('09')).toBe('acc-a');
+      await put([['2026-10-01', b, a]]);
+      expect(await who('09')).toBe('acc-a');
+      await put([
+        ['2026-08-01', a, null],
+        ['2026-09-30', b, a],
+      ]);
+      expect(await who('09')).toBe('senior-a');
+      await put([
+        ['2026-08-01', b, null],
+        ['2026-10-01', a, b],
+      ]);
+      expect(await who('09')).toBe('senior-a');
+    } finally {
+      await db.delete(log).where(eq(log.contractorId, contractorId));
+      await db.insert(log).values(was);
+    }
+  });
+
+  it('январь следующего года: прошлый год — как в модуле, будущий месяц — как в календаре, дальше предела плана строк нет', async () => {
+    const app = createApp({ ...f.deps, clock: fixedClock('2027-01-02T03:00:00Z') });
+    const cookie = await signIn(app, 'owner-a', TEST_PASSWORD);
+    const get = async <T>(path: string, s: { parse: (x: unknown) => T }) =>
+      ok(await apiRequest(app, 'GET', `/api/mgmt${path}`, cookie), s);
+    const list = async (code: string, params: Record<string, string | null>) => {
+      const r = await ok(
+        await apiRequest(app, 'POST', '/api/dm/output/run', cookie, { code, params }),
+        DmRunResult,
+      );
+      return r.rows.map((v) => Object.fromEntries(r.columns.map((c, i) => [c.code, v[i]])) as Row);
+    };
+    const main = await get('/money/main?months=12', FirmMain);
+    for (const year of ['2026', '2027']) {
+      const got = await list('ma-main', { year });
+      expect(got.filter((r) => r.month).map((r) => [r.month, r.in, r.out])).toEqual(
+        main.months
+          .filter((m) => m.month.startsWith(year))
+          .map((m) => [m.month, m.income, m.expense]),
+      );
+      const rep = await get(`/reports/profit?year=${year}`, MgmtProfitReport);
+      expect(total(await list('ma-profit', { year, month: null }), 'net')).toBe(plus(rep.net));
+      const cash = await get(`/reports/cash?year=${year}`, MgmtCashReport);
+      expect(total(await list('ma-cash', { year, month: null }), 'end')).toBe(cash.end.at(-1));
+    }
+    const cal = await get('/calendar?month=2027-02', MgmtCalendar);
+    const february = await list('ma-payments', { year: '2027', month: '02' });
+    expect([total(february, 'in'), total(february, 'out')]).toEqual([
+      cal.year.months[1]!.in,
+      cal.year.months[1]!.out,
+    ]);
+    expect(february.at(-1)).toMatchObject({
+      date: '2027-02-28',
+      balance: cal.year.months[1]!.end,
+    });
+    expect((await list('ma-payments', { year: '2029', month: '12' })).length).toBeGreaterThan(0);
+    for (const year of ['2030', '2100'])
+      expect(await list('ma-payments', { year, month: null })).toEqual([]);
+  });
+
   it('кому какие шаблоны видны; закрытый не открывается и по адресу', async () => {
     const PAY = 'ma-payroll-people';
     expect(await codesFor(owner)).toEqual(CODES);
@@ -448,6 +533,12 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
       for (const name of PEOPLE) expect(JSON.stringify(list), code).not.toContain(name);
     }
     expect(JSON.stringify(await rows('ma-operations', { year: '2026' }))).toContain(PEOPLE[0]);
+    // Зарплата в «Платежах» у обоих есть и суммы одинаковые: без права — без имени.
+    const all = await rows('ma-payments', { year: '2026' });
+    const mine = await rows('ma-payments', { year: '2026' }, viewer);
+    expect(total(mine, 'out')).toBe(total(all, 'out'));
+    expect(all.filter((r) => r.kind === 'Зарплата').length).toBeGreaterThan(0);
+    expect(mine.filter((r) => r.kind === 'Зарплата').length).toBeGreaterThan(0);
   });
 
   it('дашборд: есть у всех 11, общая память не смешивает ответы с зарплатой и без неё', async () => {
@@ -473,6 +564,50 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
     expect(JSON.stringify(named.rows)).toContain(PEOPLE[0]);
     expect(plain.cached).toBe(false);
     expect(JSON.stringify(plain.rows)).not.toContain(PEOPLE[0]);
+  });
+
+  it('своё представление без «Видеть зарплату всех»: вид по умолчанию не сохраняется, закрытое поле — отказ', async () => {
+    const view = (cookie: string, body: unknown, number: number) =>
+      apiRequest(f.app, 'PUT', '/api/dm/dash/view', cookie, {
+        code: 'ma-contractors',
+        body,
+        number,
+      });
+    const full = await ok(await dash('ma-contractors', owner), DmDashData);
+    const short = await ok(await dash('ma-contractors', viewer), DmDashData);
+    const n = short.dash!.number;
+    const saved = () =>
+      f.t.admin.db
+        .select()
+        .from(schema.dmDashViews)
+        .where(eq(schema.dmDashViews.templateId, ids.get('ma-contractors')!));
+    expect((await view(viewer, short.dash!.body, n)).status).toBe(200);
+    expect((await saved()).filter((x) => x.body)).toEqual([]);
+    expect(await refused(await view(viewer, full.dash!.body, n))).toBe('400 dm_dash_bad');
+
+    // Вид сохранён с правом, потом право сняли: полей зарплаты в нём больше нет.
+    const pay = { orgId: f.a.orgId, roleId: f.roleIds.senior, permissionId: 'payView' };
+    const own = structuredClone(full.dash!.body as Dash);
+    own.pages[0]!.n = 'Мой вид';
+    await f.t.admin.db.insert(schema.rolePermissions).values(pay);
+    try {
+      expect((await view(viewer, own, n)).status).toBe(200);
+    } finally {
+      await f.t.admin.db
+        .delete(schema.rolePermissions)
+        .where(
+          and(
+            eq(schema.rolePermissions.roleId, pay.roleId),
+            eq(schema.rolePermissions.permissionId, 'payView'),
+          ),
+        );
+    }
+    const after = await ok(await dash('ma-contractors', viewer), DmDashData);
+    expect(JSON.stringify(after)).toContain('Мой вид');
+    expect(JSON.stringify(after)).not.toMatch(/"(work|net|percent)"/);
+    await f.t.admin.db
+      .delete(schema.dmDashViews)
+      .where(eq(schema.dmDashViews.templateId, ids.get('ma-contractors')!));
   });
 
   it('чужая организация не видна', async () => {
@@ -521,7 +656,7 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
         name: `Токен ${code}`,
         term: 30,
       });
-    expect((await issue('ma-main')).status).toBeGreaterThanOrEqual(400);
+    expect(await refused(await issue('ma-main'))).toBe('400 dm_token_template');
     const old = await ok(await issue('contractors'), DmTokenIssued, 201);
     await f.t.admin.db
       .update(schema.dmTokens)
@@ -534,6 +669,19 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
   });
 
   it('ссылка с кодом: к «Учёту» не создаётся, а созданная в обход показывает «временно не работает»', async () => {
+    const form = await ok(await apiRequest(f.app, 'GET', '/api/dm/links/form', owner), DmLinkForm);
+    expect(form.templates.length).toBeGreaterThan(0);
+    expect(form.templates.filter((t) => t.code.startsWith('ma-'))).toEqual([]);
+    const made = await apiRequest(f.app, 'POST', '/api/dm/links', owner, {
+      templateId: ids.get('ma-main'),
+      name: 'Для банка',
+      term: 30,
+      contractorId: null,
+      params: null,
+      code: '34df',
+      notify: false,
+    });
+    expect(await refused(made)).toBe('400 dm_link_template');
     const slug = newDmLinkSlug();
     await f.t.admin.db.insert(schema.dmLinks).values({
       orgId: f.a.orgId,
@@ -559,6 +707,7 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
         body: JSON.stringify(body),
       });
     const entered = await call('/code', { code: '34df', name: 'Айбек' });
+    expect(entered.status, await entered.clone().text()).toBe(200);
     const cookie = (entered.headers.get('set-cookie') ?? '').split(';')[0]!;
     expect(await refused(await call('/data', {}, cookie))).toBe('409 dm_link_paused');
   });
@@ -579,12 +728,19 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
     expect(await refused(await file('ma-payroll-people', viewer, 'name'))).toBe(
       '404 dm_template_not_found',
     );
+    expect((await file('contractors', viewer, 'cp')).status).toBe(200);
     const log = await f.t.admin.db
       .select()
       .from(schema.auditLog)
-      .where(and(eq(schema.auditLog.orgId, f.a.orgId), eq(schema.auditLog.entity, 'dm_template')));
-    expect(log.map((x) => x.reason)).toContain(
+      .where(
+        and(
+          eq(schema.auditLog.orgId, f.a.orgId),
+          like(schema.auditLog.reason, 'Шаблон витрины данных%выгружен%'),
+        ),
+      );
+    // Одна строка: отказ из-за закрытого столбца и обычный шаблон в «Историю» не пишутся.
+    expect(log.map((x) => x.reason)).toEqual([
       'Шаблон витрины данных «Прибыль по контрагентам» выгружен в Excel',
-    );
+    ]);
   });
 });

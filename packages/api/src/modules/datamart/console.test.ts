@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { releaseRateLimit, schema, takeRateLimit } from '@buhuchet/db';
-import { DM_BUILTIN_SQL } from '@buhuchet/db/seed';
+import { DM_BUILTIN_SQL, DM_MGMT_SQL } from '@buhuchet/db/seed';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { DM_CONSOLE_PRESETS, UI_TEXTS } from '@buhuchet/domain';
 import { DmConsolePlan, DmConsoleResult, DmConsoleStopped, DmSchemaMap } from '@buhuchet/shared';
@@ -245,7 +245,7 @@ describe.skipIf(!databaseAvailable())('Витрина данных: консол
 
     it('готовые шаблоны выполняются в консоли: тип параметра — по имени (:date_from, :year, :month)', async () => {
       // «Открыть в консоли» (блок 1, пункт 4): параметр без типа шаблона уходит по имени — датой, годом.
-      for (const [code, query] of Object.entries(DM_BUILTIN_SQL)) {
+      for (const [code, query] of Object.entries({ ...DM_BUILTIN_SQL, ...DM_MGMT_SQL })) {
         const res = await run(query);
         expect(res.status, `${code}: ${await res.clone().text()}`).toBe(200);
       }

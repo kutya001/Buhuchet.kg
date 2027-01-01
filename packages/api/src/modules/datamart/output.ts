@@ -49,7 +49,6 @@ import type { AppEnv } from '../../env';
 import { apiError, apiFail } from '../../errors';
 import { orgContextOf, requirePermission, requirePlatformAdmin } from '../../middleware/access';
 import { guardCardRead } from '../admin/card-guard';
-import { scopeSqlOf } from '../contractors/common';
 import { serverTexts } from '../l10n/texts';
 import {
   DM_ROWS_MAX,
@@ -321,7 +320,6 @@ function mgmtViewOf(tpl: DmOutputTemplate, subject: AccessSubject): MgmtDmView |
   return {
     maView: hasPermission(subject, 'maView'),
     payView: hasPermission(subject, 'payView'),
-    clients: hasPermission(subject, 'cpView') ? scopeSqlOf(subject) : null,
   };
 }
 
@@ -358,6 +356,8 @@ export interface OutputRun {
   tpl: DmOutputTemplate;
   out: DmRunOutcome;
   side: OutputSide;
+  /** Файл собран — записать выгрузку в историю (шаблоны «Учёта»). */
+  saved?: () => Promise<unknown>;
 }
 
 /** Как запускать: место пула и «В Excel» (этап 2, П6). */
@@ -408,17 +408,20 @@ export async function orgOutput(
     poolHeld: opts.poolHeld,
     today: todayOf(deps),
   });
-  // Деньги фирмы и зарплата ушли файлом — строка в истории организации (план «Учёта», п. 2.16).
-  if (opts.exported && facts.mgmt && out.ok)
-    await withOrgContext(deps.db, ctx, (tx) =>
-      writeHistory(tx, {
-        entity: 'dm_template',
-        entityId: facts.tpl.id,
-        action: 'card_view',
-        reason: formatText(t('dm.out.history_mgmt_export'), { name: facts.tpl.name }),
-      }),
-    );
-  return { tpl: facts.tpl, out, side: { admin: false, orgName: null } };
+  const { tpl } = facts;
+  // Деньги фирмы и зарплата уходят файлом — строка в истории организации (план «Учёта», п. 2.16).
+  const saved = facts.mgmt
+    ? () =>
+        withOrgContext(deps.db, ctx, (tx) =>
+          writeHistory(tx, {
+            entity: 'dm_template',
+            entityId: tpl.id,
+            action: 'card_view',
+            reason: formatText(t('dm.out.history_mgmt_export'), { name: tpl.name }),
+          }),
+        )
+    : undefined;
+  return { tpl, out, side: { admin: false, orgName: null }, saved };
 }
 
 /** Кто запускает в Админке: администратор с экрана или его ИИ (версия 226) — и проверка открытия организации. */

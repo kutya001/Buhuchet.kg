@@ -53,6 +53,16 @@ test.describe('«Витрина»: шаблоны «Учёта»', () => {
     // «Должны нам» — ноль, «Должны мы» — счёт поставщика.
     await expect(page.locator('[data-it="m1"] .dd-big')).toHaveText('0');
     await expect(page.locator('[data-it="m3"] .dd-big')).toHaveText(/^4\s200$/);
+
+    // Год и месяц — отдельно: месяц по умолчанию — текущий, «Весь год» — пустой.
+    await page.locator('[data-dm-out-tpl]').selectOption('ma-budget');
+    const month = page.locator('[data-dm-par="month"]');
+    await expect(month).toHaveValue(today.slice(5, 7));
+    await expect(month.locator('option')).toHaveCount(13);
+    await month.selectOption('');
+    await page.locator('[data-dm-out-show]').click();
+    await expect(dash).toContainText('Потратили', { timeout: 30_000 });
+    await expect(page.locator('[data-it="m2"] .dd-big')).toHaveText(/^4\s200$/);
     const over = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );

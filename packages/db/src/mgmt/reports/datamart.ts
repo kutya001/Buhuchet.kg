@@ -10,6 +10,7 @@ import {
   monthOf,
   planPending,
   planStatus,
+  planLastMonth,
   sumOf,
   type BookLedgerRow,
   type FirmBook,
@@ -18,7 +19,6 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import type { SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { ensureFirmBooks } from '../money/books';
 import { ledger } from '../money/ledger';
@@ -50,8 +50,6 @@ export interface MgmtDmView {
   maView: boolean;
   /** «Видеть зарплату всех» (`payView`). */
   payView: boolean;
-  /** Чьи карточки контрагентов открыты: `null` — ничьи, пусто — все. */
-  clients?: SQL | null;
 }
 
 export interface MgmtDmOptions extends MgmtDmView {
@@ -168,16 +166,21 @@ function dayBalances(
 ): MgmtDmRow[] {
   const { from, to } = periodOf(o);
   const moved = book.ledger.filter((x) => x.account !== null && money.keys.has(x.account));
-  const upTo = (rows: readonly { date: IsoDate; sum: Tyiyn }[], day: IsoDate) =>
-    sumOf(
-      rows.filter((x) => x.date <= day),
-      (x) => x.sum,
-    );
+  // Накопленным итогом: дней до 365, а строк плана бывает десятки тысяч.
+  const running = (rows: readonly { date: IsoDate; sum: Tyiyn }[]) => {
+    const list = [...rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+    let [i, acc] = [0, 0];
+    return (day: IsoDate) => {
+      for (; i < list.length && list[i]!.date <= day; i++) acc += list[i]!.sum;
+      return acc;
+    };
+  };
+  const [done, ahead] = [running(moved), running(waits)];
   const out: MgmtDmRow[] = [];
   for (let d = from > book.since ? from : book.since; d <= to; d = addDays(d, 1))
     out.push({
       date: d,
-      balance: d < o.today ? money.opening + upTo(moved, d) : money.total + upTo(waits, d),
+      balance: d < o.today ? money.opening + done(d) : money.total + ahead(d),
     });
   return out;
 }
@@ -185,6 +188,8 @@ function dayBalances(
 /** «Платежи по датам»: строки «Платёжного календаря» и остаток на конец каждого дня. */
 async function paymentRows(tx: Tx, o: MgmtDmOptions): Promise<MgmtDmRow[]> {
   const { from, to } = periodOf(o);
+  // Год приходит из запроса: дальше предела самого календаря план не строится.
+  if (monthOf(to) > planLastMonth(o.today)) return [];
   const until = monthOf(to) > monthOf(o.today) ? monthOf(to) : monthOf(o.today);
   const book = await loadFirmBook(tx, { ...o, until });
   const money = await loadFirmMoney(tx, book, o.t);

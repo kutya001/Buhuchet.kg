@@ -489,14 +489,20 @@ const SQL_TYPE: Readonly<Record<ColumnType, string>> = {
   cp: 'uuid',
 };
 
-/** Образец столбцов без строк: параметры упомянуты, чтобы проверка шаблона видела их в запросе. */
+/**
+ * Образец столбцов без строк. Год упомянут, чтобы проверка шаблона видела параметр; «Месяц года» — нет:
+ * сайт прошлого выпуска такого вида не знает и между наполнением и выкладкой пометил бы шаблон «Сломан».
+ */
 export const DM_MGMT_SQL: Readonly<Record<string, string>> = Object.fromEntries(
   LIST.map((t) => [
     t.code,
     [
       '-- Строки считает модуль «Учёт» по правам сотрудника; этот запрос — только образец столбцов.',
       `SELECT ${t.cols.map((c) => `NULL::${SQL_TYPE[c.type]} AS "${c.k}"`).join(',\n       ')}`,
-      `WHERE false${t.params.map((p) => ` AND :${p.k} IS NOT NULL`).join('')}`,
+      `WHERE false${t.params
+        .filter((p) => p.type !== 'list:mon')
+        .map((p) => ` AND :${p.k} IS NOT NULL`)
+        .join('')}`,
     ].join('\n'),
   ]),
 );
