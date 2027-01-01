@@ -8,15 +8,17 @@ import {
   type PayLine,
   type PayRow,
   type PayRowVariant,
+  type UiTextParams,
   type YearMonth,
 } from '@buhuchet/domain';
-import { asc, eq, sql, type SQL } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import { dateOfMonth } from '../../contractors/service-periods';
 import type { Tx } from '../../client';
-import { bankNamesOf } from '../../fees/fees';
 import { writeHistory } from '../../history';
-import { banks, orgAccounts, paySheetReports, paySheetRows, paySheets } from '../../schema';
+import type { ListTexts } from '../../list';
+import { paySheetReports, paySheetRows, paySheets } from '../../schema';
 import { monthLock } from '../closing/month-lock';
+import { firmAccounts } from '../money/accounts';
 import {
   loadPayBook,
   payMonthRows,
@@ -51,7 +53,7 @@ export async function openPayroll(tx: Tx, ctx: PayCtx): Promise<PayBook> {
 
 export const personOf = (book: PayBook, id: string): PayPersonInfo => {
   const p = book.person(id);
-  if (!p) throw new PayrollError('pay_person_unknown', 400, 'personId');
+  if (!p) throw new PayrollError('pay_person_unknown', 404, 'personId');
   return p;
 };
 /** Столбцы «сотрудник или работник без входа». */
@@ -156,6 +158,7 @@ export async function recalcSheet(tx: Tx, book: PayBook, s: PaySheetInfo): Promi
     .update(paySheets)
     .set({
       calculatedAt: sql`now()`,
+      ...(s.fix ? {} : { rates: sheetRates(book, s.month) }),
       updatedAt: sql`now()`,
       updatedBy: me,
       version: sql`${paySheets.version} + 1`,
@@ -164,58 +167,39 @@ export async function recalcSheet(tx: Tx, book: PayBook, s: PaySheetInfo): Promi
   return rows;
 }
 
-/** Счета фирмы для выплаты: из «Реквизитов организации», касса и «У владельца» (прототип `maAccs`). */
-export async function payAccounts(
-  tx: Tx,
-  names: { cash: string; owner: string },
-): Promise<(PayAccountRef & { key: string })[]> {
-  const rows = await tx
-    .select({
-      id: orgAccounts.id,
-      kind: orgAccounts.kind,
-      accountNo: orgAccounts.accountNo,
-      phone: orgAccounts.phone,
-      phoneBanks: orgAccounts.phoneBanks,
-      bank: banks.name,
-    })
-    .from(orgAccounts)
-    .leftJoin(banks, eq(banks.code, orgAccounts.bankCode))
-    .orderBy(asc(orgAccounts.createdAt), asc(orgAccounts.id));
-  const bankNames = await bankNamesOf(
-    tx,
-    rows.flatMap((r) => r.phoneBanks),
-  );
-  return [
-    ...rows.map((r) => ({
-      key: r.id,
-      kind: 'account' as const,
-      id: r.id,
-      label:
-        r.kind === 'phone'
-          ? [r.phoneBanks.map((c) => bankNames.get(c) ?? c).join(', '), r.phone]
-              .filter(Boolean)
-              .join(' ')
-          : [r.bank, r.accountNo?.slice(-4)].filter(Boolean).join(' ··'),
-    })),
-    { key: 'cash', kind: 'cash' as const, id: null, label: names.cash },
-    { key: 'owner', kind: 'owner' as const, id: null, label: names.owner },
-  ];
-}
+/** Тексты словаря с подстановками, взятые до транзакции. */
+export type PayTexts = (key: string, params?: UiTextParams) => string;
 
-export interface PayAccountNames {
-  cash: string;
-  owner: string;
-}
+/** Тексты словаря, взятые до транзакции: названия кассы и счёта владельца. */
+export type PayAccountNames = ListTexts;
+
+/** Счета фирмы для выплаты — те же, что в «Операциях»: из «Реквизитов организации», касса, «У владельца». */
+export const payAccounts = async (
+  tx: Tx,
+  t: PayAccountNames,
+): Promise<(PayAccountRef & { key: string })[]> =>
+  (await firmAccounts(tx, t)).map((a) =>
+    a.kind === 'cash' || a.kind === 'owner'
+      ? { key: a.key, kind: a.kind, id: null, label: a.name }
+      : { key: a.key, kind: 'account', id: a.key, label: a.name.slice(0, 200) },
+  );
+
 /** Счёт из формы: свой счёт организации, касса или владелец. */
 export async function payAccountOf(
   tx: Tx,
   key: string,
-  names: PayAccountNames,
+  t: PayAccountNames,
 ): Promise<{ accountKind: PayAccountRef['kind']; accountId: string | null; accountLabel: string }> {
-  const a = (await payAccounts(tx, names)).find((x) => x.key === key);
+  const a = (await payAccounts(tx, t)).find((x) => x.key === key);
   if (!a) throw new PayrollError('pay_account_invalid', 400, 'account');
   return { accountKind: a.kind, accountId: a.id, accountLabel: a.label };
 }
+
+/** Ставки документа для хранения: старый расчёт не меняет проценты вместе со справочником. */
+export const sheetRates = (book: PayBook, month: YearMonth): Record<string, number> => {
+  const { cap, ...rest } = book.rates(month);
+  return cap === null ? rest : { ...rest, cap };
+};
 
 export const payHistory = (
   tx: Tx,
