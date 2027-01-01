@@ -210,6 +210,7 @@ function lineText(t: ListTexts): SQL {
   return sql`case
     when ${v.hide} = 'code' then ${t('tgadm.hide.code')}::text
     when ${v.hide} = 'link' then ${t('tgadm.hide.link')}::text
+    when ${v.hide} = 'mgmt' then ${t('tgadm.hide.mgmt')}::text
     when ${v.fileName} is not null then concat_ws(' · ', replace(${t('tgadm.txt.file')}::text, '{name}', ${v.fileName}), nullif(${v.text}, ''))
     when ${v.kind} = 'in_file' then concat_ws(' · ', ${t('tgadm.txt.photo')}::text, nullif(${v.text}, ''))
     when ${v.kind} = 'in_press' then case when ${v.button} is null then ${t('tgadm.txt.press_any')}::text else replace(${t('tgadm.txt.press')}::text, '{name}', ${v.button}) end

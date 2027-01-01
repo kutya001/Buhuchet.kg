@@ -105,6 +105,9 @@ describe.skipIf(!databaseAvailable())('RLS: организации не видя
         and not (tablename = 'files' and policyname in ('dm_org_no_mgmt_files', 'dm_admin_no_mgmt_files')
           and cmd = 'SELECT' and permissive = 'RESTRICTIVE')
         and not (tablename = 'file_trash' and policyname = 'dm_admin_no_mgmt_trash'
+          and cmd = 'SELECT' and permissive = 'RESTRICTIVE')
+        and not ((tablename, policyname) in (('telegram_outbox', 'dm_admin_no_mgmt_outbox'),
+            ('bell_notifications', 'dm_admin_no_mgmt_bell'))
           and cmd = 'SELECT' and permissive = 'RESTRICTIVE')`;
     expect(foreign).toEqual([]);
   });

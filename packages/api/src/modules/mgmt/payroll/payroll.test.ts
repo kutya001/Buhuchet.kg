@@ -611,12 +611,40 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
   });
 
   it('один получатель: только тому, кто выдаёт право на деньги фирмы; имя — с «Видеть зарплату всех» (О-256)', async () => {
-    // В штате двое, стажёр один (условия — из теста выше).
+    // В штате двое, стажёр один.
+    const { stamp } = await get(`/people/${workerId}`, PayPersonView);
+    await ok(
+      await call(
+        'PUT',
+        `/people/${workerId}/terms`,
+        owner,
+        termsBody({
+          kind: 'st',
+          seen: stamp,
+          hired: '2026-10-01',
+          trialUntil: '2026-10-22',
+          methods: { salary: { v: som(10_000) } },
+        }),
+      ),
+      PayTermsOk,
+    );
     const solo = { kind: 'st', name: 'Курьер Адилет' };
     expect((await get('/solo', PaySoloView)).items).toEqual([solo]);
     // Кадровик выдаёт права, но зарплату не видит: предупреждаем без имени.
     expect((await get('/solo', PaySoloView, none)).items).toEqual([{ kind: 'st', name: null }]);
     expect((await call('GET', '/solo')).status).toBe(401);
+    // Выдаёт права, но «Видеть деньги и отчёты фирмы» у самого нет — выдать его не может, ответа нет.
+    const maView = { orgId: f.a.orgId, roleId: f.roleIds.hr, permissionId: 'maView' };
+    await f.t.admin.db
+      .delete(schema.rolePermissions)
+      .where(
+        and(
+          eq(schema.rolePermissions.roleId, maView.roleId),
+          eq(schema.rolePermissions.permissionId, 'maView'),
+        ),
+      );
+    expect((await call('GET', '/solo', none)).status).toBe(403);
+    await f.t.admin.db.insert(schema.rolePermissions).values(maView);
     // Видит зарплату, но права не выдаёт; обычный сотрудник; чужая организация.
     expect((await call('GET', '/solo', viewer)).status).toBe(403);
     expect((await call('GET', '/solo', own)).status).toBe(403);

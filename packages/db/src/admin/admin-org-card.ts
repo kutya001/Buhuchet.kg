@@ -2,6 +2,7 @@ import {
   addMonths,
   bishkekDate,
   FEATURES,
+  ADMIN_FILE_HIDDEN_SRC,
   FILE_LIST_KIND_OF,
   formatPhone,
   OPEN_REPORT_STATUSES,
@@ -185,9 +186,16 @@ const RECENT_FILES = 30;
  */
 const SHOWN_SOURCE_FILES = sql`(case ${files.sourceKind} when 'fee_payment' then ${feePaymentFileShown(undefined)} when 'money_operation' then ${operationFileShown(undefined)} else true end)`;
 
+/** Файлы «Учёта» самой фирмы: администратору платформы — без имени и вида (docs/deviations.md п. О-254). */
+const FIRM_FILE = inArray(files.sourceKind, ['firm_expense', 'pay_terms']);
+
 /** Вид источника как в менеджере (`FILE_LIST_KIND_OF`): файлы оплат услуги и проекта — их вид. */
 const FILE_KIND = sql.raw(
-  `(case "files"."source_kind" ${Object.entries(FILE_LIST_KIND_OF)
+  `(case "files"."source_kind" ${Object.entries({
+    ...FILE_LIST_KIND_OF,
+    firm_expense: ADMIN_FILE_HIDDEN_SRC,
+    pay_terms: ADMIN_FILE_HIDDEN_SRC,
+  })
     .map(([from, to]) => {
       // Страховка: в текст запроса попадают только имена видов из кода.
       if (!/^[a-z_]+$/.test(from) || !/^[a-z_]+$/.test(to)) {
@@ -503,7 +511,7 @@ export async function adminOrgCard(
   const recent = await tx
     .select({
       id: files.id,
-      name: files.name,
+      name: sql<string>`case when ${FIRM_FILE} then ${input.t('afiles.hidden')}::text else ${files.name} end`,
       kind: sql<string>`${FILE_KIND}`,
       contractor: contractors.name,
       by: uploader.shortName,

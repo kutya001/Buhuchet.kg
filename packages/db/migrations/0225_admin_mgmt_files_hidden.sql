@@ -3,7 +3,10 @@
 -- удаления» и «Проверке хранилища» остаются организация, кто загрузил, дата и объём, источник — «mgmt». Ключ
 -- хранилища функция не отдаёт и удалённому файлу. Роль Админки «Витрины данных» таких строк files и file_trash не
 -- видит совсем (у роли организаций то же — с 0223).
--- Тела — из 0168. Откат — новой миграцией: вернуть их оттуда и снять две политики `dm_admin_no_mgmt_*`.
+-- То же с сообщениями «Учёта»: «оплатить до» (поставщик и сумма) — в журнале Telegram без текста, роли Админки
+-- «Витрины» строки `ma_*` очереди и колокольчика не видны.
+-- Тела — из 0168 и 0163. Откат — новой миграцией: вернуть их оттуда и снять четыре политики `dm_admin_no_mgmt_*`.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE OR REPLACE VIEW app.admin_storage_files WITH (security_barrier = true) AS
   SELECT
     x.kind,
@@ -172,4 +175,133 @@ CREATE OR REPLACE FUNCTION app.admin_storage_file_key(p_kind text, p_id uuid)
 CREATE POLICY dm_admin_no_mgmt_files ON public.files AS RESTRICTIVE FOR SELECT TO buhuchet_dm_admin
   USING (source_kind NOT IN ('firm_expense', 'pay_terms'));--> statement-breakpoint
 CREATE POLICY dm_admin_no_mgmt_trash ON public.file_trash AS RESTRICTIVE FOR SELECT TO buhuchet_dm_admin
-  USING (coalesce(source, '') NOT IN ('firm_expense', 'pay_terms'));
+  USING (coalesce(source, '') NOT IN ('firm_expense', 'pay_terms'));--> statement-breakpoint
+-- «Журнал отправок» (тело из 0163): напоминание «оплатить до» несёт поставщика и сумму фирмы — строка есть, текста нет.
+CREATE OR REPLACE VIEW app.admin_telegram_journal WITH (security_barrier = true) AS
+  SELECT
+    'outbox'::text AS src,
+    o.id,
+    'out'::text AS dir,
+    o.created_at,
+    o.chat_id,
+    CASE WHEN o.chat_id < 0 THEN 'group' ELSE 'private' END AS chat_kind,
+    o.org_id,
+    g.name AS org_name,
+    o.user_id,
+    NULL::uuid AS contractor_id,
+    CASE
+      WHEN o.chat_id < 0 THEN coalesce(tg.title, e.short_name, u.login::text)
+      ELSE concat_ws(' ', coalesce(e.short_name, u.login::text), '@' || l.username)
+    END AS recipient,
+    o.kind,
+    o.status,
+    o.tries,
+    o.last_error,
+    CASE WHEN o.kind <> 'ma_due' THEN o.text END AS text,
+    CASE
+      WHEN o.kind = 'setup_link' THEN 'link'
+      WHEN o.kind IN ('code', 'relink_code') THEN 'code'
+      WHEN o.kind = 'ma_due' THEN 'mgmt'
+    END AS hide,
+    CASE WHEN o.kind <> 'ma_due' THEN o.payload END AS payload,
+    NULL::text AS button,
+    o.message_id,
+    NULL::bigint AS reply_message_id,
+    NULL::text AS file_name,
+    NULL::bigint AS file_size,
+    o.sent_at,
+    CASE WHEN o.kind = 'alert' AND o.dedupe_key LIKE 'alert:job:%'
+      THEN split_part(o.dedupe_key, ':', 3) END AS alert_job
+  FROM public.telegram_outbox o
+  JOIN public.users u ON u.id = o.user_id
+  LEFT JOIN public.employees e ON e.user_id = o.user_id
+  LEFT JOIN public.organizations g ON g.id = o.org_id
+  LEFT JOIN public.telegram_links l ON l.user_id = o.user_id AND l.chat_id = o.chat_id
+  LEFT JOIN public.telegram_groups tg ON tg.chat_id = o.chat_id AND o.chat_id < 0
+  WHERE (SELECT app.is_platform_admin())
+  UNION ALL
+  SELECT
+    'client'::text,
+    m.id,
+    'out'::text,
+    m.created_at,
+    m.chat_id,
+    'client'::text,
+    m.org_id,
+    g.name,
+    NULL::uuid,
+    m.contractor_id,
+    concat_ws(' · ', c.name, k.name),
+    'client_' || m.kind,
+    CASE
+      WHEN m.message_id IS NOT NULL THEN 'sent'
+      WHEN m.attempts >= 3 THEN 'error'
+      ELSE 'pending'
+    END,
+    m.attempts::integer,
+    NULL::text,
+    NULL::text,
+    NULL::text,
+    m.payload,
+    NULL::text,
+    m.message_id,
+    NULL::bigint,
+    NULL::text,
+    NULL::bigint,
+    CASE WHEN m.message_id IS NOT NULL THEN m.created_at END,
+    NULL::text
+  FROM public.contractor_telegram_messages m
+  JOIN public.contractor_telegram_links k ON k.id = m.link_id
+  JOIN public.contractors c ON c.id = m.contractor_id
+  LEFT JOIN public.organizations g ON g.id = m.org_id
+  WHERE (SELECT app.is_platform_admin())
+  UNION ALL
+  SELECT
+    'inbox'::text,
+    i.id,
+    'in'::text,
+    i.created_at,
+    i.chat_id,
+    i.chat_kind,
+    i.org_id,
+    g.name,
+    i.user_id,
+    i.contractor_id,
+    coalesce(
+      CASE
+        WHEN i.user_id IS NOT NULL
+          THEN concat_ws(' ', coalesce(e.short_name, u.login::text), '@' || l.username)
+        WHEN i.contractor_id IS NOT NULL THEN concat_ws(' · ', c.name, i.sender)
+        WHEN i.chat_kind = 'group' THEN coalesce(tg.title, i.sender)
+      END,
+      i.sender,
+      ''
+    ),
+    'in_' || i.kind,
+    i.status,
+    0,
+    i.error,
+    i.text,
+    i.hide,
+    NULL::jsonb,
+    i.button,
+    NULL::bigint,
+    i.reply_message_id,
+    i.file_name,
+    i.file_size,
+    NULL::timestamptz,
+    NULL::text
+  FROM public.telegram_inbox i
+  LEFT JOIN public.users u ON u.id = i.user_id
+  LEFT JOIN public.employees e ON e.user_id = i.user_id
+  LEFT JOIN public.organizations g ON g.id = i.org_id
+  LEFT JOIN public.telegram_links l ON l.user_id = i.user_id AND l.chat_id = i.chat_id
+  LEFT JOIN public.contractors c ON c.id = i.contractor_id
+  LEFT JOIN public.telegram_groups tg ON tg.chat_id = i.chat_id AND i.chat_kind = 'group'
+  WHERE (SELECT app.is_platform_admin());
+--> statement-breakpoint
+CREATE POLICY dm_admin_no_mgmt_outbox ON public.telegram_outbox AS RESTRICTIVE FOR SELECT TO buhuchet_dm_admin
+  USING (kind !~ '^ma_');--> statement-breakpoint
+CREATE POLICY dm_admin_no_mgmt_bell ON public.bell_notifications AS RESTRICTIVE FOR SELECT TO buhuchet_dm_admin
+  USING (event !~ '^ma_');--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

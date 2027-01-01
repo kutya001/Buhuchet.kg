@@ -7,7 +7,7 @@ import {
   INBOX_STATUSES,
   INBOX_TEXT_MAX,
   JOURNAL_CHAT_KINDS,
-  JOURNAL_HIDES,
+  INBOX_HIDES,
   NOTIFY_STORED_KINDS,
   NOTIFY_MODES,
   OUTBOX_KINDS,
@@ -531,7 +531,7 @@ export const telegramInbox = pgTable(
     sender: text('sender'),
     kind: text('kind', { enum: INBOX_KINDS }).notNull(),
     text: text('text'),
-    hide: text('hide', { enum: JOURNAL_HIDES }),
+    hide: text('hide', { enum: INBOX_HIDES }),
     /** Подпись нажатой кнопки — из отправленного сообщения на момент нажатия. */
     button: text('button'),
     /** Номер сообщения бота в чате, к которому относится нажатие или ответ. */
@@ -550,7 +550,7 @@ export const telegramInbox = pgTable(
     check('telegram_inbox_chat_kind_check', sql`${t.chatKind} in (${inList(JOURNAL_CHAT_KINDS)})`),
     check(
       'telegram_inbox_hide_check',
-      sql`${t.hide} is null or (${t.hide} in (${inList(JOURNAL_HIDES)}) and ${t.text} is null)`,
+      sql`${t.hide} is null or (${t.hide} in (${inList(INBOX_HIDES)}) and ${t.text} is null)`,
     ),
     // Код и ссылка привязки — всегда без текста.
     check(

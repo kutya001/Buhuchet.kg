@@ -426,6 +426,8 @@ test('(docs/deviations.md п. О-256) зарплату получает один
   page,
   baseURL,
 }) => {
+  // Своя организация через `pnpm db:create-org`, настройка «Учёта» и две загрузки страниц.
+  test.slow();
   const { read, worker } = await firm(page, new URL(baseURL!).origin);
   const name = 'Одинцов Бакыт';
   await worker(name, 40_000);
@@ -454,6 +456,14 @@ test('(docs/deviations.md п. О-256) зарплату получает один
   await expect
     .poll(async () => (await read<{ permissions: string[] }>(`/api/roles/${id}`)).permissions)
     .toContain('maView');
+  // Закрытое окно снимает свою запись истории «Назад»: уходить со страницы — после неё (№ 6).
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
   await page.goto('/app/staff/roles');
   const row = page
     .locator('[data-grid] [data-id]')

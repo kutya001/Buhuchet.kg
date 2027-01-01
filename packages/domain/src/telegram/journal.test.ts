@@ -255,6 +255,7 @@ describe('строка журнала', () => {
   it('скрыт текст у кодов и ссылки «Задать пароль»; «Повторить отправку» — только у отправленного с ошибкой, не у кода', () => {
     expect(outboxHide('code')).toBe('code');
     expect(outboxHide('setup_link')).toBe('link');
+    expect(outboxHide('ma_due')).toBe('mgmt');
     expect(outboxHide('reminders')).toBeNull();
     expect(journalRetryable({ src: 'outbox', status: 'error', kind: 'reminders' })).toBe(true);
     expect(journalRetryable({ src: 'outbox', status: 'sent', kind: 'reminders' })).toBe(false);

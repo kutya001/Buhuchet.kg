@@ -24,11 +24,12 @@ export const soloMethods: readonly PayMethod[] = [
           return term ? [{ personId: p.id, name: p.name, kind: term.kind }] : [];
         });
         const named = hasPermission(req.subject, 'payView');
+        const found = paySolo([now, (last?.rows ?? []).filter((r) => r.gross > 0)]);
+        // Без имени две строки одного вида (сейчас один, в последнем документе другой) — одна фраза.
         return {
-          items: paySolo([now, (last?.rows ?? []).filter((r) => r.gross > 0)]).map((x) => ({
-            kind: x.kind,
-            name: named ? x.name : null,
-          })),
+          items: named
+            ? found.map((x) => ({ kind: x.kind, name: x.name }))
+            : [...new Set(found.map((x) => x.kind))].map((kind) => ({ kind, name: null })),
         };
       }),
   }),

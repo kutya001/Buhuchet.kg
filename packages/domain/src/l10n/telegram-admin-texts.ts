@@ -60,6 +60,7 @@ export const TELEGRAM_ADMIN_TEXTS = {
   'tgadm.kind.in_left': { ru: 'Бот удалён из чата', section: S },
   'tgadm.hide.code': { ru: 'Текст скрыт: в сообщении код', section: S },
   'tgadm.hide.link': { ru: 'Текст скрыт: одноразовая ссылка', section: S },
+  'tgadm.hide.mgmt': { ru: 'Текст скрыт: деньги самой фирмы', section: S },
   'tgadm.txt.file': { ru: 'Файл «{name}»', section: S },
   'tgadm.txt.photo': { ru: 'Фото', section: S },
   'tgadm.txt.press': { ru: 'Нажата кнопка «{name}»', section: S },

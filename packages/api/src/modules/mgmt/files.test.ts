@@ -145,11 +145,20 @@ describe.skipIf(!databaseAvailable())('Файлы «Учёта»: API', () => {
         `/api/admin/files?org=${f.a.orgId}&q=${encodeURIComponent('Оклад')}`,
       );
       expect((JSON.parse(found) as { total: number }).total).toBe(0);
-      for (const col of ['name', 'src', 'by', 'type', 'st'])
+      for (const col of ['name', 'org', 'src', 'by', 'type', 'st'])
         await clean(`/api/admin/files/values?org=${f.a.orgId}&col=${col}`);
       await clean(`/api/admin/files/export?org=${f.a.orgId}&cols=name,src,type,note`);
       expect(await clean('/api/admin/files/check')).toContain('Файл учёта фирмы, скрыто');
       await clean(`/api/admin/organizations/${f.a.orgId}/files`);
+      // Карточка организации (её же строки читает ИИ администратора): имени и вида файла нет.
+      const card = JSON.parse(await clean(`/api/admin/organizations/${f.a.orgId}/card`)) as {
+        files: { byKind: { kind: string }[]; recent: { id: string; name: string; kind: string }[] };
+      };
+      expect(card.files.byKind.map((x) => x.kind)).toContain('mgmt');
+      expect(card.files.recent.find((x) => x.id === file!.id)).toMatchObject({
+        name: 'Файл учёта фирмы, скрыто',
+        kind: 'mgmt',
+      });
       const shut = async (what: string, id: string) => {
         for (const tail of ['link', 'link?download=1', 'download'])
           expect((await call('GET', `/api/admin/files/${what}/${id}/${tail}`, admin)).status).toBe(
