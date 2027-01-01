@@ -65,6 +65,11 @@ export const avgWages = pgTable(
     validFrom: date('valid_from', { mode: 'string' }).notNull(),
     /** Сумма, целые сомы в тыйынах; null — значения ещё нет («сумму впишите сами»). */
     amount: money('amount'),
+    /**
+     * «Полная» средняя зарплата для зарплаты сотрудников («Учёт», правила v229, часть 8, Т1); взнос ИП за себя
+     * по-прежнему берёт `amount`. Пусто — как `amount`.
+     */
+    fullAmount: money('full_amount'),
     source: text('source').notNull().default(''),
     note: text('note').notNull().default(''),
     /** Пометка «сверить». */
@@ -78,7 +83,7 @@ export const avgWages = pgTable(
     check('avg_wages_place_check', sql`btrim(${t.place}) <> ''`),
     check(
       'avg_wages_amount_check',
-      sql`${t.amount} is null or (${t.amount} > 0 and ${t.amount} % 100 = 0)`,
+      sql`(${t.amount} is null or (${t.amount} > 0 and ${t.amount} % 100 = 0)) and (${t.fullAmount} is null or (${t.fullAmount} > 0 and ${t.fullAmount} % 100 = 0))`,
     ),
     check('avg_wages_offices_check', sql`array_position(${t.offices}, null) is null`),
     check(

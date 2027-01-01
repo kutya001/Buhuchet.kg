@@ -27,6 +27,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { money, recordVersion, timestamps } from './columns';
 import { contractors } from './contractors';
+import { accountCheck, accountKind } from './mgmt-columns';
 import { organizations } from './organizations';
 import { appRole, currentOrgId, orgIsolation } from './rls';
 import { employees } from './staff';
@@ -212,6 +213,10 @@ export const projectPayments = pgTable(
      */
     movedFromId: uuid('moved_from_id'),
     movedToId: uuid('moved_to_id'),
+    /** «Куда поступили» («Учёт», П2): вид счёта фирмы и счёт; пусто — «Без счёта» (записи до 01.01.2027). */
+    accountKind: accountKind(),
+    accountId: uuid('account_id'),
+    accountLabel: text('account_label').notNull().default(''),
     /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
     requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
@@ -251,6 +256,10 @@ export const projectPayments = pgTable(
     check(
       'project_payments_amount_check',
       sql`${t.amount} > 0 and ${t.amount} <= ${sql.raw(String(MONEY_AMOUNT_MAX))}`,
+    ),
+    check(
+      'project_payments_account_check',
+      accountCheck(t.accountKind, t.accountId, t.accountLabel, true),
     ),
     check(
       'project_payments_note_check',
