@@ -523,9 +523,7 @@ export async function loadPayBook(tx: Tx, today: IsoDate): Promise<PayBook> {
     return [bank, requisiteNumberText(w, phoneCodes)].filter(Boolean).join(' ');
   };
   const people = [
-    ...staff.map((e) =>
-      info({ ...e, login: true, requisites: walletOf(e.id), version: null }),
-    ),
+    ...staff.map((e) => info({ ...e, login: true, requisites: walletOf(e.id), version: null })),
     ...workers.map((w) =>
       info({
         id: w.id,
@@ -557,8 +555,7 @@ export async function loadPayBook(tx: Tx, today: IsoDate): Promise<PayBook> {
     const contract = (r: PayRow): PayRow => ({
       ...r,
       noContract:
-        r.kind === 'st' &&
-        !payTermAt(personOf.get(r.personId)?.terms ?? [], month)?.hasContract,
+        r.kind === 'st' && !payTermAt(personOf.get(r.personId)?.terms ?? [], month)?.hasContract,
     });
     return {
       id: s.id,
