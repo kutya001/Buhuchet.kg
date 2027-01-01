@@ -23,10 +23,10 @@ import {
   type TaskTerm,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import type { ListTexts } from '../../list';
-import { updateWithHistory } from '../../history';
+import { updateWithHistory, writeHistory } from '../../history';
 import { employees, monthClosingEvents, monthClosings, tasks } from '../../schema';
 import { lockClosing, monthLock, readClosedMonths } from './month-lock';
 import { monthStats, type MonthFeatures, type MonthStats } from './month-stats';
@@ -171,7 +171,7 @@ export async function closingCheck(
     unreconciled: checks.reconciled.filter((a) => !a.date || a.date < end).map((a) => a.name),
     withoutAccount: stats.money.noAccount.count,
     kpiEmpty: stats.kpi.need.length - stats.kpi.filled.size,
-    plannedDue: checks.plannedDue,
+    plannedDue: stats.plannedDue,
   });
   return { conditions, broken: closingBroken(conditions, stats.work.tasksLeftOwn) };
 }
@@ -196,7 +196,10 @@ export async function createClosing(
     })
     .onConflictDoNothing({ target: [monthClosings.orgId, monthClosings.month] })
     .returning({ id: monthClosings.id });
-  if (row) return { id: row.id, month, created: true };
+  if (row) {
+    await writeHistory(tx, { entity: 'month_closing', entityId: row.id, action: 'create' });
+    return { id: row.id, month, created: true };
+  }
   const [old] = await tx
     .select({ id: monthClosings.id })
     .from(monthClosings)
@@ -228,7 +231,8 @@ const save = (tx: Tx, id: string, set: Partial<typeof monthClosings.$inferInsert
     })
     .where(eq(monthClosings.id, id));
 
-const addEvent = (
+/** Событие в «Истории документа» и строка в общей истории организации — в той же транзакции. */
+async function addEvent(
   tx: Tx,
   closingId: string,
   e: {
@@ -237,8 +241,8 @@ const addEvent = (
     reason?: string;
     totals?: MonthTotals | null;
   },
-) =>
-  tx.insert(monthClosingEvents).values({
+): Promise<void> {
+  await tx.insert(monthClosingEvents).values({
     closingId,
     kind: e.kind,
     section: e.section ?? null,
@@ -248,6 +252,14 @@ const addEvent = (
     // Время — часы базы в момент записи, а не начало транзакции: порядок событий не путается.
     createdAt: sql`clock_timestamp()`,
   });
+  await writeHistory(tx, {
+    entity: 'month_closing',
+    entityId: closingId,
+    action: 'update',
+    changes: [{ field: e.kind, from: null, to: e.section ?? true }],
+    reason: e.reason,
+  });
+}
 
 async function statsOf(tx: Tx, month: YearMonth, ctx: ClosingContext): Promise<MonthStats> {
   return (await monthStats(tx, [month], ctx)).get(month)!;
@@ -358,6 +370,12 @@ export async function deleteClosing(
 ): Promise<{ month: YearMonth }> {
   const d = await lockDocument(tx, id, version);
   if (d.status !== 'draft') throw new ClosingRefusedError('closing_not_draft');
+  await writeHistory(tx, {
+    entity: 'month_closing',
+    entityId: id,
+    action: 'delete',
+    changes: [{ field: 'month', from: d.ym, to: null }],
+  });
   await tx.delete(monthClosings).where(eq(monthClosings.id, id));
   return { month: d.ym };
 }
@@ -480,20 +498,22 @@ export async function movedTasksOf(
   tx: Tx,
   c: Pick<ClosingRecord, 'movedTaskIds'>,
   reason: string,
+  /** Какие задачи видит сотрудник; не задано — все. */
+  scope?: SQL,
 ): Promise<{ id: string; title: string; from: IsoDate | null; to: IsoDate | null }[]> {
   if (!c.movedTaskIds.length) return [];
   return tx.execute<{ id: string; title: string; from: string | null; to: string | null }>(sql`
-    select t.id, t.title, h.from, h.to
-    from tasks t
+    select tasks.id, tasks.title, h.from, h.to
+    from tasks
     left join lateral (
       select x.c ->> 'from' as from, x.c ->> 'to' as to
       from audit_log a cross join lateral jsonb_array_elements(a.changes) as x(c)
-      where a.entity = 'task' and a.entity_id = t.id::text and a.reason = ${reason} and x.c ->> 'field' = 'dueDate'
+      where a.entity = 'task' and a.entity_id = tasks.id::text and a.reason = ${reason} and x.c ->> 'field' = 'dueDate'
       order by a.at desc, a.id desc limit 1
     ) h on true
-    where t.id in (${sql.join(
+    where tasks.id in (${sql.join(
       c.movedTaskIds.map((x) => sql`${x}::uuid`),
       sql`, `,
-    )})
-    order by h.from, t.id`) as never;
+    )}) ${scope ? sql`and ${scope}` : sql``}
+    order by h.from, tasks.id`) as never;
 }
