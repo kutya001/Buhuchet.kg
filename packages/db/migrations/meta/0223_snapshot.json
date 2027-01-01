@@ -1,5 +1,5 @@
 {
-  "id": "ba210ca6-af4b-4090-8327-f575b7943bbe",
+  "id": "00388cfc-0159-4ffd-92ce-60b3367a2f6c",
   "prevId": "c1301b6d-a5fd-4617-83c1-7f8cd1b84fad",
   "version": "7",
   "dialect": "postgresql",
@@ -14367,7 +14367,7 @@
       "checkConstraints": {
         "telegram_outbox_kind_check": {
           "name": "telegram_outbox_kind_check",
-          "value": "\"telegram_outbox\".\"kind\" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint', 'site_appeal', 'site_appeal_rep', 'cp_msg', 'ai_admin', 'owner_changed', 'handover', 'stand_in', 'info_change', 'contract_end')"
+          "value": "\"telegram_outbox\".\"kind\" in ('reminders', 'task_new', 'task_on_confirm', 'task_confirmed', 'task_rework', 'task_cancelled', 'report_fix', 'code', 'linked', 'relinked', 'unlinked', 'pass_changed', 'pass_reset', 'broadcast', 'lead', 'login_locked', 'alert', 'relink_code', 'page_closed', 'bot_test', 'cp_tg_request', 'task_started', 'task_done', 'bot_ask', 'nudge', 'not_me', 'bot_cmd', 'group', 'cp_file', 'setup_link', 'sub', 'sub_check', 'storage_check', 'dm_token', 'dm_link', 'task_series_end', 'task_series_stop', 'request', 'request_new', 'request_reply', 'site', 'site_complaint', 'site_appeal', 'site_appeal_rep', 'cp_msg', 'ai_admin', 'owner_changed', 'handover', 'stand_in', 'info_change', 'contract_end', 'ma_slip', 'ma_due', 'ma_intern')"
         },
         "telegram_outbox_status_check": {
           "name": "telegram_outbox_status_check",
@@ -27481,7 +27481,7 @@
         },
         "firm_categories_code_check": {
           "name": "firm_categories_code_check",
-          "value": "\"firm_categories\".\"code\" is null or (\"firm_categories\".\"code\" in ('pay', 'paytax', 'intern', 'bonus') and not \"firm_categories\".\"hidden\")"
+          "value": "\"firm_categories\".\"code\" is null or \"firm_categories\".\"code\" = 'bank' or (\"firm_categories\".\"code\" in ('pay', 'paytax', 'intern', 'bonus') and not \"firm_categories\".\"hidden\")"
         }
       },
       "isRLSEnabled": true
@@ -32230,6 +32230,13 @@
           "notNull": true,
           "default": 0
         },
+        "average_applied": {
+          "name": "average_applied",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "tax_base": {
           "name": "tax_base",
           "type": "bigint",
@@ -32473,6 +32480,13 @@
         },
         "config": {
           "name": "config",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "rates": {
+          "name": "rates",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
@@ -32722,7 +32736,7 @@
       "checkConstraints": {
         "pay_sheets_check": {
           "name": "pay_sheets_check",
-          "value": "\"pay_sheets\".\"month\" = date_trunc('month', \"pay_sheets\".\"month\")::date and \"pay_sheets\".\"status\" in ('draft', 'ok') and (\"pay_sheets\".\"status\" = 'ok') = (\"pay_sheets\".\"approved_at\" is not null) and (\"pay_sheets\".\"fix_at\" is null or \"pay_sheets\".\"status\" = 'ok') and (\"pay_sheets\".\"fix_at\" is null) = (\"pay_sheets\".\"fix_reason\" is null) and char_length(coalesce(\"pay_sheets\".\"fix_reason\", '')) <= 500 and jsonb_typeof(\"pay_sheets\".\"config\") = 'object'"
+          "value": "\"pay_sheets\".\"month\" = date_trunc('month', \"pay_sheets\".\"month\")::date and \"pay_sheets\".\"status\" in ('draft', 'ok') and (\"pay_sheets\".\"status\" = 'ok') = (\"pay_sheets\".\"approved_at\" is not null) and (\"pay_sheets\".\"fix_at\" is null or \"pay_sheets\".\"status\" = 'ok') and (\"pay_sheets\".\"fix_at\" is null) = (\"pay_sheets\".\"fix_reason\" is null) and char_length(coalesce(\"pay_sheets\".\"fix_reason\", '')) <= 500 and jsonb_typeof(\"pay_sheets\".\"config\") = 'object' and jsonb_typeof(\"pay_sheets\".\"rates\") = 'object'"
         },
         "pay_sheets_delete_check": {
           "name": "pay_sheets_delete_check",

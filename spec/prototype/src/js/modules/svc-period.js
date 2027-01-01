@@ -62,7 +62,7 @@ function svcBind(el,{ids,why,plan,html}){const upd=()=>{const m=val(el,ids[0]),p
     if(h)h.textContent=past?'Обязательна: выбран прошлый месяц':'';if(!b)return;b.innerHTML='';if(!past)return;const P=plan();if(P)b.innerHTML=html(P)};
   ids.forEach(i=>{const x=el.querySelector('#'+i);if(x){x.addEventListener('input',upd);x.addEventListener('change',upd)}});upd()}
 const svcWhyErr=(m,why)=>svcIsPast(m)&&!why?'Укажите причину: выбран прошлый месяц':'';
-function pauseDlg(c){const cur=ym(TODAY),nm=addMonths(cur,1),mn=svcPastOk()?svcStartM(c):cur;
+function pauseDlg(c){const cur=ym(TODAY),nm=addMonths(cur,1),mn=svcPastOk()?maxIso(svcStartM(c),mcMin('cp')):cur;
   const err=f=>!f?'Укажите месяц':f<cur&&!svcPastOk()?svcPastWhy():f<mn?`Не раньше начала обслуживания: ${ymLabel(mn)}`:'',errT=(f,t)=>t&&t<=f?'Месяц возобновления должен быть позже месяца паузы':'';
   openModal({form:true,size:'mid',render:()=>({title:'Приостановить обслуживание',sub:esc(c.name),body:`<div class="form">${fld('Приостановить с месяца',inp('pz-from',nm,`type="month" min="${mn}"`),{req:true,id:'pz-from',hint:svcPastHint(c)})}${fld('Возобновить с месяца',inp('pz-to','','type="month"'),{id:'pz-to',hint:'Пусто — без срока'})}${svcWhyFld('pz-why','Например: сезонная деятельность')}</div>
     <div class="svc-imp"></div>
@@ -75,7 +75,7 @@ function pauseDlg(c){const cur=ym(TODAY),nm=addMonths(cur,1),mn=svcPastOk()?svcS
 }
 // Месяц возобновления — позже начала паузы: убрать паузу целиком можно только «Отменить приостановку» с правом «Откат статусов» (ТЗ; решение заказчика 30.10.2026, продукт п. В-13)
 function resumeDlg(c){const cur=ym(TODAY),l=lastPeriod(c),plan=l&&!l.to&&l.from>cur,pv=plan?c.periods[c.periods.length-2]:l,p0=pv&&pv.to?addMonths(pv.to,1):null,p1=p0?addMonths(p0,1):svcStartM(c);
-  const mn=svcPastOk()?p1:maxIso(cur,p1),def=plan?l.from:maxIso(cur,mn);
+  const mn=svcPastOk()?maxIso(p1,mcMin('cp')):maxIso(cur,p1),def=plan?l.from:maxIso(cur,mn);
   const err=f=>!f?'Укажите месяц':p0&&f<=p0?`Не раньше ${ymG(p1)}: пауза начинается с ${ymG(p0)}. Убрать паузу целиком можно кнопкой «Отменить приостановку» (нужно право «Откат статусов»)`:f<cur&&!svcPastOk()?svcPastWhy():f<mn?`Не раньше ${ymG(mn)}`:'';
   openModal({form:true,size:'mid',render:()=>({title:'Возобновить обслуживание',sub:`${esc(c.name)} · ${esc(periodsText(c))}`,body:`<div class="form">${fld('Возобновить с месяца',inp('rs-from',def,`type="month" min="${mn}"`),{req:true,id:'rs-from',hint:`${p0?`Пауза с ${ymG(p0)}. `:''}${svcPastHint(c)}`})}${svcWhyFld('rs-why','Например: клиент вернулся раньше')}</div><div class="svc-imp"></div>
     <div class="note">${ic('info')}<span>Отчёты за месяц возобновления и следующие периоды создадутся сами.${feat('fee')&&can('fee')&&curTariff(c)?` Плата — по текущей ставке ${som(curTariff(c).amount)} ${curTariff(c).per==='Y'?'в год':'в месяц'}; новую ставку можно внести во вкладке «Обслуживание».`:''}</span></div>`,
@@ -87,7 +87,7 @@ function resumeDlg(c){const cur=ym(TODAY),l=lastPeriod(c),plan=l&&!l.to&&l.from>
 // «Вернуть из архива»: «Обслуживать с месяца» — текущий, прошлый — не раньше месяца после окончания прежнего обслуживания
 function unarchiveCp(c,after){if(!seatOk())return false;const cur=ym(TODAY),l=lastPeriod(c),one=c.kind==='oneoff';
   if(c.newId&&CPM[c.newId]&&!CPM[c.newId].archived)toast(`Новая карточка этого контрагента: ${CPM[c.newId].name}`,'info');
-  const p1=l&&l.to?addMonths(l.to,1):svcStartM(c),lo=p1>cur?cur:p1,mn=svcPastOk()?lo:cur,def=cur;
+  const p1=l&&l.to?addMonths(l.to,1):svcStartM(c),lo=p1>cur?cur:maxIso(p1,mcMin('cp')),mn=svcPastOk()?lo:cur,def=cur;
   const err=f=>one?'':!f?'Укажите месяц':f>cur?'Не позже текущего месяца':f<cur&&!svcPastOk()?svcPastWhy():f<mn?`Не раньше ${ymG(mn)}: обслуживание закончилось в ${ymLabel(l.to)}`:'';
   openModal({form:true,size:'mid',render:()=>({title:'Вернуть из архива',sub:`${esc(c.name)}${!one&&periodsText(c)?' · '+esc(periodsText(c)):''}`,body:`${one?'<p style="margin:0">Разовый контрагент снова станет активным и займёт место в пакете.</p>':`<div class="form">${fld('Обслуживать с месяца',inp('ua-from',def,`type="month" min="${mn}" max="${cur}"`),{req:true,id:'ua-from',hint:svcPastHint(c)})}${svcWhyFld('ua-why','Например: клиент не уходил, архив по ошибке')}</div><div class="svc-imp"></div>
     <div class="note">${ic('info')}<span>Контрагент займёт место в пакете. Отчёты за текущий и следующие периоды создадутся сами.</span></div>`}`,
@@ -96,7 +96,7 @@ function unarchiveCp(c,after){if(!seatOk())return false;const cur=ym(TODAY),l=la
       $('#ua-ok',el).onclick=()=>{const f=one?cur:val(el,'ua-from'),why=one?'':val(el,'ua-why');if(!one&&![setErr(el,'ua-from',err(f)),setErr(el,'ua-why',svcWhyErr(f,why))].every(Boolean))return;if(!seatOk())return;
         cpUnarchDo(c,f,why);m.close();refreshAll();const n=REPORTS.filter(x=>x.cp===c.id&&OPEN.has(x.status)&&!x.superseded).length;toast(one?'Контрагент возвращён из архива':`Контрагент возвращён из архива, открытых отчётов: ${n}`);after&&after()}}})});return true}
 // «В архив»: «Обслуживание закончилось» — последний месяц обслуживания; массово — один месяц и одна причина на всех
-function archiveDlg(cs,done){const cur=ym(TODAY),many=cs.length>1,reg=cs.filter(c=>c.kind!=='oneoff'),mn=svcPastOk()&&reg.length?reg.map(svcStartM).sort().pop():cur,late=reg.find(c=>svcStartM(c)===mn);
+function archiveDlg(cs,done){const cur=ym(TODAY),many=cs.length>1,reg=cs.filter(c=>c.kind!=='oneoff'),mn=svcPastOk()&&reg.length?maxIso(reg.map(svcStartM).sort().pop(),mcMin('cp')):cur,late=reg.find(c=>svcStartM(c)===mn);
   const err=f=>!reg.length?'':!f?'Укажите месяц':f>cur?'Не позже текущего месяца':f<cur&&!svcPastOk()?svcPastWhy():f<mn?`Не раньше начала обслуживания: ${ymLabel(mn)}${many&&late?` (${late.name})`:''}`:'';
   const sum=PS=>{const fv=PS.some(x=>svcFeeSee(x.c)&&x.P.fee),k=(x,n)=>svcFeeSee(x.c)&&x.P.fee?x.P.fee[n]:0,t=n=>feeR2(PS.reduce((a,x)=>a+k(x,n),0)),off=PS.reduce((a,x)=>a+x.P.off,0);
     return `<div class="box flat fee-imp"><h3>Что изменится</h3><div>Станет «Не требуется»: <b>${svcRepN(off)}</b>${fv?` · Долг: ${som(t('d0'))} → <b>${som(t('d1'))}</b> · Аванс: ${som(t('a0'))} → <b>${som(t('a1'))}</b>`:''}</div>

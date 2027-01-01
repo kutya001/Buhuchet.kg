@@ -1,5 +1,5 @@
 import { AVG_WAGE_KEY_RE, avgWageDateValid, avgWageDuplicate } from '@buhuchet/domain';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Db } from '../client';
 import { avgWages, ipSelfRates, platformAuditLog } from '../schema';
@@ -25,6 +25,8 @@ const WageSchema = z
     from: IsoDay,
     // Сумма — целые сомы (прототип хранит `Math.round`); null — значения ещё нет.
     sum: z.number().positive().nullable(),
+    /** «Полная» средняя — для налога и взносов зарплаты («Учёт», доработки 01.01.2027, часть 8, Т2). */
+    full: z.number().positive().nullable().default(null),
     source: z.string().nullable().default(''),
     note: z.string().nullable().default(''),
     verify: z.boolean().default(false),
@@ -72,6 +74,7 @@ export function avgWageRows(refDB: unknown): { wages: WageRow[]; rates: RateRow[
     offices: [...new Set(w.ugns)],
     validFrom: w.from,
     amount: w.sum === null ? null : Math.round(w.sum) * 100,
+    fullAmount: w.full === null ? null : Math.round(w.full) * 100,
     source: w.source ?? '',
     note: w.note ?? '',
     verify: w.verify,
@@ -188,6 +191,7 @@ export async function seedAvgWages(
             target: avgWages.key,
             set: {
               place: sql`excluded.place`,
+              fullAmount: sql`excluded.full_amount`,
               region: sql`excluded.region`,
               offices: sql`excluded.offices`,
               validFrom: sql`excluded.valid_from`,
@@ -200,9 +204,9 @@ export async function seedAvgWages(
               version: sql`${avgWages.version} + 1`,
             },
             setWhere: sql`${avgWages.updatedBy} is null and (${avgWages.place}, ${avgWages.region},
-              ${avgWages.offices}, ${avgWages.validFrom}, ${avgWages.amount}, ${avgWages.source},
+              ${avgWages.offices}, ${avgWages.validFrom}, ${avgWages.amount}, ${avgWages.fullAmount}, ${avgWages.source},
               ${avgWages.note}, ${avgWages.verify}, ${avgWages.active}) is distinct from (excluded.place,
-              excluded.region, excluded.offices, excluded.valid_from, excluded.amount, excluded.source,
+              excluded.region, excluded.offices, excluded.valid_from, excluded.amount, excluded.full_amount, excluded.source,
               excluded.note, excluded.verify, excluded.active)`,
           })
           .returning({ inserted: sql<boolean>`(xmax = 0)` })
@@ -210,6 +214,23 @@ export async function seedAvgWages(
     wages$.inserted = result.filter((r) => r.inserted).length;
     wages$.updated = result.length - wages$.inserted;
     wages$.unchanged += fresh.length - result.length;
+    // Записи, поправленные в Админке, наполнение не меняет, но «полной» средней у них ещё не было: пустая
+    // дополняется, внесённая руками остаётся.
+    if (options.update) {
+      for (const w of fresh) {
+        if (w.fullAmount == null) continue;
+        await db
+          .update(avgWages)
+          .set({ fullAmount: w.fullAmount })
+          .where(
+            and(
+              eq(avgWages.key, w.key),
+              isNull(avgWages.fullAmount),
+              eq(avgWages.validFrom, w.validFrom),
+            ),
+          );
+      }
+    }
   }
 
   if (rates.length) {

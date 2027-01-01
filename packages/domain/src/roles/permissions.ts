@@ -19,6 +19,8 @@ export const FEATURES = [
   'cppage',
   // Сайт организации (доработки 20.12.2026, сайт П3): сначала выключен, включает владелец.
   'site',
+  // «Управленческий учёт» (доработки 01.01.2027, П1): сначала выключен, включает владелец.
+  'mgmt',
 ] as const;
 export type Feature = (typeof FEATURES)[number];
 
@@ -38,6 +40,9 @@ export const PERMISSION_GROUPS = [
   // «Витрина данных» (прототип v155): без области — строки «Своих контрагентов» отбирает шаблон.
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-86
   { id: 'dm', feature: null, view: 'dmView', scope: false },
+  // «Управленческий учёт» (доработки 01.01.2027; прототип v229): общего права просмотра нет — деньги
+  // фирмы (maView) и зарплата (payView) открываются отдельно.
+  { id: 'ma', feature: 'mgmt', view: null, scope: false },
   { id: 'staff', feature: null, view: 'staffView', scope: false },
   { id: 'dicts', feature: null, view: null, scope: false },
   { id: 'kb', feature: null, view: null, scope: false },
@@ -62,7 +67,7 @@ export const SCOPE_GROUPS = PERMISSION_GROUPS.filter((g) => g.scope).map(
 export const SCOPES = ['own', 'all'] as const;
 export type Scope = (typeof SCOPES)[number];
 
-/** 48 прав: [код, группа]. */
+/** 53 права: [код, группа]. */
 export const PERMISSIONS = [
   ['cpView', 'cps'],
   ['createCp', 'cps'],
@@ -111,6 +116,12 @@ export const PERMISSIONS = [
   // вкладки «Ссылки» — наполнение сверяет каталог прав с refDB.
   // ОТКЛОНЕНИЕ: docs/deviations.md#О-174
   ['dmLinks', 'dm'],
+  ['maView', 'ma'],
+  ['maEdit', 'ma'],
+  ['maClose', 'ma'],
+  // Зарплату открывает только владелец (OWNER_GRANTED_PERMISSIONS).
+  ['payView', 'ma'],
+  ['payRun', 'ma'],
   ['staffView', 'staff'],
   ['staffStats', 'staff'],
   ['staff', 'staff'],
@@ -158,6 +169,9 @@ export const OWNER_GRANTED_PERMISSIONS: readonly PermissionId[] = [
   'staff',
   'dmTokens',
   'dmLinks',
+  // Суммы зарплаты по людям (доработки 01.01.2027, П13).
+  'payView',
+  'payRun',
   // «Управлять сайтом организации» (доработки 20.12.2026, сайт П6: «остальным его даёт владелец»): строже
   // прототипа, где выдаёт любой с правом «Сотрудники и роли». ОТКЛОНЕНИЕ: docs/deviations.md#О-207
   'siteEdit',

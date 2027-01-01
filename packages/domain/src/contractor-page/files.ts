@@ -42,6 +42,9 @@ const CATEGORY_OF: Readonly<Record<FileSourceKind, PageFileCategory | null>> = {
   indicator_value: null,
   // Документы заявки на подключение — файлы самой организации, не контрагента.
   lead: null,
+  // «Управленческий учёт»: файлы расхода фирмы и договоров работника — не контрагента.
+  firm_expense: null,
+  pay_terms: null,
 };
 
 export function pageFileCategory(kind: string): PageFileCategory | null {

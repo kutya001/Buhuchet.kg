@@ -1,3 +1,5 @@
+import { monthLabel, type YearMonth } from '../common/months';
+
 /*
  * «Управленческий учёт» — деньги, расходы и зарплата самой фирмы (ТЗ «Доработки 01.01.2027: управленческий учёт
  * и зарплата»; прототип modules/mgmt-core.js). Списки ниже — значения столбцов базы (`schema/mgmt.ts`,
@@ -95,6 +97,25 @@ export type MonthClosingEventKind = (typeof MONTH_CLOSING_EVENT_KINDS)[number];
  */
 export const MONTH_SECTIONS = ['ops', 'fin', 'fee', 'pay', 'rep', 'task', 'kpi', 'cp'] as const;
 export type MonthSection = (typeof MONTH_SECTIONS)[number];
+
+/** Названия разделов (прототип `MC_ACC`). */
+export const MONTH_SECTION_TITLES: Readonly<Record<MonthSection, string>> = {
+  ops: 'Операции «Учёта»',
+  fin: 'Деньги клиентов',
+  fee: 'Обслуживание и услуги',
+  pay: 'Зарплата и бонусы',
+  rep: 'Отчёты',
+  task: 'Задачи',
+  kpi: 'Показатели',
+  cp: 'Контрагенты',
+};
+
+/** Почему нельзя править (прототип `mcWhy`) — ответ API 409 `month_closed` и подсказка у закрытых кнопок. */
+export function monthClosedText(section: MonthSection, month: YearMonth): string {
+  const label = monthLabel(month);
+  const title = MONTH_SECTION_TITLES[section].replace(/[«»]/g, '');
+  return `${label[0]!.toUpperCase()}${label.slice(1)} закрыт. Доступ к разделу «${title}» открывает владелец: «Учёт» → «Закрытие месяца»`;
+}
 
 /** Кому, когда и зачем открыт раздел закрытого месяца. */
 export interface MonthSectionAccess {

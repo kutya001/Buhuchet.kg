@@ -37,6 +37,8 @@ export const ADMIN_FILE_SRC_CODES = [
   'task',
   'indicator_value',
   'lead',
+  'firm_expense',
+  'pay_terms',
   'subscription',
   'extra',
 ] as const;

@@ -54,6 +54,7 @@ export const KB_MODULE_TITLES: Readonly<Record<MenuModuleId, UiTextKey>> = {
   orgs: 'nav.organizations',
   reqs: 'nav.reqs',
   dm: 'nav.dm',
+  ma: 'nav.mgmt',
   pdicts: 'nav.platform_dicts',
   l10n: 'nav.l10n',
   kbadm: 'nav.kb_content',

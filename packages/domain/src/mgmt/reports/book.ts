@@ -11,7 +11,7 @@ import type { RecurMove, RecurRule } from './schedule';
  */
 
 /** Группа строки движения денег: оплаты клиентов, виды движений и `exp:<статья>` (прототип `maLedger`). */
-export type LedgerGroup = string;
+type LedgerGroup = string;
 
 /** Ссылка строки на запись, из которой она сложилась. */
 export interface BookRef {

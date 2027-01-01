@@ -20,6 +20,10 @@ import { contractorsModule } from './modules/contractors';
 import { homeModule } from './modules/home';
 import { VIDEO_COVER_UPLOAD_PATH, kbModule } from './modules/kb';
 import { kpiModule } from './modules/kpi';
+import { mgmtMoneyModule } from './modules/mgmt/money';
+import { mgmtPayrollModule } from './modules/mgmt/payroll';
+import { mgmtClosingModule } from './modules/mgmt/closing';
+import { mgmtReportsModule } from './modules/mgmt/reports';
 import { leadsModule } from './modules/leads';
 import { KPI_IMPORT_UPLOAD_PATHS } from './modules/kpi/import';
 import { l10nModule } from './modules/l10n';
@@ -142,6 +146,10 @@ export function createApp(deps: ApiDeps) {
     .route('/', feesModule(deps))
     .route('/', financeModule(deps))
     .route('/', projectsModule(deps))
+    .route('/', mgmtMoneyModule(deps))
+    .route('/', mgmtPayrollModule(deps))
+    .route('/', mgmtClosingModule(deps))
+    .route('/', mgmtReportsModule(deps))
     .route('/', kpiModule(deps))
     .route('/', filesModule(deps))
     .route('/', datamartModule(deps))

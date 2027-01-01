@@ -509,7 +509,7 @@ export async function saveFirmPlan(
       },
     });
   await writeHistory(tx, {
-    entity: 'firm_plan',
+    entity: 'firm_settings',
     entityId: orgId,
     action: 'update',
     changes: [
