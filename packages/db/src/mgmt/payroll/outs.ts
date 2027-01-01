@@ -29,7 +29,7 @@ import {
   me,
   notFound,
   openPayroll,
-  payAccountOf,
+  payoutAccountOf,
   payAccounts,
   payHistory,
   personKey,
@@ -281,7 +281,7 @@ export async function editPayList(
         : payAdvanceSum(payTermAt(personOf(book, r.personId).terms, month), percent) || r.amount,
     }));
   }
-  if (edit.account) Object.assign(set, await payAccountOf(tx, edit.account, names));
+  if (edit.account) Object.assign(set, await payoutAccountOf(tx, edit.account, names));
   if (edit.paidOn) {
     if (edit.paidOn > ctx.today) throw new PayrollError('pay_date_future', 400, 'paidOn');
     set.paidOn = edit.paidOn;
@@ -357,7 +357,7 @@ export async function payPayList(
   await assertPayDate(tx, book, input.paidOn, 'paidOn');
   if (l.kind === 'adv' && book.sheet(l.month)?.status === 'ok')
     throw new PayrollError('pay_list_approved', 409, undefined, { month: monthLabel(l.month) });
-  const account = await payAccountOf(tx, input.account, names);
+  const account = await payoutAccountOf(tx, input.account, names);
   for (const r of input.rows) {
     if (listOut(book, id, r.personId)) throw new PayrollError('pay_list_changed', 409);
     if (r.amount <= 0) throw new PayrollError('pay_amount_required', 400, r.personId);
@@ -481,7 +481,7 @@ export async function payPayrollTax(
     throw new PayrollError('pay_tax_over', 400, 'amount', { amount: formatSomWithUnit(due.left) });
   if (input.paidOn > ctx.today) throw new PayrollError('pay_date_future', 400, 'paidOn');
   await assertPayDate(tx, book, input.paidOn, 'paidOn');
-  const account = await payAccountOf(tx, input.account, names);
+  const account = await payoutAccountOf(tx, input.account, names);
   const [row] = await tx
     .insert(payTaxPayments)
     .values({

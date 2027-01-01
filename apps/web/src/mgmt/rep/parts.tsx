@@ -1,7 +1,7 @@
 'use client';
 
 import { sumOf, type YearMonth } from '@buhuchet/domain';
-import { Box, buttonClass, Icon, Note, type IconName } from '@buhuchet/ui';
+import { Box, buttonClass, Note } from '@buhuchet/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../l10n/provider';

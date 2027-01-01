@@ -22,7 +22,8 @@ export const whole = (v: number) => {
   return `${v < 0 && n ? '−' : ''}${formatSom(n, 'auto')}`;
 };
 /** «+35 000» и «−35 000» (прототип `maSg`). */
-export const signed = (v: number, dir: 1 | -1) => `${dir > 0 ? '+' : '−'}${whole(Math.abs(v))}`;
+export const signed = (v: number, dir: 1 | -1) =>
+  v ? `${dir > 0 ? '+' : '−'}${whole(Math.abs(v))}` : '0';
 /** Деньги в таблице: «1 250,50». */
 export const money = (v: number) => (v < 0 ? `−${formatSom(-v)}` : formatSom(v));
 /** «−1 250,50» или «1 250,50». */

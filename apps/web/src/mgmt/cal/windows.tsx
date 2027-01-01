@@ -90,13 +90,17 @@ export function useMgmtOpen(): {
   };
   const payRecurring = (p: Extract<MgmtPay, { kind: 'recurring' }>) => {
     const pre = {
-      amount: p.estimated ? null : p.amount,
-      account: p.account,
+      amount: p.estimated ? undefined : p.amount,
+      account: p.account ?? undefined,
       note: p.note,
       recurring: { id: p.id, key: p.key },
     };
     if (p.move) return money.move(p.move, pre);
-    money.expense({ ...pre, categoryId: p.categoryId, supplierId: p.supplierId });
+    money.expense({
+      ...pre,
+      categoryId: p.categoryId ?? undefined,
+      supplierId: p.supplierId ?? undefined,
+    });
   };
   const pay = (row: PayRow) => {
     const p = row.pay;

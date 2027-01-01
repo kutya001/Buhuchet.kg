@@ -14,6 +14,7 @@ import {
   recurMonthChoices,
   recurPreview,
   recurProblems,
+  type FirmMoveKind,
   type RecurFreq,
   type RecurMove,
   type RecurProblem,
@@ -47,7 +48,8 @@ export interface RecurringPreset {
   dir?: 'in' | 'out';
   amount?: number | null;
   categoryId?: string | null;
-  moveKind?: RecurMove | null;
+  /** Перевод между своими счетами не планируют: он придёт как пустой вид. */
+  moveKind?: FirmMoveKind | null;
   supplierId?: string | null;
   account?: string | null;
   date?: string;
@@ -110,13 +112,14 @@ function draftOf(form: MgmtRecurringForm, pre: RecurringPreset | undefined): Dra
   return {
     dir,
     sum: sumText(pre?.amount),
-    what: pre?.moveKind
-      ? `m:${pre.moveKind}`
-      : pre?.categoryId
-        ? `c:${pre.categoryId}`
-        : dir === 'in'
-          ? 'm:inc'
-          : '',
+    what:
+      pre?.moveKind && pre.moveKind !== 'tr'
+        ? `m:${pre.moveKind}`
+        : pre?.categoryId
+          ? `c:${pre.categoryId}`
+          : dir === 'in'
+            ? 'm:inc'
+            : '',
     estimated: false,
     freq: 'm',
     day: String(Number(date.slice(8))),
@@ -356,7 +359,7 @@ function RecurringForm({
             label={t('mar.rec.f.estimated')}
             data-rec-estimated=""
           >
-            {t('mar.rec.f.estimated_hint')}
+            <Hint>{t('mar.rec.f.estimated_hint')}</Hint>
           </CheckRow>
           <FormGrid>
             <Field id={`${fid}-freq`} label={t('mar.rec.f.freq')} required>

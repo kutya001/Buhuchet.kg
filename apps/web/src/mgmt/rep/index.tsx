@@ -86,7 +86,7 @@ export function MgmtRep() {
 
   return (
     <div data-mgmt-rep={report} className="flex min-w-0 flex-col gap-3.5">
-      <div className="min-w-0 max-md:overflow-x-auto">
+      <div className="min-w-0 max-md:overflow-x-auto max-md:[&_button]:whitespace-nowrap">
         <Segments
           label={t('mar.rep.tabs')}
           value={report}
