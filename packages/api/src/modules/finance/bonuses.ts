@@ -1,3 +1,4 @@
+import { paymentAccount } from '../mgmt/money/pay-account';
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   bonusBalanceRows,
@@ -482,10 +483,17 @@ export function bonusOutHandler(deps: ApiDeps): RouteHandler<typeof bonusOutRout
   return async (c) => {
     const { id } = c.req.valid('param');
     const input = c.req.valid('json');
-    const saved = await inBonuses(deps, c, (tx) =>
+    const texts = await serverTexts(deps);
+    const saved = await inBonuses(deps, c, async (tx, _see, features) =>
       writeOffBonus(
         tx,
-        { employeeId: id, amount: input.amount, date: input.date, note: input.note },
+        {
+          employeeId: id,
+          amount: input.amount,
+          date: input.date,
+          note: input.note,
+          account: await paymentAccount(tx, features, input.account, texts),
+        },
         { today: todayOf(deps) },
       ),
     );

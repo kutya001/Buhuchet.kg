@@ -1,43 +1,53 @@
-import type { IsoDate } from '../common/dates';
 import type { YearMonth } from '../common/months';
-import type { FirmAccountRef, FirmMoveKind } from './constants';
+import type { FirmMoney } from './money/ledger';
 
 /*
  * Договорённости потоков «Учёта» (карточка этапа 0, «Общая основа», пункт 6): типы, по которым потоки читают
  * данные друг друга. Деньги — тыйыны, приход со знаком «+», расход со знаком «−».
  */
 
-/**
- * Группа строки денег (прототип `maLedger`, `g`): обслуживание, услуги, проекты, движения, которые не расход, и
- * расход — `exp:<id или код статьи>` (`exp:pay`, `exp:intern`, `exp:paytax`, `exp:bonus`, `exp:bank`).
- */
-export type LedgerGroup = 'fee' | 'svc' | 'proj' | FirmMoveKind | `exp:${string}`;
+export const LEDGER_KINDS = [
+  'fee',
+  'svc',
+  'proj',
+  'expense',
+  'move',
+  'out',
+  'tax',
+  'bonus',
+] as const;
+export type LedgerKind = (typeof LEDGER_KINDS)[number];
 
-/** Запись, из которой взята строка денег. */
-export type LedgerRefKind =
-  | 'fee_payment'
-  | 'one_off_service_payment'
-  | 'project_payment'
-  | 'firm_expense_payment'
-  | 'firm_move'
-  | 'pay_out'
-  | 'pay_tax_payment'
-  | 'bonus_writeoff';
+/** Запись, из которой получилась строка. */
+export interface LedgerRef {
+  kind: LedgerKind;
+  /** Оплата услуги или проекта, расход, движение, выплата, налог, бонус; у выплат без имён — null. */
+  id: string | null;
+  contractorId: string | null;
+  supplierId: string | null;
+  /** Кому выплачено — только с `payView`. */
+  personId: string | null;
+}
 
-export interface LedgerRow {
-  date: IsoDate;
-  /** Счёт; null — «Без счёта» (старые записи). */
-  account: FirmAccountRef | null;
-  sum: number;
-  group: LedgerGroup;
+export interface LedgerRow extends FirmMoney {
+  /** Ключ строки: у перевода и стажёрских своя строка на ту же запись. */
+  id: string;
+  accountName: string;
+  /** «За что»: обслуживание, статья, вид движения — словами. */
+  groupName: string;
+  /** Служебный код статьи (`pay`, `paytax`, `intern`, `bonus`, `bank`) — у расходов; иначе null. */
+  categoryCode: string | null;
   title: string;
-  ref: {
-    kind: LedgerRefKind;
-    /** null — строка собрана из нескольких выплат: без «Видеть зарплату всех» имён в ней нет. */
-    id: string | null;
-    contractorId?: string | null;
-    expenseId?: string | null;
-  };
+  /** Контрагент, поставщик или сотрудник; имя сотрудника — только с `payView`. */
+  party: string;
+  ref: LedgerRef;
+  /** За какой месяц — у расходов, выплат и налога. */
+  month: YearMonth | null;
+  /** У перевода: счёт второй стороны. */
+  otherAccount: string | null;
+  otherAccountName: string | null;
+  createdAt: string;
+  createdBy: string | null;
 }
 
 /** Итоги зарплаты месяца без имён (`payTotals`): виден с «Видеть деньги и отчёты фирмы». */

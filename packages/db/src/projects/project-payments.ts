@@ -1,3 +1,5 @@
+import { accountRef, accountRefOf, lastProjectAccount } from '../mgmt/money/pay-account';
+import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import {
   auditActorName,
   formatSomWithUnit,
@@ -67,6 +69,8 @@ export interface ProjectPaymentInput {
   note: string;
   /** Ключ повтора от окна (аудит 06.12, Н-82): повтор с ним отвечает первой записью. */
   requestKey?: string | null;
+  /** «Куда поступили» — при включённом «Управленческом учёте»; у возврата — счёт последней оплаты. */
+  account?: FirmAccountColumns;
 }
 
 /**
@@ -95,15 +99,28 @@ export async function addProjectPayment(
         amount: projectPayments.amount,
         date: projectPayments.paidOn,
         note: projectPayments.note,
+        account: accountRef(projectPayments),
       })
       .from(projectPayments)
       .where(eq(projectPayments.requestKey, input.requestKey));
     if (found) {
-      const body = (x: { owner: string; amount: number; date: string; note: string }) =>
-        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+      const body = (x: {
+        owner: string;
+        amount: number;
+        date: string;
+        note: string;
+        account: string;
+      }) =>
+        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX), x.account]);
       return replayed(
         { ...found, body: body({ ...found, amount: Number(found.amount) }) },
-        body({ owner: project.id, amount: input.amount, date: input.date, note: input.note }),
+        body({
+          owner: project.id,
+          amount: input.amount,
+          date: input.date,
+          note: input.note,
+          account: accountRefOf(input.account),
+        }),
       )!;
     }
   }
@@ -117,6 +134,7 @@ export async function addProjectPayment(
   const [row] = await tx
     .insert(projectPayments)
     .values({
+      ...input.account,
       projectId: project.id,
       movedFromId: ctx.movedFromId ?? null,
       amount: input.amount,
@@ -135,6 +153,9 @@ export async function addProjectPayment(
       { field: 'amount', to: input.amount },
       { field: 'paidOn', to: input.date },
       ...(note ? [{ field: 'note', to: note }] : []),
+      ...(input.account?.accountKind
+        ? [{ field: 'paymentAccount', to: input.account.accountLabel || input.account.accountKind }]
+        : []),
     ],
     contractorId: contractor.id,
   });
@@ -207,6 +228,7 @@ export async function addProjectRefund(
   const [row] = await tx
     .insert(projectPayments)
     .values({
+      ...(await lastProjectAccount(tx, project.id)),
       projectId: project.id,
       back: true,
       amount: input.amount,

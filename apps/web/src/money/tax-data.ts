@@ -6,6 +6,7 @@ import { useCallback } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import { pickedFilesProblem, uploadFile } from '../files/files-data';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
+import { refreshMgmt } from '../mgmt/money-data';
 import { useReportsRefresh } from '../reports/reports-data';
 
 /**
@@ -72,6 +73,8 @@ export function useMoneyRefresh() {
     reports();
     void client.invalidateQueries({ queryKey: ['contractors'] });
     void client.invalidateQueries({ queryKey: ['files'] });
+    // Деньги клиента за услуги — это и деньги фирмы: остатки и «Операции» «Учёта».
+    refreshMgmt(client);
   }, [client, reports]);
 }
 
@@ -90,7 +93,8 @@ export async function uploadMoneyFiles(
       | 'money_operation'
       | 'one_off_service'
       | 'one_off_service_payment'
-      | 'project_payment';
+      | 'project_payment'
+      | 'firm_expense';
     id: string;
   },
   picked: readonly File[],

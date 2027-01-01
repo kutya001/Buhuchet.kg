@@ -1,4 +1,87 @@
 import type { UiTextDefault } from './texts';
 
-/** Тексты «Учёта»: платёжный календарь, долги, отчёты (поток 4). Раздел «Локализации» — «Учёт». */
-export const MGMT_REPORTS_TEXTS = {} as const satisfies Record<string, UiTextDefault>;
+const S = 'Учёт: календарь, долги, отчёты';
+
+/**
+ * Тексты «Платёжного календаря», «Долгов» и «Отчётов» модуля «Учёт» (доработки 01.01.2027, И4, И5, М1–М7;
+ * прототип v229 modules/mgmt-plan.js, mgmt-main.js, mgmt-rep.js).
+ */
+export const MGMT_REPORTS_TEXTS = {
+  // Виды строк
+  'mar.g.fee': { ru: 'Обслуживание', section: S },
+  'mar.g.svc': { ru: 'Разовые услуги', section: S },
+  'mar.g.proj': { ru: 'Проекты', section: S },
+  'mar.g.proj_paid': { ru: 'Проекты, по оплатам', section: S },
+  'mar.mv.tr': { ru: 'Перевод между счетами', section: S },
+  'mar.mv.own_in': { ru: 'Вложил владелец', section: S },
+  'mar.mv.own_out': { ru: 'Забрал владелец', section: S },
+  'mar.mv.loan_in': { ru: 'Займ получен', section: S },
+  'mar.mv.loan_out': { ru: 'Займ возвращён', section: S },
+  'mar.mv.inc': { ru: 'Прочий доход', section: S },
+  'mar.other': { ru: 'Прочее', section: S },
+  'mar.for_month': { ru: 'за {month}', section: S },
+  'mar.estimate': { ru: 'примерно', section: S },
+  'mar.move_fee': { ru: 'Комиссия за перевод', section: S },
+  // Зарплата, взносы и налог в календаре
+  'mar.pay.title': { ru: 'Зарплата за {month}', section: S },
+  'mar.pay.approved': { ru: 'по утверждённой ведомости', section: S },
+  'mar.pay.estimate': { ru: 'примерно: ведомость ещё не утверждена', section: S },
+  'mar.paytax.soc': { ru: 'Взносы в Соцфонд за {month}', section: S },
+  'mar.paytax.tax': { ru: 'Подоходный налог за {month}', section: S },
+  'mar.paytax.soc_note': { ru: 'взносы', section: S },
+  'mar.paytax.tax_note': { ru: 'налог', section: S },
+  'mar.paytax.after_pay': { ru: 'когда выплатите зарплату', section: S },
+  // Прибыль
+  'mar.profit.pay': { ru: 'Зарплата по ведомости', section: S },
+  'mar.profit.pay_sum': { ru: 'Зарплата, одной суммой', section: S },
+  'mar.profit.intern': { ru: 'Стажёрские по ведомости', section: S },
+  'mar.profit.paytax': { ru: 'Взносы и налог за счёт фирмы', section: S },
+  // Долги
+  'mar.debt.staff': { ru: 'Сотрудники, одной суммой', section: S },
+  'mar.debt.no_supplier': { ru: 'Без поставщика', section: S },
+  'mar.debt.socfund': { ru: 'Соцфонд', section: S },
+  'mar.debt.tax_office': { ru: 'Налоговая служба', section: S },
+  'mar.debt.fee_adv_note': { ru: 'заплатил вперёд за обслуживание', section: S },
+  'mar.debt.sup_adv_note': { ru: 'заплатили вперёд', section: S },
+  'mar.debt.expense_note': { ru: '{category}, {month}', section: S },
+  'mar.debt.before_start': { ru: 'до начала учёта', section: S },
+  'mar.debt.bonus_note': { ru: 'накоплено, не выдано', section: S },
+  'mar.debt.loan_note': { ru: 'получено минус возвращено', section: S },
+  'mar.debt.k.fee': { ru: 'Обслуживание', section: S },
+  'mar.debt.k.svc': { ru: 'Разовые услуги', section: S },
+  'mar.debt.k.proj': { ru: 'Проекты', section: S },
+  'mar.debt.k.sup_adv': { ru: 'Аванс поставщику', section: S },
+  'mar.debt.k.tax_over': { ru: 'Переплата налога и взносов', section: S },
+  'mar.debt.k.pay_over': { ru: 'Выдано лишнего', section: S },
+  'mar.debt.k.sup': { ru: 'Поставщики', section: S },
+  'mar.debt.k.pay': { ru: 'Зарплата', section: S },
+  'mar.debt.k.paytax': { ru: 'Налог и взносы с зарплаты', section: S },
+  'mar.debt.k.bonus': { ru: 'Бонусы', section: S },
+  'mar.debt.k.fee_adv': { ru: 'Аванс клиента', section: S },
+  'mar.debt.k.loan': { ru: 'Займы', section: S },
+  // Дополнительные столбцы таблиц «Учёта» (О7): сначала скрыты
+  'mac.c_inn': { ru: 'ИНН контрагента', section: S },
+  'mac.c_ph': { ru: 'Телефон контрагента', section: S },
+  'mac.c_resp': { ru: 'Ответственный', section: S },
+  'mac.c_form': { ru: 'Форма', section: S },
+  'mac.c_reg': { ru: 'Налоговый режим', section: S },
+  'mac.c_ctr': { ru: 'Договор', section: S },
+  'mac.c_cont': { ru: 'Контактное лицо', section: S },
+  'mac.c_from': { ru: 'На обслуживании с', section: S },
+  'mac.c_last': { ru: 'Последняя оплата', section: S },
+  'mac.s_inn': { ru: 'ИНН поставщика', section: S },
+  'mac.s_ph': { ru: 'Телефон поставщика', section: S },
+  'mac.s_rq': { ru: 'Реквизиты поставщика', section: S },
+  'mac.s_last': { ru: 'Последняя оплата поставщику', section: S },
+  'mac.s_adv': { ru: 'Ваш аванс', section: S },
+  'mac.e_post': { ru: 'Должность', section: S },
+  'mac.e_role': { ru: 'Роль в платформе', section: S },
+  'mac.e_kind': { ru: 'Вид договора', section: S },
+  'mac.e_ph': { ru: 'Телефон сотрудника', section: S },
+  'mac.e_rq': { ru: 'Куда платить', section: S },
+  'mac.no_login': { ru: 'Без входа', section: S },
+  'mac.kind.td': { ru: 'Трудовой договор', section: S },
+  'mac.kind.sov': { ru: 'Совместитель', section: S },
+  'mac.kind.ip': { ru: 'ИП или патент, без удержаний', section: S },
+  'mac.kind.st': { ru: 'Стажёр, без налога и взносов', section: S },
+} as const satisfies Record<string, UiTextDefault>;
