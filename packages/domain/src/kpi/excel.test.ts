@@ -350,6 +350,20 @@ describe('(v80) загрузка шаблона «строка — контра�
     expect(importFileMonths(head)).toEqual(['2026-08', '2026-09']);
   });
 
+  it('закрытый месяц: закрытое значение из файла не записывается, строка — в ошибках', () => {
+    const one = (sum: number, locked: (c: string, i: string, m: string) => boolean) =>
+      planImport([[...head.slice(0, 5)], ['03744097401851', 'ОсОО «Укс»', 'Выручка', null, sum]], {
+        ...lookup,
+        locked,
+      });
+    const free = one(777, () => false);
+    expect(free.errors).toEqual([]);
+    const { contractorId, indicatorId, month } = free.added[0]!;
+    const shut = one(777, (c, i, m) => c === contractorId && i === indicatorId && m === month);
+    expect(shut.added).toEqual([]);
+    expect(shut.errors).toMatchObject([{ ref: 'E2', problem: 'month_closed', contractorId }]);
+  });
+
   it('ошибки: заголовок — не месяц, неизвестный показатель в строке (вся строка), в архиве, не ведётся', () => {
     const p = planImport(
       [

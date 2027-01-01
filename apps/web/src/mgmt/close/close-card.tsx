@@ -33,6 +33,7 @@ import { useErrorText, useFailText, useT } from '../../l10n/provider';
 import { useKpiEntry } from '../../kpi/kpi-entry';
 import { useReportActions } from '../../reports/report-actions';
 import { tabHref } from '../../shell/modules';
+import { tabSubStore } from '../../shell/tab-sub';
 import { useTaskActions } from '../../tasks/task-actions';
 import { setCalendar } from '../cal/data';
 import { firmAccountQuery } from '../money-data';
@@ -133,10 +134,8 @@ export function ClosingCardDialog({
         ?.scrollIntoView({ block: 'nearest' }),
     );
   };
-  const go = (to: string) => {
-    onClose();
-    router.push(tabHref('ma', to));
-  };
+  // Окно закрывается самим переходом: `onClose()` снял бы запись окна через «Назад» и отменил бы переход.
+  const go = (to: string) => router.replace(tabHref('ma', to));
 
   const reconcile = (key: string) =>
     void client
@@ -160,7 +159,12 @@ export function ClosingCardDialog({
         return d.can.pay
           ? {
               label: t(c.sheet === 'none' ? 'mac.go.pay' : 'mac.go.sheet'),
-              run: () => (c.sheet === 'none' ? go('pay') : pay.sheet(d.month)),
+              run: () => {
+                if (c.sheet !== 'none') return pay.sheet(d.month);
+                // Документа ещё нет — сразу раздел «Документы», а не «Обзор» (прототип `S.maPay='docs'`).
+                tabSubStore.set('ma', 'pay', 'docs');
+                go('pay');
+              },
             }
           : null;
       case 'task':
@@ -180,7 +184,7 @@ export function ClosingCardDialog({
         return {
           label: t('mac.go.calendar'),
           run: () => {
-            setCalendar({ month: d.month, day: '' });
+            setCalendar({ view: 'm', month: d.month, day: '' });
             go('cal');
           },
         };

@@ -36,7 +36,13 @@ import {
   type LockedServicePayment,
 } from '../contractors/one-off-services';
 import { everServed } from '../contractors/service-periods';
-import { createFeePayment, feeDebtTable, feeSubject, receiptFeeRows } from '../fees/fees';
+import {
+  createFeePayment,
+  feeDebtTable,
+  feeSubject,
+  receiptFeeParts,
+  receiptFeeRows,
+} from '../fees/fees';
 import { writeHistory } from '../history';
 import {
   createReceipt,
@@ -240,8 +246,14 @@ export async function moveBlock(
   if (s.deleted) return block('op_deleted');
   if (s.back) return block('op_move_kind');
   if (await monthClosed(tx, s.date)) return block('op_move_month');
-  if ((await monthLock(tx)).shut(s.kind === 'in' ? 'fin' : 'fee', s.date))
+  const lock = await monthLock(tx);
+  // Поступление переносится вместе со своей частью платы: закрыт любой из двух разделов — не переносится.
+  if (
+    lock.shut('fee', s.date) &&
+    (s.kind !== 'in' || (await receiptFeeParts(tx, s.locked.op.id)).length)
+  )
     return block('op_move_month');
+  if (s.kind === 'in' && lock.shut('fin', s.date)) return block('op_move_month');
   if (s.kind === 'fee' && s.locked.payment.operationId) return receiptPart(tx, s.locked);
   if (s.kind === 'in') {
     const spent = await receiptBlock(tx, s.locked, ctx.t);

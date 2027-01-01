@@ -419,7 +419,15 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
         { ...act(), texts },
       ),
     );
-    expect(res).toEqual({ done: 1, skippedFile: 0, skipped: 0, skippedPay: 1, skippedSum: 0 });
+    expect(res).toEqual({
+      done: 1,
+      skippedFile: 0,
+      skipped: 0,
+      skippedPay: 1,
+      skippedSum: 0,
+      skippedShut: 0,
+      skippedShut: 0,
+    });
     expect(await reportOf(cpOrg, 'nds', '2026-08-01')).toMatchObject({
       status: aug.status,
       amount: som(1_200),
@@ -468,6 +476,7 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
       skipped: 0,
       skippedPay: 0,
       skippedSum: 1,
+      skippedShut: 0,
     });
     // Пропущенный не меняется: ни статуса, ни версии, ни истории.
     expect(await reportOf(cpOrg, 'soc', '2026-09-01')).toMatchObject({
@@ -477,7 +486,7 @@ describe.skipIf(!databaseAvailable())('Деньги по отчётам: пос�
     });
     expect(await inA((tx) => readHistory(tx, 'report', sep.id))).toEqual([]);
     // Сумма из таблицы окна — 0: нулевой отчёт сдаётся сразу.
-    expect(await many(0)).toMatchObject({ done: 1, skippedSum: 0 });
+    expect(await many(0)).toMatchObject({ done: 1, skippedSum: 0, skippedShut: 0, skippedShut: 0 });
     expect(await reportOf(cpOrg, 'soc', '2026-09-01')).toMatchObject({
       status: 'submitted',
       amount: 0,

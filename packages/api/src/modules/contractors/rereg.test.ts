@@ -482,4 +482,30 @@ describe.skipIf(!databaseAvailable())('Контрагент: перерегис�
         .where(and(eq(contractors.id, other.id), ne(contractors.serviceStatus, 'archived'))),
     ).toHaveLength(1);
   });
+
+  it('закрытый месяц «Учёта»: закрыть старую карточку закрытым месяцем нельзя, следующим — можно', async () => {
+    const ip = await old();
+    const orgId = f.a.orgId;
+    const db = f.t.admin.db;
+    await db
+      .update(schema.orgSettings)
+      .set({ features: sql`${schema.orgSettings.features} || '{"mgmt":true}'::jsonb` })
+      .where(eq(schema.orgSettings.orgId, orgId));
+    await db.insert(schema.firmSettings).values({ orgId, since: '2026-08-01' });
+    await db.insert(schema.monthClosings).values({
+      orgId,
+      month: '2026-09-01',
+      status: 'closed',
+      closedAt: new Date('2026-10-05T04:00:00Z'),
+      closedBy: f.a.ownerUserId,
+      totals: {} as never,
+    });
+    const why = { rereg: { reason: 'Узнали позже' } };
+    expect(await refused(await create(renewed(ip.id, '2026-10', '2026-08', why)))).toMatchObject({
+      status: 409,
+      code: 'mgmt_month_closed',
+    });
+    expect((await card(ip.id)).serviceStatus).toBe('active');
+    await rereg(ip.id, '2026-10', '2026-09', why);
+  });
 });

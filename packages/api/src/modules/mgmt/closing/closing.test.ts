@@ -443,7 +443,7 @@ describe.skipIf(!databaseAvailable())('Закрытие месяца: метод
   it('закрытые месяцы для кнопок других экранов: любому сотруднику, без цифр, только своей организации', async () => {
     const months = async (cookie: string) =>
       (await read(MgmtClosedMonths, call('GET', '/months', cookie))).months;
-    expect((await call('GET', '/months', undefined)).status).toBe(401);
+    expect((await apiRequest(f.app, 'GET', '/api/mgmt/closings/months')).status).toBe(401);
     expect(await months(acc)).toEqual([]);
     const d = await closed();
     expect(await months(acc)).toEqual([{ month: '2026-09', open: [] }]);
