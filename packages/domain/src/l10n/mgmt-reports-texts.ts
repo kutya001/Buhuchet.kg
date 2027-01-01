@@ -1,6 +1,8 @@
+import { MGMT_PLAN_MESSAGES } from '../mgmt/reports/refusals';
 import type { UiTextDefault } from './texts';
 
 const S = 'Учёт: календарь, долги, отчёты';
+const E = 'Ошибки';
 
 /**
  * Тексты «Платёжного календаря», «Долгов» и «Отчётов» модуля «Учёт» (доработки 01.01.2027, И4, И5, М1–М7;
@@ -84,4 +86,20 @@ export const MGMT_REPORTS_TEXTS = {
   'mac.kind.sov': { ru: 'Совместитель', section: S },
   'mac.kind.ip': { ru: 'ИП или патент, без удержаний', section: S },
   'mac.kind.st': { ru: 'Стажёр, без налога и взносов', section: S },
+  'err.mgmt_plan_amount_required': { ru: MGMT_PLAN_MESSAGES.amount_required, section: E },
+  'err.mgmt_plan_what_required': { ru: MGMT_PLAN_MESSAGES.what_required, section: E },
+  'err.mgmt_plan_day_range': { ru: MGMT_PLAN_MESSAGES.day_range, section: E },
+  'err.mgmt_plan_month_required': { ru: MGMT_PLAN_MESSAGES.month_required, section: E },
+  'err.mgmt_plan_date_required': { ru: MGMT_PLAN_MESSAGES.date_required, section: E },
+  'err.mgmt_plan_before_start': { ru: MGMT_PLAN_MESSAGES.before_start, section: E },
+  'err.mgmt_plan_until_before': { ru: MGMT_PLAN_MESSAGES.until_before, section: E },
+  'err.mgmt_plan_category': { ru: MGMT_PLAN_MESSAGES.category, section: E },
+  'err.mgmt_plan_supplier': { ru: MGMT_PLAN_MESSAGES.supplier, section: E },
+  'err.mgmt_plan_account': { ru: MGMT_PLAN_MESSAGES.account, section: E },
+  'err.mgmt_plan_limit': { ru: MGMT_PLAN_MESSAGES.limit, section: E },
+  'err.mgmt_plan_time': { ru: MGMT_PLAN_MESSAGES.time, section: E },
+  'err.mgmt_plan_paid': { ru: MGMT_PLAN_MESSAGES.paid, section: E },
+  'err.mgmt_plan_link': { ru: MGMT_PLAN_MESSAGES.link, section: E },
+  'err.mgmt_plan_changed': { ru: MGMT_PLAN_MESSAGES.changed, section: E },
+  'err.mgmt_plan_past': { ru: MGMT_PLAN_MESSAGES.past, section: E },
 } as const satisfies Record<string, UiTextDefault>;
