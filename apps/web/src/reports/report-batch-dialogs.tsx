@@ -94,7 +94,12 @@ export function ReportBatchSubmitDialog({
   open,
   onClose,
   onDone,
-}: BatchProps & { payFirst: boolean }) {
+  shutWhy,
+}: BatchProps & {
+  payFirst: boolean;
+  /** Почему отчёт закрытого месяца не сдать (версия 229, Н6): строка остаётся с причиной и пропускается. */
+  shutWhy: (r: ReportRow) => string;
+}) {
   const t = useT();
   const toast = useToast();
   const errorText = useErrorText();
@@ -110,15 +115,19 @@ export function ReportBatchSubmitDialog({
   // Сумму «Нет суммы» можно вписать в таблице (прототип v190 subNoSum, subNeedPay).
   const mark = (r: ReportRow) => batchRowMark(r, { confirmOn, filesOn, payFirst });
   const needFile = (r: ReportRow) => mark(r) === 'file';
-  const skip = rows.filter(needFile).length;
+  const closed = (r: ReportRow) => !!shutWhy(r);
+  const skip = rows.filter((r) => needFile(r) && !closed(r)).length;
+  const shut = rows.filter(closed);
   const needSum = (r: ReportRow) => mark(r) === 'sum';
   const needPay = (r: ReportRow) => mark(r) === 'pay';
-  const noSum = rows.filter(needSum).length;
-  const unpaid = rows.filter(needPay).length;
+  const noSum = rows.filter((r) => needSum(r) && !closed(r)).length;
+  const unpaid = rows.filter((r) => needPay(r) && !closed(r)).length;
 
   const submit = async () => {
     if (!date || date > todayBishkek()) return setDateError(t('err.submit_date_invalid'));
-    const go = rows.filter((r) => !needFile(r));
+    const go = rows.filter((r) => !needFile(r) && !closed(r));
+    if (!go.length && shut.length)
+      return void toast(shutWhy(shut[0]!), { bad: true, icon: 'lock' });
     if (!go.length)
       return void toast(t('report.submit.all_need_file'), { bad: true, icon: 'alert' });
     const items = go.map((r) => {
@@ -141,8 +150,8 @@ export function ReportBatchSubmitDialog({
     if (!out?.success) return void toast(t('err.unknown'), { bad: true });
     onDone();
     onClose();
-    const { done, skippedFile, skippedPay, skippedSum } = out.data;
-    const missed = skippedFile + skip;
+    const { done, skipped, skippedFile, skippedPay, skippedSum } = out.data;
+    const missed = skippedFile + skip + shut.length + skipped;
     if (!done)
       return void toast(t(batchNoneKey(missed, skippedSum, skippedPay)), {
         bad: true,
@@ -205,6 +214,11 @@ export function ReportBatchSubmitDialog({
             })}
           </Note>
         ) : null}
+        {shut.length ? (
+          <Note tone="warn" icon="lock">
+            {t('report.submit.shut_note', { n: shut.length, why: shutWhy(shut[0]!) })}
+          </Note>
+        ) : null}
         {skip ? <Note tone="warn">{t('report.submit.need_file_note', { n: skip })}</Note> : null}
         <MiniTable
           label={t('report.submit.title_many', { n: rows.length })}
@@ -222,7 +236,11 @@ export function ReportBatchSubmitDialog({
               report: (
                 <span className="inline-flex flex-wrap items-center gap-1">
                   {r.type.shortName}
-                  {needPay(r) ? (
+                  {closed(r) ? (
+                    <Pill tone="warn" size="sm" icon="lock">
+                      {t('report.bulk.why_shut')}
+                    </Pill>
+                  ) : needPay(r) ? (
                     <Pill tone="warn" size="sm" icon="lock">
                       {t('report.pay_first.pill')}
                     </Pill>
@@ -231,7 +249,7 @@ export function ReportBatchSubmitDialog({
                       {t('report.pay_first.no_sum_pill')}
                     </Pill>
                   ) : null}
-                  {needFile(r) ? (
+                  {needFile(r) && !closed(r) ? (
                     <Pill tone="warn" size="sm" icon="clip">
                       {t('report.submit.need_file_pill')}
                     </Pill>
@@ -239,7 +257,9 @@ export function ReportBatchSubmitDialog({
                 </span>
               ),
               period: r.periodLabel,
-              amount: needFile(r) ? (
+              amount: closed(r) ? (
+                <span className="text-faint">{r.amount === null ? '—' : formatSom(r.amount)}</span>
+              ) : needFile(r) ? (
                 <span className="text-faint">{t('report.submit.from_card')}</span>
               ) : reportHasAmount(r.act) ? (
                 <input

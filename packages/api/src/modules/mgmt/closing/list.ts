@@ -6,6 +6,9 @@ import {
   computedList,
   listClosings,
   monthStats,
+  orgMenuSettings,
+  readClosedMonths,
+  withOrgContext,
   type ComputedColumn,
   type ListTexts,
 } from '@buhuchet/db';
@@ -18,6 +21,7 @@ import {
   type MonthSection,
 } from '@buhuchet/domain';
 import {
+  MgmtClosedMonths,
   ClosingList,
   ClosingSummary,
   ListExportParams,
@@ -35,10 +39,11 @@ import {
   xlsxContent,
   xlsxResponse,
 } from '../../../lists/export';
-import { requirePermission } from '../../../middleware/access';
+import { orgContextOf, requirePermission } from '../../../middleware/access';
 import { serverTexts } from '../../l10n/texts';
 import {
   clientMoneySeen,
+  error,
   inClosing,
   json,
   off,
@@ -251,6 +256,40 @@ export function exportClosingsHandler(
       );
       return xlsxResponse(c, { title: t('tab.ma.close'), today: deps.clock.now(), t, ...out });
     });
+  };
+}
+
+export const closedMonthsRoute = createRoute({
+  method: 'get',
+  path: '/mgmt/closings/months',
+  tags: ['mgmt'],
+  summary:
+    'Какие месяцы закрыты и какие разделы в них открыты: причина у кнопок отчётов, задач и показателей',
+  responses: {
+    200: {
+      description: 'Без цифр, любому сотруднику; «Управленческий учёт» выключен — пусто',
+      content: json(MgmtClosedMonths),
+    },
+    401: unauthorized,
+    403: { description: 'Не сотрудник организации', content: error },
+  },
+});
+export function closedMonthsHandler(deps: ApiDeps): RouteHandler<typeof closedMonthsRoute, AppEnv> {
+  return async (c) => {
+    const org = orgContextOf(c);
+    const months = await withOrgContext(deps.db, org, async (tx) => {
+      const { features } = await orgMenuSettings(tx, org.orgId);
+      return features.mgmt ? [...(await readClosedMonths(tx)).values()] : [];
+    });
+    c.header('Cache-Control', 'no-store');
+    return c.json(
+      {
+        months: months
+          .map((m) => ({ month: m.month, open: [...m.open] }))
+          .sort((a, b) => a.month.localeCompare(b.month)),
+      },
+      200,
+    );
   };
 }
 

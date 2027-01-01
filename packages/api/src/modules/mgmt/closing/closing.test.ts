@@ -10,6 +10,7 @@ import {
   ClosingMoveForm,
   ClosingSummary,
   ClosingTab,
+  MgmtClosedMonths,
 } from '@buhuchet/shared';
 import { and, eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -436,6 +437,31 @@ describe.skipIf(!databaseAvailable())('Закрытие месяца: метод
         expect((await call('GET', path, chief)).status).toBe(403);
     } finally {
       await grant('chief', ['export']);
+    }
+  });
+
+  it('закрытые месяцы для кнопок других экранов: любому сотруднику, без цифр, только своей организации', async () => {
+    const months = async (cookie: string) =>
+      (await read(MgmtClosedMonths, call('GET', '/months', cookie))).months;
+    expect((await call('GET', '/months', '')).status).toBe(401);
+    expect(await months(acc)).toEqual([]);
+    const d = await closed();
+    expect(await months(acc)).toEqual([{ month: '2026-09', open: [] }]);
+    await ok(
+      call('PUT', `/${d.id}/access`, owner, {
+        version: d.version,
+        section: 'task',
+        open: true,
+        reason: 'Забыли задачу',
+      }),
+    );
+    expect(await months(acc)).toEqual([{ month: '2026-09', open: ['task'] }]);
+    expect(await months(ownerB)).toEqual([]);
+    await features(f.a.orgId, { ...ON, mgmt: false });
+    try {
+      expect(await months(owner)).toEqual([]);
+    } finally {
+      await features(f.a.orgId, ON);
     }
   });
 });

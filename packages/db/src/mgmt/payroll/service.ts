@@ -139,6 +139,7 @@ const MONEY_FIELDS: ReadonlySet<string> = new Set([
   'gross',
   'net',
   'paid',
+  'listSum',
   'personPaid',
   'payCancelled',
   'socPaid',
@@ -169,6 +170,8 @@ const HISTORY_FIELDS: Readonly<Record<string, string>> = {
   met: 'met',
   fixed: 'fixed',
   paid: 'paid',
+  listSum: 'list_sum',
+  outKind: 'out_kind',
   paidOn: 'date',
   account: 'account',
   personPaid: 'person',
@@ -210,7 +213,11 @@ const HISTORY_FIELDS: Readonly<Record<string, string>> = {
 const DATE = /^\d{4}-\d\d-\d\d$/;
 
 /** Поля с кодом: слово берётся из словаря. */
-const CODE_FIELDS: Readonly<Record<string, string>> = { kind: 'mac.kind', absence: 'pay.abs' };
+const CODE_FIELDS: Readonly<Record<string, string>> = {
+  kind: 'mac.kind',
+  absence: 'pay.abs',
+  outKind: 'pay.out',
+};
 
 const shown = (field: string, v: HistoryValue, t: PayTexts): string =>
   v === null || v === ''

@@ -37,7 +37,10 @@ export function ReportsTab({ options }: { options: PayOptions }) {
   const [view, setView] = useState<View>('summary');
   const [person, setPerson] = useState('');
   // Сначала — последний месяц, за который документ уже мог быть утверждён.
-  const many = usePeriod(options, { start: 'month', def: options.workMonth });
+  const many = usePeriod(options, {
+    start: 'month',
+    def: options.lastApproved ?? options.workMonth,
+  });
   const year = usePeriod(options, { start: 'year', all: true });
   const people = useQuery(paySummaryQuery(many.period.from, many.period.to));
   const personId = people.data?.people.some((x) => x.id === person)
@@ -74,7 +77,7 @@ export function ReportsTab({ options }: { options: PayOptions }) {
           ) : view === 'person' ? (
             <ExportButton path="/reports/person/export" query={{ personId, from, to }} />
           ) : (
-            <ExportButton path="/reports/slip/export" query={{ personId, month: to }} />
+            <ExportButton path="/reports/slip/export" query={{ personId, from: to, to }} />
           )
         ) : null}
       </div>
@@ -152,7 +155,7 @@ function Summary({
             ...turn,
             { key: 'cost', label: t('pay.c.cost'), numeric: true },
           ]}
-          rows={[...r.year].reverse().map((x) => ({
+          rows={r.year.map((x) => ({
             key: x.month,
             cells: { month: monthTitle(x.month), ...cells(x), cost: whole(x.cost) },
           }))}

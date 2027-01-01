@@ -107,13 +107,3 @@ export function NearestPayments() {
     </div>
   );
 }
-
-/** Оба блока «Главного» рядом: план на полгода и ближайшие платежи. */
-export function MainPlan() {
-  return (
-    <div data-main-plan="" className="grid grid-cols-2 items-start gap-3.5 max-md:grid-cols-1">
-      <MainPlanBars />
-      <NearestPayments />
-    </div>
-  );
-}

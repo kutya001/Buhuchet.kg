@@ -29,6 +29,7 @@ import {
   PayHistoryItems,
   PayHistoryParam,
   PayHow,
+  PayHowQuery,
   PayListView,
   PayMonthParam,
   PayMonthQuery,
@@ -109,11 +110,13 @@ export const readMethods: readonly PayMethod[] = [
     path: '/how',
     summary: '«Как посчитано»: строки начисления, удержания, выплаты, сколько стоит фирме',
     right: 'view',
-    query: PayPersonMonthQuery,
+    query: PayHowQuery,
     out: PayHow,
     run: async (tx, req, { query }) => {
       const book = await req.book();
-      const how = await payHowOf(tx, book, query.personId, query.month, req.t);
+      const how = await payHowOf(tx, book, query.personId, query.month, req.t, {
+        fix: query.fix === '1',
+      });
       if (!how) throw new RecordNotFoundError('pay_sheet', query.personId);
       return how;
     },

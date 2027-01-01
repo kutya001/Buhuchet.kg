@@ -155,10 +155,10 @@ export function payGrossUp(
   net: Tyiyn,
   kind: PayKind,
   rates: PayRates,
-  extraDeduction: Tyiyn = 0,
+  o: Parameters<typeof payDeduction>[1] = {},
 ): Tyiyn {
   if (payFree(kind)) return net;
-  const deduction = payDeduction(kind, { extraDeduction });
+  const deduction = payDeduction(kind, o);
   const keep = 1 - rates.emp;
   const gross = (net - deduction * PAY_INCOME_TAX) / (keep * (1 - PAY_INCOME_TAX));
   // Выше предельной базы взнос больше не растёт: обычная формула завысила бы начисленное.

@@ -256,6 +256,8 @@ export function TaskCard({
   open: boolean;
   onClose: () => void;
   actor: TaskActor | null;
+  /** Месяц срока закрыт в «Учёте»: причина словами, кнопок и шагов нет. */
+  closed?: string;
   /** Пункты «Действия» (без «Открыть»). */
   actions: (task: TaskRow) => ActionEntry[];
   /** Кнопка или шаг шкалы: действие над задачей. */
@@ -273,7 +275,7 @@ export function TaskCard({
   const shown = task ?? initial;
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const items = shown ? actions(shown) : [];
-  const buttons = task && actor ? taskCardButtons(task, actor) : [];
+  const buttons = task && actor && !closed ? taskCardButtons(task, actor) : [];
   const setTask = (next: Task) => client.setQueryData(taskQuery(id).queryKey, next);
 
   return (

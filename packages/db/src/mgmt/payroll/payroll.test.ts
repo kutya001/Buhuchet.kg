@@ -33,10 +33,13 @@ import {
   deletePayAbsence,
   deletePayPremium,
   dismissPayPerson,
+  extendInternship,
   markTimesheet,
   payTermsStamp,
+  savePayOpening,
   savePayTerms,
   savePayWorker,
+  setSickAmounts,
 } from './people';
 import {
   approvePaySheet,
@@ -49,7 +52,9 @@ import {
   sheetRowsNow,
   startPayFix,
 } from './sheets';
+import { payHistoryOf } from './service';
 import { payRows, payTotals } from './totals';
+import { payHowOf, paySheetView } from './views';
 
 /* Зарплата фирмы в базе: люди и условия, документ начисления, ведомость, налог, удержание (правила П5–П11, К3–К7, часть 8). */
 
@@ -212,6 +217,9 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
       [0, 1].map(() => inA((tx) => createPaySheet(tx, CTX, '2026-10'))),
     );
     expect(res.map((x) => x.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(res.find((x) => x.status === 'rejected')).toMatchObject({
+      reason: { code: 'pay_sheet_exists' },
+    });
     expect((await book()).sheets).toHaveLength(1);
   });
 
@@ -357,6 +365,24 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
       }),
     );
     expect(again).toEqual({ count: 1, total: net });
+    // Тот же ключ с другими данными — не «уже записано», а отказ.
+    const same = { version: first.version, account: 'cash', paidOn: TODAY, requestKey: key };
+    const conflict = expect.objectContaining({ name: 'RequestKeyConflictError' });
+    for (const other of [
+      { ...same, rows: [{ personId: x, amount: net - 1 }] },
+      {
+        ...same,
+        rows: [
+          { personId: x, amount: net },
+          { personId: y, amount: net },
+        ],
+      },
+      { ...same, paidOn: '2026-12-19', rows: [{ personId: x, amount: net }] },
+      { ...same, account: 'owner', rows: [{ personId: x, amount: net }] },
+    ])
+      await expect(inA((tx) => payPayList(tx, CTX, NAMES, first.listId, other))).rejects.toEqual(
+        conflict,
+      );
     let bk = await book();
     expect(bk.outs).toHaveLength(1);
     expect(bk.balances.sheetLeft('2026-10')).toBe(net);
@@ -396,6 +422,9 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
       ),
     );
     expect(res.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(res.find((r) => r.status === 'rejected')).toMatchObject({
+      reason: { name: 'RecordChangedError' },
+    });
     expect((await book()).outs).toHaveLength(1);
   });
 
@@ -410,6 +439,12 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
     await inA((tx) => editPayList(tx, CTX, NAMES, l.id, list.version, { percent: 50 }));
     list = (await book()).lists[0]!;
     expect(list.rows[0]!.amount).toBe(25_000_00);
+    const log = await inA((tx) => payHistoryOf(tx, 'pay_list', l.id, NAMES));
+    expect(log).toHaveLength(2);
+    // Правка без изменений в историю не попадает.
+    await inA((tx) => editPayList(tx, CTX, NAMES, l.id, list.version, { percent: 50 }));
+    expect(await inA((tx) => payHistoryOf(tx, 'pay_list', l.id, NAMES))).toHaveLength(2);
+    list = (await book()).lists[0]!;
     await expect(
       inA((tx) => editPayList(tx, CTX, NAMES, l.id, 1, { percent: 30 })),
     ).rejects.toEqual(changed);
@@ -459,6 +494,12 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
     );
     let d = await sheet('2026-10');
     expect([d.rows[0]!.net, d.fixRows[0]!.gross]).toEqual([was, 30_000_00]);
+    // «Обзор» и отчёты показывают утверждённое, сам документ — исправление.
+    const how = async (fix: boolean) =>
+      (await inA(async (tx) =>
+        payHowOf(tx, await loadPayBook(tx, TODAY), x, '2026-10', NAMES, { fix }),
+      ))!;
+    expect([(await how(false)).net, (await how(true)).gross]).toEqual([was, 30_000_00]);
     const notice = await approve('2026-10');
     expect(notice).toMatchObject({ fixed: true, userIds: [] });
     d = await sheet('2026-10');
@@ -494,6 +535,14 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
     expect(bk.withheld).toHaveLength(1);
     expect(bk.balances.left(nov, '2026-11')).toBe(nov.net - max);
     expect(bk.balances.excess(x, '2026-10')).toBe(over - max);
+    // На экране удержанное стоит в «Авансе»: «На руки» − «Аванс» = «К выплате».
+    const [shown] = (
+      await inA(async (tx) => {
+        const b2 = await loadPayBook(tx, TODAY);
+        return paySheetView(tx, b2, b2.sheet('2026-11')!.id, NAMES);
+      })
+    ).rows;
+    expect([shown!.advance, shown!.due, shown!.paid]).toEqual([max, nov.net - max, 0]);
     await inA((tx) => cancelWithhold(tx, CTX, h.id));
     bk = await book();
     expect([bk.withheld.length, bk.balances.excess(x, '2026-10')]).toEqual([0, over]);
@@ -555,10 +604,196 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
     await expect(
       inA((tx) => markTimesheet(tx, CTX, '2026-11', [{ personId: x, day: '2026-11-04', mark: 4 }])),
     ).rejects.toEqual(shut);
+    // Деньги датой закрытого месяца не записать и не отменить.
+    await expect(
+      pay([{ personId: x, amount: 1_00 }], { month: '2026-12', kind: 'adv', paidOn: '2026-11-20' }),
+    ).rejects.toEqual(shut);
+    await expect(
+      inA((tx) =>
+        addPayPremium(tx, CTX, {
+          personId: x,
+          month: '2026-11',
+          amount: 1_00,
+          reason: 'x',
+          requestKey: null,
+          kind: 'correction',
+          way: '+',
+        }),
+      ),
+    ).rejects.toEqual(shut);
     // Открытый месяц рядом работает.
     await expect(inA((tx) => createPaySheet(tx, CTX, '2026-10'))).resolves.toMatchObject({
       month: '2026-10',
     });
+  });
+
+  it('закрытый месяц: выплату, налог и исправление не отменить', async () => {
+    const x = await worker('Асанова Айгуль');
+    await make('2026-10');
+    const net = (await sheet('2026-10')).rows[0]!.net;
+    await pay([{ personId: x, amount: net }], { paidOn: '2026-11-05' });
+    const tax = await inA((tx) =>
+      payPayrollTax(tx, CTX, NAMES, {
+        month: '2026-10',
+        kind: 'soc',
+        amount: 1_00,
+        paidOn: '2026-11-10',
+        account: 'cash',
+        note: '',
+        requestKey: randomUUID(),
+      }),
+    );
+    await inA((tx) => createPaySheet(tx, CTX, '2026-11'));
+    await approve('2026-11');
+    const s = await sheet('2026-11');
+    await inA((tx) => startPayFix(tx, CTX, s.id, s.version, 'Проверка'));
+    await db.admin.db.execute(
+      sql`insert into month_closings (org_id, month, status, closed_at, closed_by, totals) values (${a.orgId}::uuid, '2026-11-01', 'closed', now(), ${a.ownerUserId}::uuid, '{}'::jsonb)`,
+    );
+    const shut = expect.objectContaining({ name: 'MonthClosedError', section: 'pay' });
+    const out = (await book()).outs[0]!;
+    await expect(inA((tx) => cancelPayOut(tx, CTX, out.id, 'x'))).rejects.toEqual(shut);
+    await expect(inA((tx) => cancelPayrollTax(tx, CTX, tax.id, 'x'))).rejects.toEqual(shut);
+    await expect(
+      inA((tx) =>
+        payPayrollTax(tx, CTX, NAMES, {
+          month: '2026-10',
+          kind: 'soc',
+          amount: 1_00,
+          paidOn: '2026-11-30',
+          account: 'cash',
+          note: '',
+          requestKey: randomUUID(),
+        }),
+      ),
+    ).rejects.toEqual(shut);
+    await expect(
+      inA(async (tx) =>
+        cancelPayFix(tx, CTX, s.id, (await loadPayBook(tx, TODAY)).sheet('2026-11')!.version),
+      ),
+    ).rejects.toEqual(shut);
+  });
+
+  it('премия «каждый месяц»: повторяется, после утверждения не стирается, а заканчивается', async () => {
+    const id = await worker('Асанова Айгуль');
+    const input = {
+      personId: id,
+      month: '2026-10',
+      amount: 5_000_00,
+      reason: 'За наставничество',
+      requestKey: randomUUID(),
+      kind: 'premium',
+      way: '+',
+      everyMonth: true,
+    } as const;
+    const x = await inA((tx) => addPayPremium(tx, CTX, input));
+    expect(await inA((tx) => addPayPremium(tx, CTX, input))).toMatchObject({ id: x.id });
+    for (const other of [{ amount: 1_00 }, { everyMonth: false }, { way: '-' as const }])
+      await expect(inA((tx) => addPayPremium(tx, CTX, { ...input, ...other }))).rejects.toEqual(
+        expect.objectContaining({ name: 'RequestKeyConflictError' }),
+      );
+    await make('2026-10');
+    await inA((tx) => createPaySheet(tx, CTX, '2026-11'));
+    const gross = async (m: YearMonth) => (await sheet(m)).rows[0]!.gross;
+    expect([await gross('2026-10'), await gross('2026-11')]).toEqual([55_000_00, 55_000_00]);
+    await inA((tx) => deletePayPremium(tx, CTX, x.id, 'Больше не ведёт'));
+    expect([await gross('2026-10'), await gross('2026-11')]).toEqual([55_000_00, 50_000_00]);
+    expect((await person(id)).premiums).toMatchObject([{ until: '2026-10' }]);
+    await expect(inA((tx) => deletePayPremium(tx, CTX, x.id, 'x'))).rejects.toEqual(
+      code('pay_sheet_locked'),
+    );
+  });
+
+  it('больничный: сумму вводит бухгалтер, она вне налога; устаревшая версия и чужой вид — отказ', async () => {
+    const id = await worker('Асанова Айгуль');
+    // Отметка в табеле заводит больничный без суммы: её вводят отдельно.
+    await inA((tx) =>
+      markTimesheet(tx, CTX, '2026-10', [
+        { personId: id, day: '2026-10-05', mark: 'sick' },
+        { personId: id, day: '2026-10-12', mark: 'free' },
+      ]),
+    );
+    const list = (await person(id)).absences;
+    const sick = list.find((a) => a.kind === 'sick')!;
+    const free = list.find((a) => a.kind === 'free')!;
+    expect(sick.sum).toBeNull();
+    await inA((tx) => createPaySheet(tx, CTX, '2026-10'));
+    const row = async () => (await sheet('2026-10')).rows[0]!;
+    const before = await row();
+    const set = (x: string, amount: number, version = 1) =>
+      inA((tx) => setSickAmounts(tx, CTX, [{ id: x, amount, version }]));
+    await expect(set(sick.id, 1_00, 7)).rejects.toEqual(changed);
+    await expect(set(free.id, 1_00)).rejects.toEqual(code('pay_sick_sum'));
+    await set(sick.id, 3_000_00);
+    const after = await row();
+    expect([after.sick, after.gross, after.soc, after.tax]).toEqual([
+      3_000_00,
+      before.gross + 3_000_00,
+      before.soc,
+      before.tax,
+    ]);
+    await approve('2026-10');
+    await expect(set(sick.id, 1_00, 2)).rejects.toEqual(code('pay_sheet_locked'));
+  });
+
+  it('начальные данные: средний заработок входит в отпускные, «с начала года» — в листок; версия', async () => {
+    const id = await worker('Асанова Айгуль');
+    const save = (version: number | null, input: Parameters<typeof savePayOpening>[4]) =>
+      inA((tx) => savePayOpening(tx, CTX, id, version, input));
+    await save(null, { vacationLeft: 12, averageEarnings: 88_800_00 });
+    await save(1, { ytdGross: 450_000_00, ytdSocial: 45_000_00, ytdTax: 39_600_00 });
+    await expect(save(1, { vacationLeft: 1, averageEarnings: 0 })).rejects.toEqual(changed);
+    expect((await person(id)).opening).toMatchObject({
+      vacationLeft: 12,
+      averageEarnings: 88_800_00,
+      ytdGross: 450_000_00,
+    });
+    await inA((tx) =>
+      addPayAbsence(tx, CTX, {
+        personId: id,
+        kind: 'vac',
+        from: '2026-10-05',
+        to: '2026-10-06',
+        amount: null,
+      }),
+    );
+    await make('2026-10');
+    // Средний день = средний заработок ÷ 29,6.
+    expect((await sheet('2026-10')).rows[0]!.lines.find((l) => l.k === 'vac')?.sum).toBe(
+      2 * 3_000_00,
+    );
+    const how = (await inA(async (tx) =>
+      payHowOf(tx, await loadPayBook(tx, TODAY), id, '2026-10', NAMES),
+    ))!;
+    expect(how.year?.gross).toBe(450_000_00 + how.gross);
+  });
+
+  it('стажировка продлевается только вперёд и только у стажёра; увольнение считает компенсацию и не повторяется', async () => {
+    const id = await worker('Бекова Нурай', { kind: 'st', salary: 15_000_00 });
+    const extend = async (who: string, until: string, seen?: string) => {
+      const stamp = seen ?? payTermsStamp(await person(who));
+      return inA((tx) => extendInternship(tx, CTX, who, until, stamp));
+    };
+    await expect(extend(id, TODAY)).rejects.toEqual(code('pay_until_past'));
+    await expect(extend(id, '2027-03-01', 'старое')).rejects.toEqual(changed);
+    await extend(id, '2027-03-01');
+    expect((await person(id)).terms[0]!.trialUntil).toBe('2027-03-01');
+
+    const x = await worker('Асанова Айгуль');
+    await expect(extend(x, '2027-03-01')).rejects.toEqual(code('pay_not_intern'));
+    await inA((tx) =>
+      savePayOpening(tx, CTX, x, null, { vacationLeft: 5, averageEarnings: 88_800_00 }),
+    );
+    const fire = async (date: string) => {
+      const seen = payTermsStamp(await person(x));
+      return inA((tx) => dismissPayPerson(tx, CTX, x, { date, days: 5, seen }));
+    };
+    await expect(fire('2026-01-09')).rejects.toEqual(code('pay_dismiss_before'));
+    await fire('2026-12-18');
+    await expect(fire('2026-12-18')).rejects.toEqual(code('pay_dismissed'));
+    await inA((tx) => createPaySheet(tx, CTX, '2026-12'));
+    const row = (await sheet('2026-12')).rows.find((r) => r.personId === x)!;
+    expect(row.lines.find((l) => l.k === 'comp')?.sum).toBe(5 * 3_000_00);
   });
 
   it('черновик: «Настроить», смена месяца, удаление; увольнение считает компенсацию; итоги по месяцам', async () => {

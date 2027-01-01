@@ -58,8 +58,16 @@ function AbsenceForm({
   const t = useT();
   const id = useId();
   const form = usePaySave(['personId', 'kind', 'from', 'to', 'amount']);
+  // Открыто у сотрудника с замещением — даты оттуда (правило П7).
+  const away = options.people.find((p) => p.id === personId)?.away;
   const { v, put, dirty } = useValues(
-    { personId, kind: 'vac' as PayAbsenceKind, from: '', to: '', amount: '' },
+    {
+      personId,
+      kind: 'vac' as PayAbsenceKind,
+      from: away?.from ?? '',
+      to: away?.to ?? '',
+      amount: '',
+    },
     form.setErrors,
   );
   const ok = async () => {
@@ -122,6 +130,7 @@ function AbsenceForm({
           required
           label={t('pay.w.since')}
           value={v.from}
+          hint={away && v.from === away.from ? t('pay.w.absence_dates') : undefined}
           error={form.errors.from}
           onChange={(from) => put({ from })}
         />
@@ -159,7 +168,7 @@ function AbsenceForm({
 
 function VacationHint({ personId, from, to }: { personId: string; from: string; to: string }) {
   const t = useT();
-  const { data: p } = useQuery(payPersonQuery(personId));
+  const { data: p } = useQuery(payPersonQuery(personId, from || undefined));
   if (!p?.term) return null;
   const days = from && to && to >= from ? diffDays(to, from) + 1 : 0;
   const text = payFree(p.term.kind)

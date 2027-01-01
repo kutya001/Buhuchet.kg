@@ -24,6 +24,7 @@ import { useShell } from '../shell/context';
 import { gridQuery, useKpiRefresh } from './kpi-data';
 import { exCellOf, exKey, type KxRef, KxTd, putCells } from './kpi-ex';
 import { monthHeadName, monthName, totalText } from './kpi-format';
+import { KpiClosedNote } from './kpi-closed-note';
 import { defaultGridPeriod, PeriodBar } from './kpi-period-bar';
 import { setKpiChoice, useKpiChoice, type KpiGridChoice } from './kpi-state';
 import { HEAD_CLASS, NUM, TABLE_CLASS, WRAP_CLASS, type CellChange } from './kpi-table';
@@ -263,6 +264,7 @@ export function KpiGridTab({ onUpload }: { onUpload: () => void }) {
         onChange={(p) => set({ period: p })}
       />
       {filters}
+      <KpiClosedNote months={months} />
       {data.cut ? <Note tone="warn">{t('kpi.grid.cut', { n: KPI_GRID_MAX_MONTHS })}</Note> : null}
       {body}
     </div>

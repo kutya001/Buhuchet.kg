@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { newOrgOwner, onPhone, signIn, uniqueLogin } from './helpers';
+import { newOrgOwner, onPhone, signIn, stillElement, uniqueLogin } from './helpers';
 import { today } from './everyday';
 
 // «Учёт» → «Зарплата» (доработки 01.01.2027, П5–П11, И3, К3–К7, Л1–Л7, Т1–Т7; прототип v229 modules/mgmt-pay.js,
@@ -34,10 +34,15 @@ async function firm(page: Page, origin: string) {
   await send('patch', '/api/org/policy', { version, features: { mgmt: true } });
   const settings = await read<{ version: number }>('/api/mgmt/money/settings');
   await send('put', '/api/mgmt/money/settings', { version: settings.version, month: PREV });
-  const terms = async (personId: string, salary: number, from: string | null = null) => {
+  const terms = async (
+    personId: string,
+    salary: number,
+    from: string | null = null,
+    kind: 'td' | 'st' = 'td',
+  ) => {
     const { stamp } = await read<{ stamp: string | null }>(`/api/mgmt/pay/people/${personId}`);
     return send('put', `/api/mgmt/pay/people/${personId}/terms`, {
-      kind: 'td',
+      kind,
       post: 'Бухгалтер',
       hired: `${shift(PREV, -6)}-01`,
       from,
@@ -45,7 +50,7 @@ async function firm(page: Page, origin: string) {
       extraDeduction: 0,
       noAvg: false,
       methods: { salary: { v: salary * SOM } },
-      trialUntil: null,
+      trialUntil: kind === 'st' ? `${shift(NOW, 2)}-01` : null,
       contractNumber: '',
       contractDate: null,
       hire: false,
@@ -53,9 +58,9 @@ async function firm(page: Page, origin: string) {
     });
   };
   /** Работник без входа в платформу с окладом. */
-  const worker = async (name: string, salary: number) => {
+  const worker = async (name: string, salary: number, kind: 'td' | 'st' = 'td') => {
     const { id } = await send('post', '/api/mgmt/pay/workers', { name, requisites: '' });
-    await terms(id, salary);
+    await terms(id, salary, null, kind);
     return id;
   };
   return { api, login, send, read, terms, worker };
@@ -128,6 +133,18 @@ test('(доработки 01.01.2027, П5, П7, П11, К5, К6) документ
     .click();
   await expect(list).toContainText('Выплачена');
   await expect(page.locator('[data-pay-list-pay]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(doc).toBeHidden();
+  // Закрытое окно снимает свою запись истории «Назад»: уходить со страницы — после неё (№ 6).
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
 
   // Сотрудник: раздела «Зарплата» нет, методы закрыты, свой листок — в профиле.
   await page.goto('about:blank');
@@ -138,20 +155,27 @@ test('(доработки 01.01.2027, П5, П7, П11, К5, К6) документ
     newPassword: OWNER_PASSWORD,
   });
   expect((await api.get(`/api/mgmt/pay/overview?month=${PREV}`)).status()).toBe(403);
-  await page.goto('/app');
-  if (onPhone(page)) await page.getByRole('button', { name: /меню/i }).first().click();
-  await page.getByText('Профиль', { exact: true }).filter({ visible: true }).first().click();
-  const slips = page.locator('[data-pay-my-slips]');
+  await page.goto('/app/home/today');
+  if (onPhone(page)) {
+    await page.getByRole('button', { name: 'Меню' }).click();
+    await page.getByRole('button', { name: /^Мой профиль/ }).click();
+  } else {
+    await page.getByRole('button', { name: 'Мой профиль' }).click();
+  }
+  const profile = page.getByRole('dialog', { name: 'Мой профиль' });
+  const slips = profile.locator('[data-pay-my-slips]');
   await expect(slips).toContainText(sum('40 600 сом'));
   await slips.getByRole('button').first().click();
   await expect(how).toContainText('Оклад');
   await expect(how).not.toContainText('Стоит фирме');
 });
 
-test('(доработки 01.01.2027, П6, И4, К4, Л5) условия, премия и табель попадают в черновик документа', async ({
+test('(доработки 01.01.2027, П6, И4, К6, Л6) премия и табель попадают в черновик документа', async ({
   page,
   baseURL,
 }) => {
+  // Своя фирма, карточка, премия и табель — дольше обычного теста.
+  test.slow();
   const { send, read, worker } = await firm(page, new URL(baseURL!).origin);
   const id = await worker('Табелева Жанара', 30_000);
   await page.goto('/app/ma/pay');
@@ -184,7 +208,9 @@ test('(доработки 01.01.2027, П6, И4, К4, Л5) условия, пре
   const table = page.locator('[data-pay-time-table]');
   await expect(table).toBeVisible();
   const cell = table.locator(`td[data-sr="0"][data-sc="${day}"]`);
+  await stillElement(cell);
   await cell.click();
+  await expect(page.locator('[data-pay-picked="1"]')).toBeVisible();
   const saved = page.waitForResponse(
     (r) => r.url().endsWith(time) && r.request().method() === 'PUT',
   );
@@ -202,7 +228,7 @@ test('(доработки 01.01.2027, П6, И4, К4, Л5) условия, пре
   expect(line('salary')).toBe(Math.round((30_000 * SOM * (before.days - 1)) / before.days));
 });
 
-test('(доработки 01.01.2027, К7, Т1–Т7) исправление выплаченного: лишнее не вычитается само, «Удержать» и отмена', async ({
+test('(доработки 01.01.2027, К4, Т1–Т7) исправление выплаченного: лишнее не вычитается само, «Удержать» и отмена', async ({
   page,
   baseURL,
 }) => {
@@ -274,8 +300,63 @@ test('(доработки 01.01.2027, К7, Т1–Т7) исправление в�
   await page.locator('[data-pay-sheet]').getByText('Переплатов Бакыт').click();
   await page.locator('[data-pay-hold-undo]').click();
   const cancelled = page.waitForResponse((r) => /\/withholdings\/[^/]+\/cancel$/.test(r.url()));
-  await page.getByRole('dialog').last().getByRole('button').last().click();
+  await page
+    .getByRole('dialog', { name: 'Отменить удержание?' })
+    .getByRole('button', { name: 'Отменить удержание' })
+    .click();
   expect((await cancelled).status()).toBe(200);
   await expect(page.locator('[data-pay-hold-undo]')).toHaveCount(0);
   expect(await left()).toBe(whole);
+
+  // «Отчёты» → «Расчётный листок»: выгружается в Excel с этого же экрана.
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Отчёты');
+  await page.locator('[data-pay-reps]').getByText('Расчётный листок', { exact: true }).click();
+  await expect(page.locator('[data-pay-slip]')).toContainText('Переплатов Бакыт');
+  const file = page.waitForResponse((r) => r.url().includes('/reports/slip/export'));
+  await page.locator('[data-pay-export]').click();
+  expect((await file).status()).toBe(200);
+});
+
+test('(доработки 01.01.2027, П6, П7, К7) стажёр: принять на работу со своими условиями, увольнение считает по этот день', async ({
+  page,
+  baseURL,
+}) => {
+  test.slow();
+  const { read, worker } = await firm(page, new URL(baseURL!).origin);
+  const id = await worker('Стажёрова Нурай', 15_000, 'st');
+  type Person = {
+    term: { kind: string; methods: { salary?: { v: number } } };
+    terms: unknown[];
+    dismissal: { date: string } | null;
+  };
+  const person = () => read<Person>(`/api/mgmt/pay/people/${id}`);
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Сотрудники');
+  await page.getByText('Стажёрова Нурай').first().click();
+  const card = page.locator(`[data-pay-person="${id}"]`);
+
+  // «Принять на работу»: новые условия действуют с даты, прежние остаются в истории.
+  await card.locator('[data-pay-act="hire"]').click();
+  const hire = page.getByRole('dialog', { name: 'Принять на работу' });
+  await hire.locator('[data-pay-field="salary"]').fill('40000');
+  await hire.locator('[data-pay-ok]').click();
+  await expect(hire).toBeHidden();
+  await expect.poll(async () => (await person()).term.kind).toBe('td');
+  const now = await person();
+  expect([now.term.methods.salary?.v, now.terms.length]).toEqual([40_000 * SOM, 2]);
+
+  // «Уволить»: последний рабочий день, условия больше не правятся.
+  await card.locator('[data-pay-act="more"]').click();
+  await page
+    .getByRole('menuitem', { name: 'Уволить' })
+    .or(page.getByRole('button', { name: 'Уволить' }))
+    .first()
+    .click();
+  const fire = page.getByRole('dialog', { name: 'Уволить' });
+  await fire.locator('[data-pay-field="date"]').fill(today());
+  await fire.locator('[data-pay-ok]').click();
+  await expect(fire).toBeHidden();
+  await expect(card.locator('[data-pay-act="hire"], [data-pay-act="prem"]')).toHaveCount(0);
+  expect((await person()).dismissal).toEqual({ date: today() });
 });

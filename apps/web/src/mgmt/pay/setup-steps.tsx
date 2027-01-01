@@ -32,7 +32,9 @@ function People() {
         {(o) => (
           <div>
             {[
-              ...o.people.map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
+              ...o.people
+                .filter((p) => !p.dismissed)
+                .map((p) => ({ id: p.id, name: p.name, kind: p.kind })),
               ...o.missing.map((p) => ({ id: p.id, name: p.short, kind: null })),
             ].map((p) => (
               <Row
