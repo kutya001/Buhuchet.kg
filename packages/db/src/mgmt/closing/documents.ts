@@ -171,7 +171,7 @@ export async function closingCheck(
     unreconciled: checks.reconciled.filter((a) => !a.date || a.date < end).map((a) => a.name),
     withoutAccount: stats.money.noAccount.count,
     kpiEmpty: stats.kpi.need.length - stats.kpi.filled.size,
-    plannedDue: checks.plannedDue,
+    plannedDue: stats.plannedDue,
   });
   return { conditions, broken: closingBroken(conditions, stats.work.tasksLeftOwn) };
 }
