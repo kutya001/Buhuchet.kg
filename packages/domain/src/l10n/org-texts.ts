@@ -100,6 +100,12 @@ export const ORG_TEXTS = {
   'org.feature.indicators': { ru: 'Показатели контрагентов', section: S },
   'org.feature.cppage': { ru: 'Страница контрагента по ссылке', section: S },
   'org.feature.site': { ru: 'Сайт организации', section: S },
+  'org.feature.mgmt': { ru: 'Управленческий учёт', section: S },
+  'org.feature.mgmt.hint': { ru: 'Деньги, расходы, зарплата и прибыль вашей фирмы', section: S },
+  'org.feature.mgmt.benefit': {
+    ru: 'Деньги, расходы, зарплата и прибыль вашей фирмы.',
+    section: S,
+  },
   'org.feature.tasks.hint': { ru: 'Поручения сотрудникам и контроль их выполнения', section: S },
   'org.feature.calendar.hint': { ru: 'Вкладка «Календарь» в модуле отчётов', section: S },
   'org.feature.fee.hint': { ru: 'Журнал тарифов, начисления, должники', section: S },

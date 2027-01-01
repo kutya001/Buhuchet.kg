@@ -46,7 +46,7 @@ function taskCols(){return [
  {key:'created',label:'Поставлена',type:'date',w:120,val:t=>String(t.created||t._ca||'').slice(0,10),hide:true},
  {key:'desc',label:'Описание',type:'text',w:260,val:t=>t.desc||'',hide:true}]}
 function taskActions(t){
-  const mine=isMine(t.exec),boss=taskBoss(t),why=taskBossWhy(t),edit={label:'Изменить',icon:'edit',disabled:!boss,reason:why,run:()=>taskDlg(t)};const it=[{label:'Открыть',icon:'task',run:()=>openTask(t)}];
+  const mine=isMine(t.exec),boss=taskBoss(t),why=taskBossWhy(t),edit={label:'Изменить',icon:'edit',disabled:!boss||!!mcTask(t),reason:why||mcTask(t),run:()=>taskDlg(t)};const it=[{label:'Открыть',icon:'task',run:()=>openTask(t)}];
   if(taskPend(t)){const why=taskConfWhy(t);it.push({label:'Подтвердить',icon:'check',disabled:!!why,reason:why,run:()=>taskConfDlg(t)},{label:'На доработку',icon:'refresh',danger:true,disabled:!!why,reason:why,run:()=>taskReworkDlg(t)});if(boss||why)it.push(edit)}
   if(taskOpen(t)){if(t.status==='К выполнению')it.push({label:'Взять в работу',icon:'clock',disabled:!mine&&!boss,reason:!mine&&!boss&&(why||'Взять в работу может исполнитель или постановщик'),run:()=>{t.status='В работе';log('t',t.id,'Статус: К выполнению → В работе');refreshAll();toast('Задача в работе')}});
     it.push({label:'Выполнена',icon:'ok',disabled:!mine,reason:!mine&&'Отметить может только исполнитель',run:()=>taskDoneDlg(t)});
@@ -118,7 +118,7 @@ function taskReworkDlg(t){const why=taskConfWhy(t);if(why)return toast(why,'aler
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn danger" id="tw-ok">На доработку</button>',mount(el,m){$('#tw-ok',el).onclick=()=>{const r=val(el,'tw-r').trim();if(!setErr(el,'tw-r',r?'':'Укажите причину'))return;t.status='На доработке';t.rework=r;t.reworkBy=S.me;log('t',t.id,`Статус: На подтверждении → На доработке (${r})`);bellTask(t,'rework',t.exec,r);m.close();refreshAll();toast('Задача возвращена на доработку','refresh')}}})})}
 function taskFailDlg(t){openModal({form:true,render:()=>({title:'Задача не выполнена',sub:esc(t.title),body:fld('Причина',`<textarea class="inp" id="tf-r" style="min-height:70px"></textarea>`,{req:true,id:'tf-r'}),
   foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="tf-ok">Не выполнена</button>',mount(el,m){$('#tf-ok',el).onclick=()=>{const r=val(el,'tf-r');if(!setErr(el,'tf-r',r?'':'Укажите причину'))return;t.status='Не выполнена';t.reason=r;log('t',t.id,'Не выполнена: '+r);m.close();refreshAll();toast('Сохранено')}}})})}
-function taskDlg(t,pre){const e=t||Object.assign({},pre||{});const st={kind:e.kind||'day',scope:e.cp?'cp':'gen',execT:!!t||!!(pre&&pre.exec),more:!!(t&&(e.desc||e.proj||e.kind==='month'||e.needFile))};const wasCp=!!(t&&t.cp);
+function taskDlg(t,pre){if(t&&mcNo(mcTask(t)))return;const e=t||Object.assign({},pre||{});const st={kind:e.kind||'day',scope:e.cp?'cp':'gen',execT:!!t||!!(pre&&pre.exec),more:!!(t&&(e.desc||e.proj||e.kind==='month'||e.needFile))};const wasCp=!!(t&&t.cp);
   // Повтор (доработки 28.11.2026): у новой задачи — «Не повторять»; у задачи серии — правило серии; закрытой разовой задаче повтор не добавляется
   const s0=tsOf(t);st.rep=s0?structuredClone(s0.rule):pre&&pre.rep?structuredClone(pre.rep):null;
   const repStart=()=>st.kind==='day'?(e.date||addDays(TODAY,1)):lastDay(ym(e.date||TODAY));
@@ -152,7 +152,7 @@ function taskDlg(t,pre){const e=t||Object.assign({},pre||{});const st={kind:e.ki
       $('#tk-ok',el).onclick=()=>{const title=val(el,'tk-title');if(!setErr(el,'tk-title',title?'':'Введите название'))return;
         const cp=st.scope==='cp'?+val(el,'tk-cp')||null:null;if(st.scope==='cp'&&!setErr(el,'tk-cp',cp?'':'Выберите контрагента'))return;
         const proj=st.scope==='cp'&&$('#tk-proj',el)?val(el,'tk-proj')||null:null;
-        const date=st.kind==='day'?val(el,'tk-date'):lastDay(val(el,'tk-month'));if(st.kind==='day'&&!setErr(el,'tk-date',date?'':'Укажите дату'))return;
+        const date=st.kind==='day'?val(el,'tk-date'):lastDay(val(el,'tk-month'));if(!setErr(el,st.kind==='day'?'tk-date':'tk-month',date?mcDate(date,'task'):'Укажите дату'))return;
         const o={title,desc:val(el,'tk-desc'),cat:val(el,'tk-cat'),cp,proj,exec:val(el,'tk-exec'),kind:st.kind,date,needFile:$('#tk-file',el).checked,confirm:$('#tk-conf',el).disabled?!!(t&&t.confirm):$('#tk-conf',el).checked};
         const ruleCh=!!s0&&JSON.stringify(st.rep)!==JSON.stringify(s0.rule);
         if(!t){let ser=null;const d0=date;if(st.rep){ser=tsNew(o,st.rep,date);const d=tsNext(ser,maxIso(date,TODAY));if(!d)return toast('По правилу повтора нет ни одной даты: проверьте «Окончание»','alert',true);o.date=d}

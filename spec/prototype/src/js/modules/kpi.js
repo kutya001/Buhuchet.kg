@@ -55,7 +55,7 @@ function kSync(c,m,edited){const k=kMonth(c,m);if(!k||!kReq(c,m).length)return k
   if(!f)to='Не заполнено';else if(k.status==='Не заполнено'||(edited&&k.status==='Проверено'))to='Заполнено';
   if(to!==k.status){log('km',k.id,`Статус: ${k.status} → ${to}${k.status==='Проверено'?' (значение изменено — нужна повторная проверка)':''}`,c.id);k.status=to}return k}
 function kParse(i,txt){const t=String(txt).trim();if(t==='')return null;let n=parseNum(t.replace('%',''));if(isNaN(n))return NaN;if(i.type==='int')n=Math.round(n);else n=Math.round(n*100)/100;return n}
-function kSet(c,i,m,v,note,file,src){const key=c.id+'|'+i.id+'|'+m;const old=IV[key];const ov=old?old.v:null;
+function kSet(c,i,m,v,note,file,src){const key=c.id+'|'+i.id+'|'+m;const old=IV[key];if(mcKpi(old,m))return false;const ov=old?old.v:null;
   if(v==null){if(!old)return false;IVALS.splice(IVALS.indexOf(old),1);delete IV[key]}
   else if(old){if(old.v===v&&(note==null||note===old.note)&&!file)return false;old.v=v;if(note!=null)old.note=note;if(file)old.file=file;old.by=S.me;old.at=nowStamp()}
   else{const o={cp:c.id,ind:i.id,m,v,note:note||'',file:file||'',by:S.me,at:nowStamp()};IVALS.push(o);IV[key]=o}
@@ -121,9 +121,9 @@ const kTotOf=i=>{const a=(store.get('g5.kpitot',{})||{})[i.id]||(i.main==='last'
 // Текст значения для правки и копирования: без пробелов, копейки через запятую — так его понимает Excel
 const kTxt=(i,v)=>v==null?'':i.type==='int'?String(Math.round(v)):String(Math.round(v*100)/100).replace('.',',');
 const kRoWhy='Вносит ответственный, главный бухгалтер или владелец';
-const kNoWhy=(i,c,m)=>m>ym(TODAY)?'Месяц ещё не начался':kOffLbl(i,c)||'Показатель у этого контрагента не ведётся или не нужен в этом месяце';
+const kNoWhy=(i,c,m)=>mcKpi(kVal(c.id,i.id,m),m)||(m>ym(TODAY)?'Месяц ещё не начался':kOffLbl(i,c)||'Показатель у этого контрагента не ведётся или не нужен в этом месяце');
 // Можно ли вносить значение: показатель ведётся (или месяц раньше «с …»), месяц не позже текущего, есть право
-const kCellOk=(i,c,m)=>!i.archived&&kCanVal(i,c,m)&&m<=ym(TODAY);
+const kCellOk=(i,c,m)=>!i.archived&&!mcKpi(kVal(c.id,i.id,m),m)&&kCanVal(i,c,m)&&m<=ym(TODAY);
 // Ячейка таблицы: не ведётся — серая с «—»; раньше «с …» — «необязательно»; пустая обязательная за прошедший месяц — подсвечена
 function kCellDraw(t,c,i,m,ed){if(!t)return;const ok=kCellOk(i,c,m),v=kVal(c.id,i.id,m),early=ok&&kEarly(i,c,m);
   t.className='num'+(ok?'':' kno')+(ok&&!v&&!early&&i.req&&kApplies(i,c,m)&&m<ym(TODAY)?' emp':'')+(early?' kearly':'')+(ok&&!ed?' ro':'');
@@ -367,8 +367,8 @@ function kWhoApply(i,st,isNew){const cs=CPS.filter(c=>c.kind!=='oneoff');const b
 function kEditDlg(c,m){if(!c)return;const ed=kCanEdit(c);
   openModal({form:true,size:'mid',live:true,render:mm=>{const inds=kInds(true).filter(i=>kCanVal(i,c,m)||kVal(c.id,i.id,m));const k=kMonth(c,m);const hs=IHIST.filter(x=>x.cp===c.id&&x.m===m).sort((a,b)=>a.at<b.at?1:-1);
     return {title:esc(c.name),sub:`Показатели за ${esc(ymLabel(m))} · заполнить до ${fmtD(kDue(c,m))}`,
-    body:`${k?`<div class="box">${scaleFull('ind',k.status,k.id)}</div>`:''}<div class="note">${ic('info')}<span>Пусто — «не заполнено», 0 — «внесено, равно нулю». ${ed?'':'Вносит и правит ответственный, главный бухгалтер или владелец.'}</span></div>
-      ${inds.length?inds.map(i=>{const v=kVal(c.id,i.id,m);const ro=!ed||i.archived;return `<div class="box flat kv-ed"><div class="row" style="gap:6px"><b>${esc(i.name)}</b>${i.desc?tipI(i.desc):''}${i.req?'':'<span class="tag">необязательный</span>'}${kEarly(i,c,m)?`<span class="tag" title="Месяц раньше «с ${ymN(kStart(i,c))}»: значение можно внести, но оно необязательно">ведётся с ${ymN(kStart(i,c))}</span>`:''}${i.archived?'<span class="tag">архив</span>':''}<div class="grow"></div>${v?`<span class="hint" style="margin:0">${esc(whoName(v.by))}, ${fmtDT(v.at)}</span>`:''}</div>
+    body:`${k?`<div class="box">${scaleFull('ind',k.status,k.id)}</div>`:''}<div class="note">${ic('info')}<span>Пусто — «не заполнено», 0 — «внесено, равно нулю». ${inds.some(i=>mcKpi(kVal(c.id,i.id,m),m))?`Внесённые значения закрыты вместе с месяцем: открыть его может владелец в «Учёте». Пустые внести можно. `:''}${ed?'':'Вносит и правит ответственный, главный бухгалтер или владелец.'}</span></div>
+      ${inds.length?inds.map(i=>{const v=kVal(c.id,i.id,m);const ro=!ed||i.archived||!!mcKpi(v,m);return `<div class="box flat kv-ed"><div class="row" style="gap:6px"><b>${esc(i.name)}</b>${i.desc?tipI(i.desc):''}${i.req?'':'<span class="tag">необязательный</span>'}${kEarly(i,c,m)?`<span class="tag" title="Месяц раньше «с ${ymN(kStart(i,c))}»: значение можно внести, но оно необязательно">ведётся с ${ymN(kStart(i,c))}</span>`:''}${i.archived?'<span class="tag">архив</span>':''}<div class="grow"></div>${v?`<span class="hint" style="margin:0">${esc(whoName(v.by))}, ${fmtDT(v.at)}</span>`:''}</div>
         <div class="form">${fld(`Значение, ${esc(i.unit||KTYPES[i.type].toLowerCase())}`,inp('kv-'+i.id,v?kNum(i,v.v):'',`inputmode="decimal" class="inp tnum" placeholder="пусто" ${ro?'readonly':''}`),{id:'kv-'+i.id})}${fld('Комментарий',inp('kn-'+i.id,v?v.note:'',`placeholder="Необязательно" ${ro?'readonly':''}`),{id:'kn-'+i.id})}
         ${ro?(v&&v.file?`<div class="fld"><span class="lbl">Файл</span><span class="tag">${ic('clip','sm')}${esc(v.file)}</span></div>`:''):fld('Файл',`${v&&v.file?`<span class="tag">${ic('clip','sm')}${esc(v.file)}</span>`:''}<input type="file" class="inp" id="kf-${i.id}">`,{id:'kf-'+i.id,hint:'Например, выписка'})}</div></div>`}).join(''):`<div class="state">${ic('gauge','lg')}<b>Показатели за этот месяц не нужны</b></div>`}
       ${hs.length?`<div class="box"><h3>История значений</h3><div class="tbl-wrap"><table class="mini"><thead><tr><th>Когда</th><th>Показатель</th><th>Было</th><th>Стало</th><th>Кто</th></tr></thead><tbody>${hs.map(x=>{const i=IND.find(y=>y.id===x.ind)||{name:'?'};return `<tr><td class="tnum">${fmtDT(x.at)}</td><td>${esc(i.name)}</td><td class="faint">${x.old==null?'пусто':esc(kFmt(i,x.old))}</td><td>${x.new==null?'пусто':esc(kFmt(i,x.new))}${x.src==='xlsx'?' <span class="tag">Из Excel</span>':x.src==='ai'?' <span class="tag">через ИИ</span>':''}</td><td>${esc(whoName(x.by))}</td></tr>`}).join('')}</tbody></table></div></div>`:''}

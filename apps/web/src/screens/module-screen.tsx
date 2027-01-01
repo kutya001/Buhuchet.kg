@@ -66,6 +66,9 @@ const ReportTypesList = dynamic(
 const DmScreen = dynamic(() => import('../dm/dm-screen').then((m) => m.DmScreen), {
   loading: ScreenLoading,
 });
+const MgmtScreen = dynamic(() => import('../mgmt/mgmt-screen').then((m) => m.MgmtScreen), {
+  loading: ScreenLoading,
+});
 const FilesScreen = dynamic(() => import('../files/files-manager').then((m) => m.FilesScreen), {
   loading: ScreenLoading,
 });
@@ -297,6 +300,8 @@ export function ModuleScreen({
   if (moduleId === 'afiles') return <AdminFilesScreen tab={tabId ?? 'store'} />;
   // «Витрина данных»: «Вывод», «Шаблоны», «API Токены», у Админки ещё «Журнал запросов» (по входу).
   if (moduleId === 'dm') return <DmScreen tab={tabId ?? 'out'} />;
+  // «Управленческий учёт» (доработки 01.01.2027): вкладки — `src/mgmt/<вкладка>`.
+  if (moduleId === 'ma') return <MgmtScreen tab={tabId ?? 'main'} />;
   if (moduleId === 'pdicts') return <PlatformDictsAdmin tabId={tabId ?? 'types'} />;
   if (moduleId === 'l10n') return <L10nList />;
   if (moduleId === 'tdocs') return <TechDocsScreen tab={tabId ?? 'about'} />;

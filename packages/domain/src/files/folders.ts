@@ -65,6 +65,8 @@ const MAIN_OF: Readonly<Record<FileSourceKind, FileMainFolder>> = {
   task: 'task',
   indicator_value: 'oth',
   lead: 'oth',
+  firm_expense: 'oth',
+  pay_terms: 'oth',
 };
 
 export function fileMainFolder(kind: string, contractorId: string | null): FileMainFolder {

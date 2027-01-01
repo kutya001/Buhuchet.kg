@@ -18,6 +18,9 @@ export const MENU_MODULES = [
   // «Витрина данных» (доработки 20.11.2026: Витрина данных; прототип v155 BIZ): после «Файлового
   // менеджера», право «Смотреть витрину данных», функции учётной политики нет.
   { id: 'dm', feature: null, permission: 'dmView' },
+  // «Управленческий учёт» (доработки 01.01.2027): виден с «Видеть деньги и отчёты фирмы» или «Видеть
+  // зарплату всех» (условие — в `menuModules`).
+  { id: 'ma', feature: 'mgmt', permission: null },
   { id: 'staff', feature: null, permission: 'staffView' },
   { id: 'dicts', feature: null, permission: null },
   { id: 'org', feature: null, permission: null },
@@ -82,6 +85,7 @@ export function menuModules(
     (m) =>
       (m.feature === null || on(m.feature)) &&
       (m.permission === null || can(m.permission)) &&
-      (m.id !== 'fin' || finUseful),
+      (m.id !== 'fin' || finUseful) &&
+      (m.id !== 'ma' || can('maView') || can('payView')),
   ).map((m) => m.id);
 }

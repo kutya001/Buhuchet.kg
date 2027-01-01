@@ -263,6 +263,9 @@ export const MESSAGE_TEMPLATE_VARIABLES: Readonly<Record<string, readonly string
   tgPlanBad: ['контрагент', 'что', 'месяц', 'причина'],
   tgPlanSoon: ['контрагент', 'что', 'месяц', 'отчёты'],
   tgReregPage: ['организация', 'контрагент', 'ссылка'],
+  // «Управленческий учёт» (доработки 01.01.2027).
+  tgMaSlip: ['месяц'],
+  tgMaDue: ['поставщик', 'сумма', 'дата'],
   tgLead: ['фирма', 'имя', 'телефон', 'клиентов', 'ссылка'],
   tgLeadRep: ['фирма', 'имя', 'телефон', 'ссылка'],
   // Основа бота (прототип v89): подписи кнопок и скрытые ответы на нажатия.
@@ -551,6 +554,8 @@ export const MESSAGE_TEMPLATE_ORDER = [
   'tgPlanBad',
   'tgPlanSoon',
   'tgReregPage',
+  'tgMaSlip',
+  'tgMaDue',
   'tgLead',
   'tgLeadRep',
   'tgBtnCopyCode',

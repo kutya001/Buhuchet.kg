@@ -81,6 +81,7 @@ export const FEATURE_TITLES: Record<Feature, string> = {
   indicators: 'Показатели контрагентов',
   cppage: 'Страница контрагента по ссылке',
   site: 'Сайт организации',
+  mgmt: 'Управленческий учёт',
 };
 
 /** Функции, которые работают только вместе с другими (прототип core/org.js, FEATURES[3]). */

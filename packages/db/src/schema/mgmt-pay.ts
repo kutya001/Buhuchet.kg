@@ -341,6 +341,8 @@ export const paySheets = pgTable(
     approvedBy: uuid('approved_by').references(() => users.id),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
     config: jsonb('config').$type<PaySheetConfig>().notNull().default({}),
+    /** Ставки, по которым посчитан документ: взносы, предел, средняя — старый расчёт не меняет проценты. */
+    rates: jsonb('rates').$type<Record<string, number>>().notNull().default({}),
     /** «Исправляется»: утверждён, начато исправление — действуют прежние строки (`variant = current`). */
     fixAt: timestamp('fix_at', { withTimezone: true }),
     fixBy: uuid('fix_by').references(() => users.id),
@@ -357,7 +359,7 @@ export const paySheets = pgTable(
       .where(sql`${t.deletedAt} is null`),
     check(
       'pay_sheets_check',
-      sql`${monthCheck(t.month)} and ${t.status} in (${codes(PAY_SHEET_STATUSES)}) and (${t.status} = 'ok') = (${t.approvedAt} is not null) and (${t.fixAt} is null or ${t.status} = 'ok') and (${t.fixAt} is null) = (${t.fixReason} is null) and char_length(coalesce(${t.fixReason}, '')) <= ${num(FIRM_REASON_MAX)} and jsonb_typeof(${t.config}) = 'object'`,
+      sql`${monthCheck(t.month)} and ${t.status} in (${codes(PAY_SHEET_STATUSES)}) and (${t.status} = 'ok') = (${t.approvedAt} is not null) and (${t.fixAt} is null or ${t.status} = 'ok') and (${t.fixAt} is null) = (${t.fixReason} is null) and char_length(coalesce(${t.fixReason}, '')) <= ${num(FIRM_REASON_MAX)} and jsonb_typeof(${t.config}) = 'object' and jsonb_typeof(${t.rates}) = 'object'`,
     ),
     check('pay_sheets_delete_check', deleteCheck(t)),
     orgIsolation('pay_sheets_isolation', t.orgId),
@@ -390,6 +392,11 @@ export const paySheetRows = pgTable(
     deduction: money('deduction').notNull(),
     /** Средняя зарплата месяца этого человека, база налога, больничный вне налога (часть 8, Т1, Т2, Т5). */
     average: money('average').notNull().default(0),
+    /**
+     * Применялась ли средняя для доплаты налога: у совместителя и «Средняя не применяется» взнос фирмы со средней
+     * считается, а доплаты нет — по одной средней этого не видно, а от неё зависят следующие месяцы года.
+     */
+    averageApplied: boolean('average_applied').notNull().default(false),
     taxBase: money('tax_base').notNull().default(0),
     sick: money('sick').notNull().default(0),
     sortOrder: integer('sort_order').notNull().default(0),

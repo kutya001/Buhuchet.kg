@@ -78,7 +78,7 @@ import { phoneCodeList } from '../../staff/staff';
  */
 
 export const monthOfDate = (d: string): YearMonth => d.slice(0, 7);
-export const dateOfMonth = (m: YearMonth): IsoDate => `${m}-01`;
+
 
 export interface PayTermRecord extends PayTerm {
   id: string;
@@ -269,10 +269,6 @@ export class PayBook {
   }
 }
 
-/** Применялась ли средняя к налогу: у трудового договора без отметки «средняя не применяется». */
-const applied = (r: typeof paySheetRows.$inferSelect) =>
-  (r as { averageApplied?: boolean }).averageApplied ?? r.kind === 'td';
-
 const asRow = (
   r: typeof paySheetRows.$inferSelect,
   reps: readonly (typeof paySheetReports.$inferSelect)[],
@@ -292,7 +288,7 @@ const asRow = (
   cost: r.cost,
   deduction: r.deduction,
   wage: r.average,
-  wageForTax: applied(r),
+  wageForTax: r.averageApplied,
   base: r.taxBase,
   reports: reps.map((x) => ({
     reportId: x.reportId,

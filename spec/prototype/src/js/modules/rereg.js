@@ -12,7 +12,7 @@ function reregPrefill(st,rr,rd){const c=CPM[rr.old],cur=ym(TODAY),t=typeof curTa
   if(!rd)Object.assign(st,{form:'',regime:'',regime2:'',gked:c.gked||'',gked2:[...(c.gked2||[])],bases:[...(c.bases||[])],size:c.size||'small'});else if(!st.gked){st.gked=c.gked||'';st.gked2=[...(c.gked2||[])]}
   st.per=t?t.per:'M';st.d=Object.assign({},d,{ph:d.ph||m&&m.phone||c.phone||null,contact:d.contact||(m?m.name:c.contact||''),head:d.head||c.head||'',resp:c.resp,start:rr.from+'-01',fee:t?String(t.amount):'',first:'full',needf:!!c.needInFile,needpf:!!c.needPayFile})}
 const reregChats=c=>(c.tgs||[]).filter(x=>x.st==='on');
-const reregMin=c=>svcPastOk()?svcStartM(c)||ym(TODAY):ym(TODAY);
+const reregMin=c=>svcPastOk()?maxIso(svcStartM(c)||ym(TODAY),mcMin('cp')):ym(TODAY);
 const reregErrF=(c,f)=>!f?'Укажите месяц':f<reregMin(c)?(svcPastOk()?`Не раньше начала обслуживания старой карточки: ${ymLabel(reregMin(c))}`:svcPastWhy()):f>addMonths(ym(TODAY),12)?'Не дальше года вперёд':'';
 const reregErrT=(c,t)=>!t?'Укажите месяц':t<ym(TODAY)&&!svcPastOk()?svcPastWhy():c.kind!=='oneoff'&&t<svcStartM(c)?`Не раньше начала обслуживания: ${ymLabel(svcStartM(c))}`:t>addMonths(ym(TODAY),12)?'Не дальше года вперёд':'';
 // Блок «Старая карточка» в форме нового контрагента
