@@ -434,7 +434,8 @@ export async function firmPlanReport(tx: Tx, o: PeriodOptions & { canEdit: boole
   const plan = await planOf(tx, months);
   const list = months.map((m) => firmProfit(book, m, o.t));
   const forecast = firmForecast(book, money.total, o.t);
-  const open = one && o.canEdit ? !sectionClosed((await readClosedMonths(tx)).get(one), 'ops') : false;
+  const open =
+    one && o.canEdit ? !sectionClosed((await readClosedMonths(tx)).get(one), 'ops') : false;
   return {
     rows: book.categories
       .map((c) => ({

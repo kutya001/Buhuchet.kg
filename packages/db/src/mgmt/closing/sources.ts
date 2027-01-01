@@ -14,7 +14,8 @@ import type { Tx } from '../../client';
 import type { ListTexts } from '../../list';
 import { firmAccounts } from '../money/accounts';
 import { ensureFirmBooks, firmOpenings } from '../money/books';
-import { firmReconciledThrough, ledgerRows, type LedgerRow } from '../money/ledger';
+import { firmReconciledThrough, ledgerRows } from '../money/ledger';
+import type { LedgerRow } from '@buhuchet/domain';
 
 /*
  * Что закрытие берёт у соседних частей «Учёта»: деньги фирмы (поток 1), прибыль и плановые платежи (поток 4),

@@ -1,5 +1,5 @@
 import { schema } from '@buhuchet/db';
-import { databaseAvailable } from '@buhuchet/db/testing';
+import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import {
   ApiError,
   ListValues,
@@ -23,7 +23,13 @@ import {
 } from '@buhuchet/shared';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD, unzipTexts } from '../../../testing';
+import {
+  apiRequest,
+  createStaffFixture,
+  signIn,
+  TEST_PASSWORD,
+  unzipTexts,
+} from '../../../testing';
 
 type Fixture = Awaited<ReturnType<typeof createStaffFixture>>;
 const som = (n: number) => n * 100;
@@ -67,8 +73,11 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
   });
   const add = async (over: Record<string, unknown> = {}) =>
     (
-      await ok(await call('POST', '/recurring', owner, rent(over)), (x) =>
-        MgmtRecurringSaved.parse(x), 201)
+      await ok(
+        await call('POST', '/recurring', owner, rent(over)),
+        (x) => MgmtRecurringSaved.parse(x),
+        201,
+      )
     ).id;
   const versionOf = async (id: string) =>
     (await get(owner, `/recurring/form?id=${id}`, MgmtRecurringForm)).card!.version;
@@ -76,6 +85,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
   beforeAll(async () => {
     f = await createStaffFixture();
     const db = f.t.admin.db;
+    await seedAllPlatformDictionaries(db);
     const on = { mgmt: true, fee: true, tasks: true, projects: true };
     for (const o of [f.a, f.b]) {
       await db
@@ -94,9 +104,9 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
         })),
       )
       .onConflictDoNothing();
-    [owner, viewer, acc, ownerB] = await Promise.all(
+    [owner, viewer, acc, ownerB] = (await Promise.all(
       ['owner-a', 'senior-a', 'acc-a', 'owner-b'].map((l) => signIn(f.app, l, TEST_PASSWORD)),
-    ) as [string, string, string, string];
+    )) as [string, string, string, string];
 
     const orgId = f.a.orgId;
     const [c] = await db
@@ -232,20 +242,16 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
     expect(debts.in.sum).toBe(som(12_000));
     expect(debts.out).toMatchObject({ sum: som(20_000), overdue: som(20_000), people: 1 });
     expect(state.net).toBe(som(40_000) + debts.in.sum - debts.out.sum);
-    const list = await get(
-      viewer,
-      '/debts?side=out&sort=sum&dir=desc&page=1&size=20',
-      MgmtDebtList,
-    );
+    const list = await get(viewer, '/debts?side=out&sort=sum.desc&size=25', MgmtDebtList);
     expect(list.total).toBe(1);
     expect(list.items[0]).toMatchObject({
       who: 'ОсОО «Бизнес-центр»',
       sum: som(20_000),
-      extra: { s_ph: '+996 555 112 233' },
+      extra: { s_ph: '+996555112233' },
     });
     const kinds = await get(viewer, '/debts/values?side=in&col=kind', ListValues);
     expect(JSON.stringify(kinds)).toContain('Разовые услуги');
-    expect(await refused(await call('GET', '/debts?sort=secret', viewer), 400)).toBeTruthy();
+    expect(await refused(await call('GET', '/debts?sort=secret.asc', viewer), 400)).toBeTruthy();
   });
 
   it('«По контрагентам»: стоимость работы — только с «Видеть зарплату всех»', async () => {
@@ -254,12 +260,12 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
     expect(own.items[0]).toMatchObject({ name: 'ОсОО «Ромашка»', income: som(12_000), work: 0 });
     const seen = await get(viewer, `/reports/contractors?${q}`, MgmtContractorList);
     expect(seen.items[0]).toMatchObject({ income: som(12_000), work: null, net: null });
-    expect((await get(viewer, `/reports/contractors/summary?${q}`, MgmtContractorSummary)).work).toBe(
-      null,
-    );
+    expect(
+      (await get(viewer, `/reports/contractors/summary?${q}`, MgmtContractorSummary)).work,
+    ).toBe(null);
     // Столбца нет совсем: по нему нельзя ни сортировать, ни выгрузить.
     expect(
-      await refused(await call('GET', `/reports/contractors?${q}&sort=work`, viewer), 400),
+      await refused(await call('GET', `/reports/contractors?${q}&sort=work.asc`, viewer), 400),
     ).toBeTruthy();
     expect(
       await refused(
@@ -297,9 +303,9 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
       MgmtRecurringSaved.parse(x),
     );
     expect((await mine()).status).toBe('to_pay');
-    expect(
-      await refused(await skip({ key: '2026-09', version: await versionOf(id) }), 400),
-    ).toBe('mgmt_plan_time');
+    expect(await refused(await skip({ key: '2026-09', version: await versionOf(id) }), 400)).toBe(
+      'mgmt_plan_time',
+    );
 
     const edit = await ok(
       await call('PUT', `/recurring/${id}`, owner, {
@@ -350,7 +356,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
     expect(await refused(await post({ day: 32 }), 400)).toBe('mgmt_plan_day_range');
     expect(await refused(await post({ categoryId: MISSING }), 400)).toBe('mgmt_plan_category');
     expect(await refused(await post({ supplierId: MISSING }), 400)).toBe('mgmt_plan_supplier');
-    expect(await refused(await post({ account: MISSING }), 400)).toBe('mgmt_plan_account');
+    expect(await refused(await post({ account: MISSING }), 400)).toBe('firm_account_invalid');
     // Чужая организация записи не видит и не меняет.
     const id = await add({ name: 'Интернет' });
     expect((await get(ownerB, '/recurring', MgmtRecurringList)).items).toEqual([]);
@@ -407,7 +413,8 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
       month: '2026-09-01',
       status: 'closed',
       closedAt: new Date('2026-10-05T04:00:00Z'),
-      closedBy: f.a.owner.userId,
+      totals: {},
+      closedBy: f.people['acc-a']!.userId,
     });
     expect(
       await refused(

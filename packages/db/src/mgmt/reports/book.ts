@@ -20,6 +20,7 @@ import {
   type RecurMove,
   type Translate,
   type YearMonth,
+  type LedgerKind,
 } from '@buhuchet/domain';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Tx } from '../../client';
@@ -41,7 +42,7 @@ import {
   projectPayments,
   projects,
 } from '../../schema';
-import { ledger as ledgerRowsOf, type LedgerKind } from '../money/ledger';
+import { ledger as ledgerRowsOf } from '../money/ledger';
 import { loadPayBook } from './pay-book';
 import { listTexts } from './texts';
 import { ensureFirmBooks } from '../money/books';
