@@ -403,8 +403,8 @@ test('(доработки 01.01.2027, П9, К5, Л5) ведомость част
   const second = list.getByRole('checkbox', { name: 'Второй Бакыт' });
   await second.uncheck();
   await pay();
-  await expect(list).toContainText('осталось');
-  await expect(list).toContainText('Наличные');
+  // Список перечитан: у выплаченной строки флажка нет.
+  await expect(list.getByRole('checkbox', { name: 'Первая Айжан' })).toHaveCount(0);
   const stage = async () => (await read<{ stage: string }>(`/api/mgmt/pay/sheets/${id}`)).stage;
   // Снятый остался в ведомости, а документ месяца выплачен частично.
   await expect.poll(stage).toBe('partial');

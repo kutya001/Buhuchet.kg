@@ -166,6 +166,7 @@ test.describe('Этап 2: отчёты — сдача, подтверждени
       skipped: 0,
       skippedSum: 0,
       skippedPay: 0,
+      skippedShut: 0,
     });
     expect((await cardOf(request, soc)).status).toBe('todo');
     const file = await uploadToReport(request, origin, soc, `соцфонд-${word}.pdf`);

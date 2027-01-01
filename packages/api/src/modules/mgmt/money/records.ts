@@ -684,6 +684,7 @@ async function settingsView(tx: Tx, ctx: FirmCtx) {
     })),
     steps: s.steps,
     hasClosed: s.hasClosed,
+    booksClosed: s.booksClosed,
     maxMonth: s.firstApproved && s.firstApproved < today ? s.firstApproved : today,
     isOwner: true,
   };

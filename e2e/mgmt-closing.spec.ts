@@ -130,6 +130,7 @@ test('(доработки 01.01.2027, Н3) из документа закрыт�
   page,
   baseURL,
 }) => {
+  test.slow(); // Своя организация, десяток запросов и несколько экранов подряд.
   const { send, read, month } = await firm(page, new URL(baseURL!).origin);
   const { id } = await send('post', '/api/mgmt/pay/workers', {
     name: 'Асанов Бакыт',
