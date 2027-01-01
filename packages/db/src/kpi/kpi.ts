@@ -1,4 +1,5 @@
 import {
+  MonthClosedError,
   neverServed,
   addMonths,
   auditActorName,
@@ -665,7 +666,6 @@ export async function syncFillStatuses(
 ): Promise<FillStatusChange[]> {
   if (pairs.length === 0) return [];
   const ids = [...new Set(pairs.map((p) => p.contractor.id))];
-  const lock = await monthLock(tx);
   await lockKpi(tx, ids);
   const months = pairs.map((p) => p.month).sort();
   const rows = await tx
@@ -983,6 +983,7 @@ export async function saveIndicatorValues(
 ): Promise<{ changed: ValueWrite[]; statuses: FillStatusChange[] }> {
   if (writes.length === 0) return { changed: [], statuses: [] };
   const ids = [...new Set(writes.map((w) => w.contractorId))];
+  const lock = await monthLock(tx);
   await lockKpi(tx, ids);
   const months = writes.map((w) => w.month).sort();
   // Значения перечитаны под блокировкой: правку, сохранённую другим сотрудником, видно по `prev`.

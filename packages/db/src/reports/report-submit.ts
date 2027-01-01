@@ -1,5 +1,6 @@
 import { changeVia, type ChangeVia } from '../context';
 import {
+  closedReportMoveAllowed,
   auditActorName,
   OPEN_REPORT_STATUSES,
   RecordNotFoundError,
