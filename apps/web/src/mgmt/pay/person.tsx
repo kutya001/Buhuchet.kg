@@ -480,7 +480,7 @@ function Papers({
           checked={s.noAvg}
           disabled={ro}
           onChange={(noAvg) => put({ noAvg })}
-          label={<b>{t('pay.w.no_avg')}</b>}
+          label={<b className="block">{t('pay.w.no_avg')}</b>}
         >
           {t('pay.w.no_avg_hint')}
         </CheckRow>

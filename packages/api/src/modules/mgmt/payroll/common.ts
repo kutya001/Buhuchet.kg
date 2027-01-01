@@ -28,7 +28,7 @@ import { serverTexts } from '../../l10n/texts';
 
 /*
  * «Учёт» → «Зарплата» (ТЗ «Доработки 01.01.2027», П5–П11, К3–К7). Читает тот, у кого «Видеть зарплату всех»
- * (payView); записывает — «Рассчитывать зарплату» (payRun); сотрудник без прав видит только свой утверждённый
+ * (payView); записывает — с обоими правами: ещё «Рассчитывать зарплату» (payRun); сотрудник без прав видит только свой утверждённый
  * листок (`slips.ts`). Права проверяют и метод, и политики базы (`app.pay_access()`).
  */
 
@@ -101,9 +101,13 @@ const refusals = (right: string) => ({
 
 /** Кому открыт метод: чтение всех, расчёт, сам сотрудник. */
 const RIGHTS = {
-  view: { gate: requirePermission('payView'), title: 'Видеть зарплату всех' },
-  run: { gate: requirePermission('payRun'), title: 'Рассчитывать зарплату' },
-  own: { gate: requireEmployee, title: 'сотрудник организации' },
+  view: { gates: [requirePermission('payView')], title: 'Видеть зарплату всех' },
+  // Расчёт показывает суммы людей: одного payRun мало, базе тоже нужен payView (`app.pay_access()`).
+  run: {
+    gates: [requirePermission('payView'), requirePermission('payRun')],
+    title: 'Рассчитывать зарплату» и «Видеть зарплату всех',
+  },
+  own: { gates: [requireEmployee], title: 'сотрудник организации' },
 } as const;
 
 type Parsed<S> = S extends ZodType ? z.output<S> : undefined;
@@ -147,7 +151,7 @@ export function payMethod<
   Q extends ZodObject | undefined = undefined,
   B extends ZodType | undefined = undefined,
 >(info: MethodInfo<P, Q, B, O>): PayMethod {
-  const { gate, title } = RIGHTS[info.right];
+  const { gates, title } = RIGHTS[info.right];
   const status = info.created ? 201 : 200;
   return {
     route: createRoute({
@@ -155,7 +159,7 @@ export function payMethod<
       path: `/mgmt/pay${info.path}`,
       tags: ['mgmt'],
       summary: info.summary,
-      middleware: [gate] as const,
+      middleware: [...gates],
       request: requestOf(info),
       responses: {
         [status]: { description: info.summary, content: json(info.out) },
@@ -199,7 +203,7 @@ export function payExport<
       path: `/mgmt/pay${info.path}`,
       tags: ['mgmt'],
       summary: info.summary,
-      middleware: [RIGHTS.view.gate, requirePermission('export')] as const,
+      middleware: [...RIGHTS.view.gates, requirePermission('export')],
       request: requestOf(info),
       responses: {
         200: { description: info.summary, content: xlsxContent },
