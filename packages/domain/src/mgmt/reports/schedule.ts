@@ -1,6 +1,16 @@
 import { addDays, diffDays, isIsoDate, weekdayMondayFirst, type IsoDate } from '../../common/dates';
 import type { Tyiyn } from '../../common/money';
-import { addMonths, daysInMonth, monthOf, monthRange, type YearMonth } from '../../common/months';
+import {
+  addMonths,
+  daysInMonth,
+  monthOf,
+  monthLabel,
+  monthRange,
+  type YearMonth,
+} from '../../common/months';
+import { formatDateRu } from '../../common/dates';
+import type { Translate, UiTextKey } from '../../l10n/texts';
+import { seriesDayMonthText } from '../../tasks/series';
 import type { FirmPlanFrequency } from '../constants';
 
 /*
@@ -143,3 +153,17 @@ export const recurMonthChoices = (today: IsoDate, since: IsoDate): YearMonth[] =
   const cur = monthOf(today);
   return monthRange(addMonths(cur, -12), addMonths(cur, 17)).filter((m) => m >= monthOf(since));
 };
+
+/** «каждый месяц, 5-го числа, до 31.12.2027» (прототип `maRecTxt`). */
+export function recurringWhen(r: RecurRule, t: Translate): string {
+  const day = String(r.day ?? '');
+  const params = {
+    day,
+    date: r.startDate ? formatDateRu(r.startDate) : '',
+    month: r.fromMonth ? monthLabel(r.fromMonth) : '',
+    dayMonth: r.fromMonth && r.day ? seriesDayMonthText(dayInMonth(r.fromMonth, r.day)) : '',
+    weekday: r.startDate ? t(`mar.wd.${recurWeekday(r.startDate)}` as UiTextKey) : '',
+  };
+  const text = t(`mar.when.${r.freq}`, params);
+  return r.until ? t('mar.when.until', { text, date: formatDateRu(r.until) }) : text;
+}

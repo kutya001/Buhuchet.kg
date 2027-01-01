@@ -8,11 +8,11 @@ import {
   recurProblems,
   recurTimeOf,
   recurTimes,
-  type FirmAccountKind,
   type IsoDate,
   type RecurFreq,
   type RecurMove,
   type RecurRule,
+  type Translate,
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
@@ -26,11 +26,14 @@ import {
   firmMoves,
   firmRecurring,
   firmSuppliers,
-  orgAccounts,
 } from '../../schema';
-import { assertMonthOpen } from '../month-lock';
+import { systemCategory } from './calendar';
+import { firmAccountColumns, firmAccounts } from '../money/accounts';
+import { FIRM_ENTITIES, lockFirmBooks } from '../money/common';
+import { assertOpsOpen } from '../money/lock';
 import { recurringOf } from './book';
 import { MgmtPlanRefusedError } from './refused';
+import { listTexts } from './texts';
 
 /*
  * «Платёжный календарь»: повторяющиеся и разовые плановые платежи (доработки 01.01.2027, И4; прототип
@@ -58,46 +61,46 @@ export interface RecurringInput {
   note: string;
 }
 
-/** Запрос на изменение правил фирмы по одному: счётчик предела и ключ повтора без гонок. */
-const lockOrg = (tx: Tx) =>
-  tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended('firm_recurring:' || app.current_org_id()::text, 0))`,
-  );
+/** Кто и когда пишет: день по Бишкеку и тексты словаря (прочитанные до транзакции). */
+export interface RecurringContext {
+  today: IsoDate;
+  t: Translate;
+}
 
 async function accountOf(
   tx: Tx,
   key: string | null,
-  current?: Pick<RecurringRecord, 'accountKind' | 'accountId' | 'accountLabel'>,
-): Promise<{ accountKind: FirmAccountKind | null; accountId: string | null; accountLabel: string }> {
+  current: RecurringRecord | undefined,
+  t: Translate,
+) {
   if (!key) return { accountKind: null, accountId: null, accountLabel: '' };
-  if (key === 'cash' || key === 'owner')
-    return { accountKind: key, accountId: null, accountLabel: '' };
   // Счёт удалили из «Реквизитов организации» — правило, где он уже стоит, сохраняется.
   if (current?.accountId === key)
-    return { accountKind: 'account', accountId: key, accountLabel: current.accountLabel };
-  const [found] = await tx
-    .select({ no: orgAccounts.accountNo, phone: orgAccounts.phone })
-    .from(orgAccounts)
-    .where(eq(orgAccounts.id, key));
-  if (!found) throw new MgmtPlanRefusedError('account', 400, 'account');
-  return {
-    accountKind: 'account',
-    accountId: key,
-    accountLabel: (found.no ?? found.phone ?? '').slice(0, 60),
-  };
+    return {
+      accountKind: 'account' as const,
+      accountId: key,
+      accountLabel: current.accountLabel,
+    };
+  return firmAccountColumns(await firmAccounts(tx, listTexts(t)), key);
 }
 
 /** Поля записи из окна: лишнее для выбранной частоты и направления не пишется. */
-async function fieldsOf(tx: Tx, f: RecurringInput, since: IsoDate, current?: RecurringRecord) {
+async function fieldsOf(
+  tx: Tx,
+  f: RecurringInput,
+  since: IsoDate,
+  t: Translate,
+  current?: RecurringRecord,
+) {
   const problem = recurProblems(f, since)[0];
   if (problem) throw new MgmtPlanRefusedError(problem.problem, 400, problem.field);
   const categoryId = f.move ? null : f.categoryId;
   if (categoryId) {
     const [c] = await tx
-      .select({ system: firmCategories.system, hidden: firmCategories.hidden })
+      .select({ code: firmCategories.code, hidden: firmCategories.hidden })
       .from(firmCategories)
       .where(eq(firmCategories.id, categoryId));
-    if (!c || c.system || (c.hidden && current?.categoryId !== categoryId))
+    if (!c || systemCategory(c.code) || (c.hidden && current?.categoryId !== categoryId))
       throw new MgmtPlanRefusedError('category', 400, 'what');
   }
   const supplierId = f.move ? null : f.supplierId;
@@ -121,7 +124,7 @@ async function fieldsOf(tx: Tx, f: RecurringInput, since: IsoDate, current?: Rec
     categoryId,
     moveKind: f.move,
     supplierId,
-    ...(await accountOf(tx, f.account, current)),
+    ...(await accountOf(tx, f.account, current, t)),
     name: f.name.trim(),
     note: f.note.trim(),
   };
@@ -211,7 +214,7 @@ async function linkFirst(
       throw new MgmtPlanRefusedError('link', 409);
     await updateWithHistory(tx, {
       table: firmExpenses,
-      entity: 'firm_expense',
+      entity: FIRM_ENTITIES.expense,
       id: e.id,
       version: e.version,
       patch: planned,
@@ -226,7 +229,7 @@ async function linkFirst(
   if (!v || v.recurringId || v.kind !== f.moveKind) throw new MgmtPlanRefusedError('link', 409);
   await updateWithHistory(tx, {
     table: firmMoves,
-    entity: 'firm_move',
+    entity: FIRM_ENTITIES.move,
     id: v.id,
     version: v.version,
     patch: planned,
@@ -239,10 +242,10 @@ export async function addRecurring(
     link?: { kind: 'expense' | 'move'; id: string };
     requestKey?: string | null;
   },
-  ctx: { since: IsoDate },
+  ctx: RecurringContext,
 ): Promise<{ id: string }> {
-  await lockOrg(tx);
-  const fields = await fieldsOf(tx, input, ctx.since);
+  const { startsOn: since } = await lockFirmBooks(tx, ctx.today);
+  const fields = await fieldsOf(tx, input, since, ctx.t);
   if (input.requestKey) {
     const body = (f: RecurringFields) => requestBody(HISTORY_FIELDS.map((k) => f[k]));
     const [found] = await tx
@@ -297,18 +300,18 @@ export async function updateRecurring(
   tx: Tx,
   id: string,
   input: RecurringInput & { active: boolean; version: number },
-  ctx: { since: IsoDate },
+  ctx: RecurringContext,
 ): Promise<{ id: string }> {
-  await lockOrg(tx);
+  const { startsOn: since } = await lockFirmBooks(tx, ctx.today);
   const old = await lockRecurring(tx, id, input.version);
-  let fields = await fieldsOf(tx, input, ctx.since, old);
+  let fields = await fieldsOf(tx, input, since, ctx.t, old);
   const changed = SPLIT_FIELDS.some((k) => fields[k] !== old[k]);
   const from = fields.fromMonth ?? fields.startDate!;
   if (!changed && old.frequency !== 'once')
     fields = { ...fields, fromMonth: old.fromMonth, startDate: old.startDate };
 
   const was = recurringOf(old);
-  if (changed && old.frequency !== 'once' && recurTimes(was, ctx.since, addDays(from, -1)).length) {
+  if (changed && old.frequency !== 'once' && recurTimes(was, since, addDays(from, -1)).length) {
     const next = await insertRecurring(tx, fields, {
       active: input.active,
       skipped: old.skipped.filter((k) => keyFrom(k, from)),
@@ -360,12 +363,13 @@ export async function skipRecurring(
   tx: Tx,
   id: string,
   o: { key: string; back: boolean; version: number },
-  ctx: { since: IsoDate },
+  ctx: RecurringContext,
 ): Promise<void> {
+  const { startsOn: since } = await lockFirmBooks(tx, ctx.today);
   const row = await lockRecurring(tx, id, o.version);
-  const time = recurTimeOf(recurringOf(row), o.key, ctx.since);
+  const time = recurTimeOf(recurringOf(row), o.key, since);
   if (!time) throw new MgmtPlanRefusedError('time', 400, 'key');
-  await assertMonthOpen(tx, { section: 'ops', dates: [time.due] });
+  await assertOpsOpen(tx, [time.due]);
   if (!o.back && (await recurringPaid(tx, id, o.key))) throw new MgmtPlanRefusedError('paid', 409);
   const skipped = o.back
     ? row.skipped.filter((k) => k !== o.key)
@@ -385,9 +389,7 @@ async function recurringPaid(tx: Tx, id: string, key: string): Promise<boolean> 
     const [found] = await tx
       .select({ id: table.id })
       .from(table)
-      .where(
-        and(eq(table.recurringId, id), eq(table.recurringKey, key), isNull(table.deletedAt)),
-      )
+      .where(and(eq(table.recurringId, id), eq(table.recurringKey, key), isNull(table.deletedAt)))
       .limit(1);
     if (found) return true;
   }
@@ -399,7 +401,9 @@ export async function deleteRecurring(
   tx: Tx,
   id: string,
   o: { version: number; reason: string },
+  ctx: RecurringContext,
 ): Promise<void> {
+  await lockFirmBooks(tx, ctx.today);
   const row = await lockRecurring(tx, id, o.version);
   await tx
     .update(firmRecurring)

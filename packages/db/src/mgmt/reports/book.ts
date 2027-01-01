@@ -12,7 +12,7 @@ import {
   productionCalendar,
   type BookContractor,
   type BookFeeMonth,
-  type BookLedgerRow,
+  type BookRef,
   type BookRecurring,
   type FirmBook,
   type FirmMoveKind,
@@ -34,7 +34,6 @@ import {
   firmExpenses,
   firmMoves,
   firmRecurring,
-  firmSettings,
   firmSuppliers,
   monthClosings,
   oneOffServicePayments,
@@ -42,23 +41,17 @@ import {
   projectPayments,
   projects,
 } from '../../schema';
-import { firmLedgerRows } from './ledger-rows';
+import { ledger as ledgerRowsOf, type LedgerKind } from '../money/ledger';
 import { loadPayBook } from './pay-book';
-import { withPayAccess } from '../pay-access';
+import { listTexts } from './texts';
+import { withPayAccess } from '../access';
+import { ensureFirmBooks } from '../money/books';
 
 /*
  * «Учёт»: снимок данных фирмы для «Платёжного календаря», «Долгов» и «Отчётов» (поток 4; прототип v229
  * modules/mgmt-core.js). Читается одной транзакцией, считает — домен (`firmPlan`, `firmDebts`, `firmProfit`).
  * Область — вся организация: право «Учёт: просматривать» (`maView`) области не имеет.
  */
-
-/** Учёт ещё не настроен: «Вести учёт с» пусто. */
-export class FirmNotSetUpError extends Error {
-  constructor() {
-    super('ma_not_set_up');
-    this.name = 'FirmNotSetUpError';
-  }
-}
 
 export interface FirmBookOptions {
   today: IsoDate;
@@ -69,6 +62,17 @@ export interface FirmBookOptions {
   until?: YearMonth;
 }
 
+const LEDGER_REF = {
+  fee: 'fee',
+  svc: 'service',
+  proj: 'project',
+  expense: 'expense',
+  move: 'move',
+  out: 'pay',
+  tax: 'paytax',
+  bonus: 'bonus',
+} as const satisfies Record<LedgerKind, BookRef['kind']>;
+
 const byOwner = <T, K>(rows: readonly T[], of: (x: T) => K): Map<K, T[]> => {
   const out = new Map<K, T[]>();
   for (const x of rows) {
@@ -78,14 +82,6 @@ const byOwner = <T, K>(rows: readonly T[], of: (x: T) => K): Map<K, T[]> => {
   }
   return out;
 };
-
-/** Настройка учёта: с какого дня ведётся и день выплаты зарплаты; не настроен — null. */
-export async function firmSince(tx: Tx): Promise<{ since: IsoDate; payDay: number } | null> {
-  const [s] = await tx
-    .select({ since: firmSettings.since, payDay: firmSettings.payDay })
-    .from(firmSettings);
-  return s?.since ? { since: s.since, payDay: s.payDay } : null;
-}
 
 /** Закрытые месяцы: документы «Закрытия месяца» без доступа к «Операциям» и прежние «Финансов». */
 async function closedFor(tx: Tx): Promise<Set<YearMonth>> {
@@ -106,7 +102,7 @@ async function contractorsBook(
   ids: readonly string[],
   today: IsoDate,
   until: YearMonth,
-): Promise<BookContractor[]> {
+): Promise<{ list: BookContractor[]; served: (month: YearMonth) => string[] }> {
   const subjects = await feeSubjectsWithPayments(tx, ids);
   const cur = monthOf(today);
   const out: BookContractor[] = [];
@@ -143,12 +139,26 @@ async function contractorsBook(
     if (rows.length || fees.advance)
       out.push({ id: c.id, name: c.name, fees: rows, advance: Math.max(0, fees.advance) });
   }
-  return out;
+  return {
+    list: out,
+    served: (month) =>
+      [...subjects.values()]
+        .filter(
+          ({ subject: c }) =>
+            !neverServed({ kind: c.oneOff ? 'oneoff' : 'regular', periods: c.periods }) &&
+            inService(c.periods, month),
+        )
+        .map(({ subject: c }) => c.id),
+  };
 }
 
-export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook> {
-  const settings = await firmSince(tx);
-  if (!settings) throw new FirmNotSetUpError();
+/** Снимок вместе с обслуживанием контрагентов: кто в каком месяце обслуживался — для «По контрагентам». */
+export interface FirmBookData extends FirmBook {
+  served: (month: YearMonth) => string[];
+}
+
+export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBookData> {
+  const books = await ensureFirmBooks(tx, o.today);
   const calendar = productionCalendar(await productionCalendarEntries(tx));
   const shift = (d: IsoDate) => nextWorkingDay(calendar, d);
   const cur = monthOf(o.today);
@@ -193,6 +203,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       .where(isNull(oneOffServices.deletedAt)),
     tx
       .select({
+        id: oneOffServicePayments.id,
         owner: oneOffServicePayments.serviceId,
         date: oneOffServicePayments.paidOn,
         amount: oneOffServicePayments.amount,
@@ -212,6 +223,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       .from(projects),
     tx
       .select({
+        id: projectPayments.id,
         owner: projectPayments.projectId,
         date: projectPayments.paidOn,
         amount: projectPayments.amount,
@@ -253,10 +265,10 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       .from(firmRecurring)
       .where(isNull(firmRecurring.deletedAt))
       .orderBy(asc(firmRecurring.createdAt), asc(firmRecurring.id)),
-    firmLedgerRows(tx, { from: settings.since, payView: o.payView, t: o.t }),
+    ledgerRowsOf(tx, { from: books.startsOn, payView: o.payView, t: listTexts(o.t) }),
     withPayAccess(tx, () =>
       loadPayBook(tx, {
-        since: settings.since,
+        since: books.startsOn,
         today: o.today,
         names: o.payView,
         nextWorkingDay: shift,
@@ -268,13 +280,16 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
   const servicePaysOf = byOwner(servicePays, (p) => p.owner);
   const projectPaysOf = byOwner(projectPays, (p) => p.owner);
   const expensePaysOf = byOwner(expensePays, (p) => p.owner);
+  // Расчётам нужна сама услуга или проект, а не их оплата.
+  const ownerOf = new Map([...servicePays, ...projectPays].map((p) => [p.id, p.owner]));
   return {
     today: o.today,
-    since: settings.since,
-    payDay: settings.payDay,
+    since: books.startsOn,
+    payDay: books.payDay,
     nextWorkingDay: shift,
     closed,
-    contractors: fees,
+    contractors: fees.list,
+    served: fees.served,
     contractorNames: new Map(names.map((c) => [c.id, c.name])),
     services: services.map((s) => ({ ...s, pays: servicePaysOf.get(s.id) ?? [] })),
     projects: projectRows.map(({ status, ...p }) => ({
@@ -282,7 +297,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       cancelled: status === 'cancelled',
       pays: projectPaysOf.get(p.id) ?? [],
     })),
-    categories: withBank(categories),
+    categories,
     suppliers,
     expenses: expenses.map((e) => ({
       id: e.id,
@@ -311,7 +326,18 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       plannedSum: v.recurringAmount,
     })),
     recurring: recurring.map(recurringOf),
-    ledger: ledger satisfies readonly BookLedgerRow[],
+    ledger: ledger.map((x) => ({
+      date: x.date,
+      account: x.account || null,
+      sum: x.sum,
+      group: x.group,
+      title: x.title,
+      ref: {
+        kind: LEDGER_REF[x.ref.kind],
+        id: ownerOf.get(x.ref.id ?? '') ?? x.ref.id ?? '',
+        contractorId: x.ref.contractorId,
+      },
+    })),
     pay: pay.months,
     payTax: pay.tax,
     bonuses: bonuses
@@ -320,13 +346,6 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
     payView: o.payView,
   };
 }
-
-/** Комиссия за перевод — статья «Банк» (прототип: код `bank`): обычная, найти можно только по названию. */
-export const BANK_CATEGORY = 'Банк';
-const withBank = <T extends { name: string; code: string | null }>(rows: readonly T[]) => {
-  const bank = rows.find((c) => c.name.trim().toLowerCase() === BANK_CATEGORY.toLowerCase());
-  return rows.map((c) => (c === bank && !c.code ? { ...c, code: 'bank' } : c));
-};
 
 /** Строка таблицы повторов → правило домена. */
 export const recurringOf = (r: typeof firmRecurring.$inferSelect): BookRecurring => ({

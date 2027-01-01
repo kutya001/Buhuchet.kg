@@ -2,11 +2,11 @@ import {
   addDays,
   addMonths,
   diffDays,
+  FIRM_SYSTEM_CATEGORY_CODES,
   firmAccountKey,
   firmPlan,
   isWorkingDay,
   lastDayOf,
-  ledgerGroupName,
   monthOf,
   planFactSide,
   planOfMonth,
@@ -25,7 +25,6 @@ import {
   type IsoDate,
   type ListQuery,
   type PlanRow,
-  type PlanStatus,
   type Translate,
   type Tyiyn,
   type YearMonth,
@@ -33,15 +32,10 @@ import {
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { productionCalendarEntries } from '../../platform-dicts/platform-dicts';
-import { rowList, rowListExport, rowListPage, rowListValues, type RowColumn } from '../../row-list';
 import { firmCategories, firmRecurring, firmSuppliers } from '../../schema';
-import {
-  contractorExtras,
-  extraColumnDefs,
-  supplierExtras,
-  type ExtraCells,
-  type ExtraKey,
-} from '../extra-columns';
+import { contractorExtras, supplierExtras, type ExtraCells, type ExtraKey } from '../extra-columns';
+import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
+import { extraColumns } from './columns';
 import { loadFirmMoney } from './accounts';
 import { loadFirmBook, recurringOf, type FirmBookOptions } from './book';
 
@@ -67,6 +61,10 @@ export interface EntryView {
   target: MgmtTargetView | null;
 }
 
+/** Служебная статья: её заполняют зарплата и бонусы, вручную не выбирают. */
+export const systemCategory = (code: string | null): boolean =>
+  (FIRM_SYSTEM_CATEGORY_CODES as readonly (string | null)[]).includes(code);
+
 /** Строка движения денег в списке: дата, счёт и запись, которую откроет нажатие. */
 export function ledgerEntry(
   x: BookLedgerRow,
@@ -88,9 +86,7 @@ export function ledgerEntry(
   return {
     id: `${r.kind}:${r.id}:${n}`,
     title: x.title,
-    hint: x.account
-      ? (accounts.get(x.account) ?? t('mar.account.gone'))
-      : t('mar.account.none'),
+    hint: x.account ? (accounts.get(x.account) ?? t('mar.account.gone')) : t('mar.account.none'),
     date: x.date,
     sum: x.sum,
     target,
@@ -213,7 +209,7 @@ export async function firmCalendar(
   const until = `${year}-12`;
   const book = await loadFirmBook(tx, { ...o, until: until > cur ? until : cur });
   const [money, versions, calendar] = await Promise.all([
-    loadFirmMoney(tx, book),
+    loadFirmMoney(tx, book, o.t),
     recurringVersions(tx),
     productionCalendarEntries(tx).then(productionCalendar),
   ]);
@@ -273,31 +269,53 @@ const PLAN_CONTRACTOR: readonly ExtraKey[] = [
 ];
 const PLAN_SUPPLIER: readonly ExtraKey[] = ['s_inn', 's_ph', 's_rq', 's_last'];
 
-const PLAN_COLUMNS: Record<string, RowColumn> = {
-  date: { type: 'date', label: 'mar.col.due', sqlType: 'date' },
-  dir: { type: 'enum', label: 'mar.col.dir', sqlType: 'text', display: 'dir_text' },
-  title: { type: 'text', label: 'mar.col.who', sqlType: 'text' },
-  group: { type: 'enum', label: 'mar.col.kind', sqlType: 'text' },
-  status: { type: 'enum', label: 'mar.col.status', sqlType: 'text', display: 'status_text' },
-  sum: { type: 'money', label: 'mar.col.plan', sqlType: 'real' },
-  fact: { type: 'money', label: 'mar.col.fact', sqlType: 'real' },
-  left: { type: 'money', label: 'mar.col.left', sqlType: 'real' },
-  // Дополнительные (О7): сначала скрыты.
-  note: { type: 'text', label: 'mar.col.for', sqlType: 'text' },
-  late: { type: 'number', label: 'mar.col.late', sqlType: 'integer' },
-  account: { type: 'enum', label: 'mar.col.account', sqlType: 'text' },
-  source: { type: 'enum', label: 'mar.col.source', sqlType: 'text' },
-  ...extraColumnDefs([...PLAN_CONTRACTOR, ...PLAN_SUPPLIER]),
-};
-export const planFactLabelKeys = Object.fromEntries(
-  Object.entries(PLAN_COLUMNS).map(([k, c]) => [k, c.label]),
-);
+interface PlanFactRow extends PlanRowView {
+  late: number;
+  account: string | null;
+  source: 'recurring' | 'fee' | 'service' | 'project' | 'expense' | 'pay';
+  cells: ExtraCells;
+}
 
-const planStatusText = (t: Translate, s: PlanStatus) => t(`mar.st.${s}`);
+const planHidden = (t: Translate): ComputedColumn<PlanFactRow>[] => [
+  { key: 'note', type: 'text', label: 'mar.col.for', val: (x) => x.note },
+  { key: 'late', type: 'int', label: 'mar.col.late', val: (x) => x.late },
+  { key: 'account', type: 'enum', label: 'mar.col.account', val: (x) => x.account },
+  {
+    key: 'source',
+    type: 'enum',
+    label: 'mar.col.source',
+    val: (x) => x.source,
+    text: (x) => t(`mar.src.${x.source}`),
+  },
+  ...extraColumns<PlanFactRow>([...PLAN_CONTRACTOR, ...PLAN_SUPPLIER]),
+];
+const planColumns = (t: Translate): ComputedColumn<PlanFactRow>[] => [
+  { key: 'date', type: 'date', label: 'mar.col.due', val: (x) => x.date },
+  {
+    key: 'dir',
+    type: 'enum',
+    label: 'mar.col.dir',
+    val: (x) => x.dir,
+    text: (x) => t(x.dir === 'in' ? 'mar.in' : 'mar.out'),
+  },
+  { key: 'title', type: 'text', label: 'mar.col.who', val: (x) => x.title },
+  { key: 'group', type: 'enum', label: 'mar.col.kind', val: (x) => x.group },
+  {
+    key: 'status',
+    type: 'enum',
+    label: 'mar.col.status',
+    val: (x) => x.status,
+    text: (x) => t(`mar.st.${x.status}`),
+  },
+  { key: 'sum', type: 'money', label: 'mar.col.plan', val: (x) => x.sum, total: true },
+  { key: 'fact', type: 'money', label: 'mar.col.fact', val: (x) => x.fact, total: true },
+  { key: 'left', type: 'money', label: 'mar.col.left', val: (x) => x.left, total: true },
+  ...planHidden(t),
+];
 
-async function planFactRows(tx: Tx, o: Omit<FirmBookOptions, 'until'> & { month: YearMonth }) {
+async function planFactRows(tx: Tx, o: PlanFactOptions) {
   const { book, rows } = await planMonth(tx, o);
-  const [money, versions] = await Promise.all([loadFirmMoney(tx, book), recurringVersions(tx)]);
+  const [money, versions] = [await loadFirmMoney(tx, book, o.t), await recurringVersions(tx)];
   const expenses = new Map(book.expenses.map((e) => [e.id, e]));
   const recurring = new Map(book.recurring.map((r) => [r.id, r]));
   const refs = rows.map(({ source: s }) => {
@@ -310,60 +328,57 @@ async function planFactRows(tx: Tx, o: Omit<FirmBookOptions, 'until'> & { month:
       account: r?.account ? (money.names.get(r.account) ?? null) : null,
     };
   });
-  const [contractors, suppliers] = await Promise.all([
-    contractorExtras(
-      tx,
-      refs.map((r) => r.contractorId),
-      o.t,
-    ),
-    supplierExtras(
-      tx,
-      refs.map((r) => r.supplierId),
-    ),
-  ]);
+  const contractors = await contractorExtras(
+    tx,
+    refs.map((r) => r.contractorId),
+    o.t,
+  );
+  const suppliers = await supplierExtras(
+    tx,
+    refs.map((r) => r.supplierId),
+  );
   const c = { book, versions };
-  return rowList(
-    rows.map((x, i) => {
+  return computedList(
+    rows.map((x, i): PlanFactRow => {
       const r = refs[i]!;
       const kind = x.source.kind;
-      const extra: ExtraCells & Record<string, string | number | null> = {
-        note: x.note || null,
-        late:
-          planStatus(x, o.today) === 'overdue' ? Math.max(0, diffDays(o.today, x.date)) : 0,
+      return {
+        ...planRowView(x, c),
+        late: planStatus(x, o.today) === 'overdue' ? Math.max(0, diffDays(o.today, x.date)) : 0,
         account: r.account,
-        source: o.t(`mar.src.${kind === 'paytax' ? 'pay' : kind}`),
-        ...(r.contractorId ? contractors.get(r.contractorId) : {}),
-        ...(r.supplierId ? suppliers.get(r.supplierId) : {}),
+        source: kind === 'paytax' ? 'pay' : kind,
+        cells: {
+          ...(r.contractorId ? contractors.get(r.contractorId) : {}),
+          ...(r.supplierId ? suppliers.get(r.supplierId) : {}),
+        },
       };
-      return { ...planRowView(x, c), extra };
     }),
-    PLAN_COLUMNS,
-    (x, k) => {
-      if (k === 'dir_text') return o.t(x.dir === 'in' ? 'mar.in' : 'mar.out');
-      if (k === 'status_text') return planStatusText(o.t, x.status);
-      return k in x ? x[k as keyof typeof x] : (x.extra[k] ?? null);
-    },
+    planColumns(o.t),
+    { key: 'date', dir: 'asc' },
   );
 }
 
 type PlanFactOptions = Omit<FirmBookOptions, 'until'> & { month: YearMonth };
-const PLAN_SORT = { key: 'date', dir: 'asc' } as const;
-export const listPlanFact = async (tx: Tx, o: PlanFactOptions, query: ListQuery) =>
-  rowListPage(tx, await planFactRows(tx, o), query, PLAN_SORT);
+
+export async function listPlanFact(tx: Tx, o: PlanFactOptions, query: ListQuery) {
+  const page = await (await planFactRows(tx, o)).page(tx, query);
+  const hidden = planHidden(o.t);
+  return { ...page, rows: page.rows.map((x) => ({ ...x, extra: extraOf(x, hidden) })) };
+}
 export const planFactValues = async (tx: Tx, o: PlanFactOptions, key: string, q?: string) =>
-  rowListValues(tx, await planFactRows(tx, o), key, q);
+  (await planFactRows(tx, o)).values(tx, key, q);
 export const exportPlanFact = async (
   tx: Tx,
   o: PlanFactOptions,
   query: ListQuery,
   keys: readonly string[],
-) => rowListExport(tx, await planFactRows(tx, o), query, keys, PLAN_SORT);
+) => (await planFactRows(tx, o)).export(tx, query, keys);
 
 /* ───────────── «Повторяющиеся» ───────────── */
 
 export async function listRecurring(tx: Tx, o: FirmBookOptions) {
   const book = await loadFirmBook(tx, o);
-  const money = await loadFirmMoney(tx, book);
+  const money = await loadFirmMoney(tx, book, o.t);
   const paid = new Set(
     [...book.expenses, ...book.moves]
       .filter((x) => x.recurringId)
@@ -397,18 +412,22 @@ export async function recurringForm(tx: Tx, o: FirmBookOptions & { id?: string }
     : [];
   const book = await loadFirmBook(tx, o);
   const [money, categories, suppliers] = await Promise.all([
-    loadFirmMoney(tx, book),
+    loadFirmMoney(tx, book, o.t),
     tx
       .select({
         id: firmCategories.id,
         name: firmCategories.name,
-        system: firmCategories.system,
+        code: firmCategories.code,
         hidden: firmCategories.hidden,
       })
       .from(firmCategories)
       .orderBy(asc(firmCategories.sortOrder), asc(firmCategories.name), asc(firmCategories.id)),
     tx
-      .select({ id: firmSuppliers.id, name: firmSuppliers.name, deletedAt: firmSuppliers.deletedAt })
+      .select({
+        id: firmSuppliers.id,
+        name: firmSuppliers.name,
+        deletedAt: firmSuppliers.deletedAt,
+      })
       .from(firmSuppliers)
       .orderBy(asc(firmSuppliers.name), asc(firmSuppliers.id)),
   ]);
@@ -423,8 +442,7 @@ export async function recurringForm(tx: Tx, o: FirmBookOptions & { id?: string }
     rule && rule.freq !== 'once'
       ? recurTimes(rule, book.since, addDays(o.today, 800)).find(
           (x) =>
-            !paid.has(x.key) &&
-            (rule.fromMonth ? x.key >= monthOf(o.today) : x.due >= o.today),
+            !paid.has(x.key) && (rule.fromMonth ? x.key >= monthOf(o.today) : x.due >= o.today),
         )
       : undefined;
   const accounts = money.accounts.map(({ key, name }) => ({ key, name }));
@@ -435,7 +453,7 @@ export async function recurringForm(tx: Tx, o: FirmBookOptions & { id?: string }
     since: book.since,
     accounts,
     categories: categories
-      .filter((c) => !c.system && (!c.hidden || c.id === row?.categoryId))
+      .filter((c) => !systemCategory(c.code) && (!c.hidden || c.id === row?.categoryId))
       .map(({ id, name }) => ({ id, name })),
     suppliers: suppliers
       .filter((s) => !s.deletedAt || s.id === row?.supplierId)
@@ -483,21 +501,25 @@ export async function firmMainPlan(tx: Tx, o: Omit<FirmBookOptions, 'until'>) {
   const versions = await recurringVersions(tx);
   const plan = firmPlan(book, book.since, lastDayOf(last), o.t);
   const waiting = plan.filter((x) => planPending(x));
-  const near = waiting.filter((x) => x.date <= addDays(o.today, MAIN_DAYS));
+  const near = waiting.filter((x) => x.dir < 0 && x.date <= addDays(o.today, MAIN_DAYS));
   const soon = waiting.filter((x) => x.date <= lastDayOf(cur));
+  // Столбики — доходы и расходы: займы и деньги владельца в них не входят (прототип `maPlIn`, `maPlOut`).
+  const moveOf = new Map(book.recurring.map((r) => [r.id, r.move]));
+  const counted = plan.filter((x) => {
+    const move = x.source.kind === 'recurring' ? moveOf.get(x.source.recurringId) : null;
+    return !move || move === 'inc';
+  });
   const c = { book, versions };
   return {
     today: o.today,
     rows: near.slice(0, MAIN_ROWS).map((x) => planRowView(x, c)),
     total: near.length,
     months: Array.from({ length: 6 }, (_, i) => addMonths(cur, i)).map((month) => {
-      const own = planOfMonth(plan, month);
+      const own = planOfMonth(counted, month);
       return { month, in: planSum(own, 1, 'sum'), out: planSum(own, -1, 'sum') };
     }),
     wait: planSum(soon, 1, 'left'),
     must: planSum(soon, -1, 'left'),
-    lateCount: waiting.filter((x) => x.date < o.today).length,
+    lateCount: near.filter((x) => x.date < o.today).length,
   };
 }
-
-export { ledgerGroupName };
