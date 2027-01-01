@@ -37,6 +37,11 @@ export interface AvgWageValue {
   from: IsoDate;
   /** Целые сомы в тыйынах; null — значения ещё нет. */
   amount: Tyiyn | null;
+  /**
+   * «Полная средняя» — для зарплаты сотрудников фирм в «Учёте» (v229, Т1); на взнос ИП не влияет. null — как
+   * сумма; поля нет (прежний файл, старая страница) — сохранённое значение остаётся.
+   */
+  fullAmount?: Tyiyn | null;
   source: string;
   note: string;
   verify: boolean;
@@ -55,7 +60,8 @@ export interface IpSelfRateValue {
   verify: boolean;
 }
 
-export type AvgWageField = 'place' | 'region' | 'from' | 'amount' | 'source' | 'note' | 'offices';
+export type AvgWageField =
+  'place' | 'region' | 'from' | 'amount' | 'fullAmount' | 'source' | 'note' | 'offices';
 /**
  * Что не так: `required` — пусто, `date` — не дата, `dup` — с этой даты уже есть запись с теми же УГНС,
  * `amount` — сумма не больше 0 или слишком большая, `chars` — управляющие знаки, `long` — длиннее предела,
@@ -127,14 +133,14 @@ export function avgWageProblems(
           ? 'dup'
           : null,
   );
-  if (
-    value.amount !== null &&
-    (!Number.isInteger(value.amount) ||
-      value.amount <= 0 ||
-      value.amount % 100 !== 0 ||
-      value.amount > AVG_WAGE_MAX_SOM * 100)
-  ) {
-    set('amount', 'amount');
+  for (const field of ['amount', 'fullAmount'] as const) {
+    const v = value[field] ?? null;
+    if (
+      v !== null &&
+      (!Number.isInteger(v) || v <= 0 || v % 100 !== 0 || v > AVG_WAGE_MAX_SOM * 100)
+    ) {
+      set(field, 'amount');
+    }
   }
   set('source', textProblem(value.source, AVG_WAGE_LIMITS.source, true));
   set('note', textProblem(value.note, AVG_WAGE_LIMITS.note, true));

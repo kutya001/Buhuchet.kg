@@ -20,6 +20,7 @@ export const MODULE_RULES = [
     'общее: RLS и роли',
   ],
   [/^app\.rate_limit_/, 'общее: пределы попыток'],
+  [/^app\.(pay_|contractor_responsible)/, 'mgmt'],
   [/^app\.(maintenance_until|job_org_times)$/, 'общее: выпуск и расписание'],
   [/^app\.(auth_|password_|session_log_sync$|login_lock_stats$|request_access$)/, 'auth'],
   [

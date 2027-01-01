@@ -127,6 +127,13 @@ test.describe('Админка: «Среднемесячная зарплата»
       await row.getByText(place).first().click();
       const edit = page.getByRole('dialog', { name: 'Среднемесячная зарплата' });
       await edit.locator('[data-smz-field="amount"]').fill('26 000');
+      // «Полная средняя» (v229) — для зарплаты в «Учёте»: не число — ошибка, верная видна в столбце.
+      const full = edit.locator('[data-smz-field="fullAmount"]');
+      await expect(full).toHaveValue('');
+      await full.fill('много');
+      await edit.locator('[data-smz-save]').click();
+      await expect(edit).toContainText('Введите сумму больше 0 или оставьте пусто');
+      await full.fill('41 000');
       const updated = page.waitForResponse(
         (r) =>
           r.url().includes(`/api/admin/avg-wages/${own!.key}`) && r.request().method() === 'PUT',
@@ -136,12 +143,13 @@ test.describe('Админка: «Среднемесячная зарплата»
       await expect(edit).toBeHidden();
       await expect(history).toContainText(
         new RegExp(
-          `Среднемесячная зарплата: «${place} с 01\\.01\\.2031: 25\\s000\\sсом» → «${place} с 01\\.01\\.2031: 26\\s000\\sсом»`,
+          `Среднемесячная зарплата: «${place} с 01\\.01\\.2031: 25\\s000\\sсом, полная — как сумма» → «${place} с 01\\.01\\.2031: 26\\s000\\sсом, полная — 41\\s000\\sсом»`,
         ),
       );
 
       // «Удалить» берёт версию из строки списка: сначала строка с новой суммой.
       await expect(row).toContainText(/26\s000/);
+      if (!isMobile) await expect(row).toContainText(/41\s000/);
       await row.locator('[data-row-menu]').click();
       await page
         .getByRole('menu', { name: 'Действия' })

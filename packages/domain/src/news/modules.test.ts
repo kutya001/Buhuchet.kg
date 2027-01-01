@@ -38,6 +38,7 @@ describe('модули новости — как NEWS_MODS и newsModOk прот
       'tasks',
       'files',
       'dm',
+      'ma',
       'staff',
       'dicts',
       'org',

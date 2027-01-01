@@ -403,17 +403,6 @@ export const KB_STEP_RULES: Readonly<Record<string, KbStepRule>> = {
     done: { kind: 'history', entity: 'dm_token', actions: ['create', 'dm_reissue'] },
   },
   dmlnk: { module: 'dm' },
-  // «Управленческий учёт» (доработки 01.01.2027; прототип v229): все шаги — «Посмотреть»; права — в
-  // справочнике (`perm`), функция — `featk`.
-  mapol: { module: 'org' },
-  mamoney: { module: 'ma' },
-  maops: { module: 'ma' },
-  mapay: { module: 'ma' },
-  maexp: { module: 'ma' },
-  madebt: { module: 'ma' },
-  madict: { module: 'ma' },
-  marep: { module: 'ma' },
-  maclose: { module: 'ma' },
   // 13. Главная и аналитика (задача 2.34): оба шага — «Посмотреть»; «Аналитика выручки» — с правом и
   // функцией «Плата за обслуживание» (справочник шагов: `perm`, `featk`).
   today: { module: 'home' },
@@ -497,6 +486,5 @@ export const KB_READY_MODULES: ReadonlySet<string> = new Set<MenuModuleId>([
   'ai',
   // «Витрина данных» (общий план 20.11): у организаций и в Админке.
   'dm',
-  // «Управленческий учёт» (доработки 01.01.2027).
-  'ma',
+  // «Управленческий учёт» (v229): модуль и девять шагов урока добавляет общая сборка, когда готовы экраны.
 ]);

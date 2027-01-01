@@ -98,7 +98,12 @@ describe.skipIf(!databaseAvailable())('RLS: организации не видя
         and not (policyname = 'dm_org_read' and roles = '{buhuchet_dm_org}'::name[] and cmd = 'SELECT'
           and permissive = 'PERMISSIVE')
         and not (policyname = 'dm_admin_read' and roles = '{buhuchet_dm_admin}'::name[] and cmd = 'SELECT'
-          and permissive = 'PERMISSIVE')`;
+          and permissive = 'PERMISSIVE')
+        -- «Учёт» (миграция 0223): историю денег фирмы и зарплаты Витрина не читает — только ограничение.
+        and not (tablename = 'audit_log' and policyname in ('dm_admin_no_mgmt', 'dm_org_no_mgmt')
+          and cmd = 'SELECT' and permissive = 'RESTRICTIVE')
+        and not (tablename = 'files' and policyname = 'dm_org_no_mgmt_files'
+          and cmd = 'SELECT' and permissive = 'RESTRICTIVE')`;
     expect(foreign).toEqual([]);
   });
 

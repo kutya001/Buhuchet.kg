@@ -611,6 +611,7 @@ export const IO_COLUMNS: Readonly<Record<IoDict, readonly IoColumn[]>> = {
     col('offices', 'pdicts.smz.col.ugns', { type: 'refs', ref: 'ugns' }),
     col('from', 'pdicts.smz.col.from', { type: 'date' }, { required: true }),
     col('amount', 'pdicts.smz.col.sum', { type: 'money', empty: 'null', whole: true }),
+    col('fullAmount', 'pdicts.smz.f.full', { type: 'money', empty: 'null', whole: true }),
     col('source', 'pdicts.smz.col.source'),
     col('note', 'pdicts.io.col.remark'),
     col('verify', 'pdicts.io.col.verify', { type: 'yesno' }),
