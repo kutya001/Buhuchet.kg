@@ -6,7 +6,7 @@ import {
   type AiLogResult,
   type ListQuery,
 } from '@buhuchet/domain';
-import { and, eq, sql, type SQL } from 'drizzle-orm';
+import { and, eq, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { adminOrganizations as orgs } from '../admin/admin-orgs';
 import type { Tx } from '../client';
 import {
@@ -57,8 +57,27 @@ const labels = (value: SQL, all: readonly (readonly [string, string])[]) =>
 /** Раздел: пустой в таблице — само подключение. */
 const SECTION = sql<string>`coalesce(nullif(${l.section}, ''), 'conn')`;
 
+/**
+ * Учёт фирмы (разделы `ma_…`) администратору платформы не показывается: ни вопрос, ни условия, ни ответ — и в
+ * поиске, фильтре и Excel тоже (доработки 01.01.2027, П14; прототип `aiMaHid`).
+ */
+const FIRM = sql`${l.section} like 'ma\\_%'`;
+
 function expressions({ t, admin }: AiLogScope) {
+  const hidden = <T>(value: SQL<T> | AnyColumn, instead: SQL): SQL<T> =>
+    admin ? sql<T>`case when ${FIRM} then ${instead} else ${value} end` : sql<T>`${value}`;
+  const closed = sql`${textLiteral(t('ai.log.firm_hidden'))}`;
   return {
+    title: hidden<string>(
+      l.title,
+      labels(
+        SECTION,
+        AI_SECTIONS.filter((s) => s.startsWith('ma_')).map((s) => [s, t(`ai.sec.${s}`)] as const),
+      ),
+    ),
+    args: hidden<string>(l.args, closed),
+    answer: hidden<string>(ANSWER, closed),
+    rows: hidden<number | null>(l.rows, sql`null::integer`),
     org: sql<string>`case when ${l.orgId} is null then ${textLiteral(t('ai.adm.platform'))} else coalesce(${orgs.name}, '') end`,
     person: admin
       ? sql<string>`case when ${l.orgId} is null then ${textLiteral(`${PLATFORM_ADMIN_NAME}, `)}::text || ${l.userName} else ${l.userName} end`
@@ -78,7 +97,7 @@ function columns(s: AiLogScope): ListColumns {
     ...(s.admin && { org: { type: 'enum', label: 'ai.log.col.org', value: e.org } as const }),
     who: { type: 'enum', label: 'ai.log.col.who', value: e.person },
     ai: { type: 'enum', label: 'ai.log.col.ai', value: l.aiName },
-    q: { type: 'text', label: 'ai.log.col.q', value: l.title },
+    q: { type: 'text', label: 'ai.log.col.q', value: e.title },
     res: {
       type: 'enum',
       label: 'ai.log.col.res',
@@ -89,13 +108,13 @@ function columns(s: AiLogScope): ListColumns {
       ),
     },
     sec: { type: 'enum', label: 'ai.log.col.sec', value: SECTION, display: e.section },
-    rows: { type: 'int', label: 'ai.log.col.rows', value: l.rows },
-    args: { type: 'text', label: 'ai.log.col.args', value: l.args },
+    rows: { type: 'int', label: 'ai.log.col.rows', value: e.rows },
+    args: { type: 'text', label: 'ai.log.col.args', value: e.args },
     ans: {
       type: 'text',
       label: 'ai.log.col.ans',
-      value: ANSWER,
-      exportDisplay: sql`left(${ANSWER}, ${sql.raw(String(EXCEL_CUT))})`,
+      value: e.answer,
+      exportDisplay: sql`left(${e.answer}, ${sql.raw(String(EXCEL_CUT))})`,
     },
   };
 }
@@ -130,11 +149,11 @@ const fields = (s: AiLogScope) => {
     orgName: e.org,
     person: e.person,
     aiName: l.aiName,
-    title: l.title,
+    title: e.title,
     result: l.result,
     section: e.section,
-    rows: l.rows,
-    args: l.args,
+    rows: e.rows,
+    args: e.args,
   };
 };
 
@@ -155,7 +174,7 @@ export function listAiLog(
       tx
         .select({
           ...fields(scope),
-          answer: sql<string>`left(${ANSWER}, ${sql.raw(String(Math.trunc(cut)))})`,
+          answer: sql<string>`left(${expressions(scope).answer}, ${sql.raw(String(Math.trunc(cut)))})`,
           ...window,
         })
         .from(l)
@@ -211,6 +230,7 @@ export async function aiLogRecord(
   const [row] = await tx
     .select({
       ...fields(scope),
+      code: l.section,
       answer: l.answer,
       open: l.open,
       orgId: l.orgId,
@@ -221,5 +241,7 @@ export async function aiLogRecord(
     .from(l)
     .leftJoin(orgs, eq(orgs.id, l.orgId))
     .where(and(eq(l.id, id), scopeOf(scope)));
+  if (row && scope.admin && row.code.startsWith('ma_'))
+    return { ...row, answer: { t: scope.t('ai.log.firm_hidden') }, open: null, proposalId: null };
   return row;
 }

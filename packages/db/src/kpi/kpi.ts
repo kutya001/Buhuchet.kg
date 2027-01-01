@@ -1,4 +1,5 @@
 import {
+  MonthClosedError,
   neverServed,
   addMonths,
   auditActorName,
@@ -26,6 +27,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
+import { assertMonthOpen, monthLock } from '../mgmt/closing/month-lock';
 import { changeVia, type ChangeVia } from '../context';
 import { everServed, servicePeriodsOf } from '../contractors/service-periods';
 import { updateWithHistory, writeHistory } from '../history';
@@ -828,6 +830,8 @@ export async function setFillStatus(
   if (row.version !== options.version) {
     throw new RecordChangedError('indicator_month', row.id, row.version);
   }
+  // Откат показателей закрытого месяца — после открытия раздела; «Проверено» суммы не меняет (Н7а).
+  if (options.rollback) await assertMonthOpen(tx, { section: 'kpi', dates: [row.month] });
   const [updated] = await tx
     .update(indicatorMonths)
     .set({
@@ -979,6 +983,7 @@ export async function saveIndicatorValues(
 ): Promise<{ changed: ValueWrite[]; statuses: FillStatusChange[] }> {
   if (writes.length === 0) return { changed: [], statuses: [] };
   const ids = [...new Set(writes.map((w) => w.contractorId))];
+  const lock = await monthLock(tx);
   await lockKpi(tx, ids);
   const months = writes.map((w) => w.month).sort();
   // Значения перечитаны под блокировкой: правку, сохранённую другим сотрудником, видно по `prev`.
@@ -1014,6 +1019,8 @@ export async function saveIndicatorValues(
         row?.version ?? 0,
       );
     }
+    // Внесённое до закрытия месяца не меняется, пустое внести можно (прототип `mcKpi`).
+    if (lock.valueShut(w.month, row)) throw new MonthClosedError('kpi', w.month);
     const changes: HistoryChange[] = [];
     if (before !== w.value) changes.push({ field: 'value', from: before, to: w.value });
     if (noteChanged) changes.push({ field: 'note', from: row?.note ?? '', to: w.note! });

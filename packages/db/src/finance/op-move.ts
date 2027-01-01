@@ -26,6 +26,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { monthLock } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import {
   addServicePayment,
@@ -239,6 +240,8 @@ export async function moveBlock(
   if (s.deleted) return block('op_deleted');
   if (s.back) return block('op_move_kind');
   if (await monthClosed(tx, s.date)) return block('op_move_month');
+  if ((await monthLock(tx)).shut(s.kind === 'in' ? 'fin' : 'fee', s.date))
+    return block('op_move_month');
   if (s.kind === 'fee' && s.locked.payment.operationId) return receiptPart(tx, s.locked);
   if (s.kind === 'in') {
     const spent = await receiptBlock(tx, s.locked, ctx.t);

@@ -772,15 +772,20 @@ export function reportScope(ownEmployeeId: string | null): SQL | undefined {
     : undefined;
 }
 
+/** Вид отчёта коротко с местом учёта и подпись периода — для строк отчёта вне его списка. */
+export const reportTitleText = sql<string>`${titleWithPlace(reportTypes.shortName)}`;
+export const reportPeriodText = (t: ListTexts): SQL<string> =>
+  periodLabel(
+    sql`${dictLiteral(t('report.period.q_short'))}::text`,
+    sql`${dictLiteral(t('report.period.h_short'))}::text`,
+  );
+
 /**
  * Файлы отчётов в Файловом менеджере (задача 2.14, прототип allFiles): виден отчёт в области `scope`
  * (`reportScope`, над отчётом и его контрагентом); источник — «НДС · 09.2026» (вид коротко и период).
  */
 export function reportFilesPart(scope: SQL | undefined, t: ListTexts): FileListPart {
-  const label = sql`${titleWithPlace(reportTypes.shortName)} || ' · ' || ${periodLabel(
-    sql`${dictLiteral(t('report.period.q_short'))}::text`,
-    sql`${dictLiteral(t('report.period.h_short'))}::text`,
-  )}`;
+  const label = sql`${reportTitleText} || ' · ' || ${reportPeriodText(t)}`;
   return {
     visible: sql`exists (select 1 from ${reports} join ${contractors} on ${contractors.id} = ${reports.contractorId} where ${reports.id} = ${files.sourceId} and ${scope ?? sql`true`})`,
     source: sql`(select ${label} from ${reports} join ${reportTypes} on ${reportTypes.code} = ${reports.reportTypeCode} where ${reports.id} = ${files.sourceId})`,

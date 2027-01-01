@@ -29,6 +29,7 @@ import {
   loginRecipient,
   parseBotPress,
   pressBotButton,
+  MonthClosedError,
   RecordChangedError,
   RecordNotFoundError,
   withSentAs,
@@ -392,6 +393,8 @@ export async function handleBotPress(deps: ApiDeps, press: BotPress): Promise<vo
     if (err instanceof RecordChangedError || err instanceof RecordNotFoundError) {
       return refuse('tgActStale');
     }
+    // Месяц записи закрыт в «Учёте»: тот же ответ, что на сайте, — какой месяц, раздел и кто откроет.
+    if (err instanceof MonthClosedError) return answer(err.message, true);
     deps.logger.error({ err, action: parsed.action }, 'Telegram: действие по кнопке не выполнено');
     deps.errors?.capture(err);
     return refuse('tgActFailed');

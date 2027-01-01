@@ -1,5 +1,5 @@
 import { HTTPException } from 'hono/http-exception';
-import { ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
+import { ClosingBusyError, ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
 import {
   MonthClosedError,
   RecordChangedError,
@@ -35,6 +35,19 @@ export function recordErrorResponse(
       }),
     };
   }
+  // Закрытый месяц «Учёта» (правила v229 Н6): отказ один для экрана, импорта и массовых действий.
+  if (err instanceof MonthClosedError) {
+    return {
+      status: 409,
+      body: apiError(err.code, err.message, { section: err.section, month: err.month }),
+    };
+  }
+  if (err instanceof ClosingBusyError) {
+    return {
+      status: 409,
+      body: apiError(err.code, 'Сейчас сохраняются другие записи. Повторите через минуту'),
+    };
+  }
   if (err instanceof RecordNotFoundError) {
     return { status: 404, body: apiError('not_found', 'Запись не найдена') };
   }
@@ -45,16 +58,6 @@ export function recordErrorResponse(
     return {
       status: 409,
       body: apiError('request_key_conflict', 'Этот запрос уже выполнен с другими данными'),
-    };
-  }
-  // Закрытый месяц (доработки 01.01.2027, Н4): один отказ всем методам записи.
-  if (err instanceof MonthClosedError) {
-    return {
-      status: 409,
-      body: apiError(err.code, err.message, {
-        section: err.section,
-        month: err.month,
-      }),
     };
   }
   if (queryTimedOut(err)) {

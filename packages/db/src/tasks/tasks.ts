@@ -26,6 +26,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { assertMonthOpen, monthLock } from '../mgmt/closing/month-lock';
 import { moveSourceFiles } from '../files/files';
 import { updateWithHistory, writeHistory } from '../history';
 import {
@@ -941,6 +942,7 @@ export async function createTask(
   fields: TaskFields,
   authorEmployeeId: string,
 ): Promise<string> {
+  await assertMonthOpen(tx, { section: 'task', dates: [fields.dueDate] });
   const [row] = await tx
     .insert(tasks)
     .values({
@@ -962,6 +964,14 @@ export async function createTask(
   });
   await writeStatusChange(tx, { scale: 'task', entityId: id, from: null, to: 'todo' });
   return id;
+}
+
+/** Срок задачи (и новый срок) — не в закрытом месяце «Учёта» (прототип `mcTask`). */
+async function assertTaskOpen(tx: Tx, id: string, next?: IsoDate): Promise<void> {
+  const lock = await monthLock(tx);
+  if (lock.none) return;
+  const [t] = await tx.select({ dueDate: tasks.dueDate }).from(tasks).where(eq(tasks.id, id));
+  lock.assert('task', t?.dueDate, next);
 }
 
 /** Смена статуса вместе с правкой: что меняется у задачи и запись «Истории статусов». */
@@ -988,6 +998,7 @@ export async function updateTask(
   status: TaskStatusChange | null,
   contractorBefore: string | null,
 ): Promise<void> {
+  await assertTaskOpen(tx, id, fields.dueDate);
   await updateWithHistory(tx, {
     table: tasks,
     entity: 'task',
@@ -1028,6 +1039,7 @@ export async function changeTaskStatus(
   change: TaskStatusChange,
   patch: TaskStatusPatch = {},
 ): Promise<void> {
+  await assertTaskOpen(tx, id);
   await tx
     .update(tasks)
     .set({
@@ -1066,6 +1078,7 @@ export async function cancelOffMonthTasks(
         isNotNull(tasks.seriesId),
         notInArray(tasks.status, [...OFF_MONTH_KEPT]),
         inArray(sql`to_char(${tasks.dueDate}, 'YYYY-MM')`, [...months]),
+        (await monthLock(tx)).openSql('task', tasks.dueDate),
       ),
     )
     .orderBy(asc(tasks.dueDate), asc(tasks.id))

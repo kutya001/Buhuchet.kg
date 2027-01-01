@@ -28,6 +28,7 @@ import {
   AI_DAY_LIMIT,
   bishkekDate,
   formatDateRu,
+  MonthClosedError,
   RecordChangedError,
   RecordNotFoundError,
   type AiAction,
@@ -61,6 +62,8 @@ export interface AiKindContext {
   today: string;
   /** Печать окна чата, в котором нажали «Одобрить» (`AiChatText.seal`). */
   seal?: string;
+  /** Предложение показывают окном в чате: изменившееся там показывают заново, а не закрывают причиной. */
+  chat?: boolean;
 }
 
 /** Своё окно в чате: текст целиком, как он уйдёт, и то, при смене чего окно показывают заново. */
@@ -70,7 +73,7 @@ export interface AiChatText {
 }
 
 /** Что показать в окне сайта сверх таблицы. */
-export type AiProposalExtra = Partial<Pick<AiProposal, 'preview' | 'restore' | 'cast'>>;
+export type AiProposalExtra = Partial<Pick<AiProposal, 'preview' | 'restore' | 'cast' | 'table'>>;
 
 export interface AiLineCheck {
   /** Почему строку сейчас записать нельзя — словами; `null` — можно. */
@@ -305,6 +308,7 @@ export async function lineRefusal(
 ): Promise<{ state: 'changed' | 'failed'; why: string }> {
   if (err instanceof RecordChangedError) return { state: 'changed', why: t('ai.prop.changed') };
   if (err instanceof RecordNotFoundError) return { state: 'failed', why: t('ai.prop.gone') };
+  if (err instanceof MonthClosedError) return { state: 'failed', why: err.message };
   if (err instanceof HTTPException && err.status < 500 && err.res) {
     const body = ApiError.safeParse(
       await err.res
@@ -820,7 +824,7 @@ export async function proposalView(
   const stop = aiProposalOver(found.p, now) ? null : closed;
   return inCallerContext(deps, caller, async (tx) => {
     const { p } = await requireProposal(tx, id, kindOf);
-    const ctx = contextOf(deps, tx, caller, t);
+    const ctx = { ...contextOf(deps, tx, caller, t), chat };
     const waits = !aiProposalOver(p, now);
     const open = p.lines.filter((l) => l.state === 'wait' || l.state === 'text');
     const checks = waits && !stop ? await kind.check(ctx, open) : [];
@@ -860,6 +864,7 @@ export async function proposalView(
       preview: extra.preview ?? null,
       restore: extra.restore ?? false,
       cast: extra.cast ?? null,
+      table: extra.table ?? null,
       lines: p.lines.map((l) => ({
         id: l.id,
         // Телефон и почта (П15) — только у строки, которую человек сейчас может принять.

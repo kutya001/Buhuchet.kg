@@ -66,6 +66,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen, monthLock } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import { createdByMe, replayed, requestBody } from '../request-key';
@@ -804,6 +805,12 @@ export async function addTariff(
   // У архивного ставку внести можно, как в прототипе (`tariffDlg` — по одному праву); начислений по ней
   // нет, пока контрагент в архиве.
   if (subject.oneOff) throw new FeeRefusedError('tariff_oneoff');
+  (await monthLock(tx)).assertFrom(
+    'fee',
+    input.fromStart && feeStartsEarly(subject) && !subject.fromStart
+      ? monthOf(subject.start)
+      : input.from,
+  );
   const reason = input.reason.trim().slice(0, OP_REASON_MAX);
   // Галочка ставится, только когда она есть в окне: начало раньше заведения и её ещё нет.
   const setFromStart = input.fromStart && feeStartsEarly(subject) && !subject.fromStart;
@@ -1121,6 +1128,7 @@ export async function markFeeOff(
       all.findIndex((x) => x.month === m.month) === i &&
       (feeMarkAt(subject, m.month)?.kind === 'off') !== m.on,
   );
+  await assertMonthOpen(tx, { section: 'fee', dates: changes.map((m) => m.month) });
   if (changes.length === 0)
     return {
       changed: 0,
@@ -1230,6 +1238,7 @@ export async function markFeeOwn(
   ctx: { today: IsoDate; scope: SQL | undefined; bulk?: boolean },
 ): Promise<{ changed: boolean; debtDelta: Tyiyn }> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.month] });
   const reason = feeMarkReason(input.reason);
   const rate = input.amount === null;
   const [existing] = await tx
@@ -1333,6 +1342,7 @@ export async function setFeeFirstMonth(
 ): Promise<boolean> {
   const { subject, payments } = await lockFeeSubject(tx, contractorId, ctx.scope);
   if (subject.firstMonth === mode) return false;
+  await assertMonthOpen(tx, { section: 'fee', dates: [subject.start] });
   const impact = feeImpact(subject, [{ type: 'firstMonth', mode }], payments, ctx.today);
   await updateWithHistory(tx, {
     table: contractors,
@@ -1468,6 +1478,7 @@ export async function editTariff(
   }
   const changes = tariffEditChanges(tariff, edit, subject.firstMonth, subject.fromStart);
   if (!changes.length) return { changed: false, debtDelta: 0 };
+  (await monthLock(tx)).assertFrom('fee', input.from < tariff.from ? input.from : tariff.from);
   const firstMonth = changes.includes('firstMonth') ? edit.firstMonth! : subject.firstMonth;
   const dropFromStart = changes.includes('fromStart');
   const tariffChanged = changes.some((c) => c === 'amount' || c === 'period' || c === 'from');
@@ -1582,6 +1593,7 @@ export async function withdrawTariff(
     input.version,
     ctx.scope,
   );
+  (await monthLock(tx)).assertFrom('fee', tariff.from);
   const impact = feeImpact(
     subject,
     [{ type: 'tariffDrop', from: tariff.from }],
@@ -1625,6 +1637,7 @@ export async function deleteTariff(
     input.version,
     ctx.scope,
   );
+  (await monthLock(tx)).assertFrom('fee', tariff.from);
   const reason = input.reason.trim().slice(0, OP_REASON_MAX);
   if (!reason) throw new FeeRefusedError('tariff_edit_reason_required', 400, 'reason');
   if (!tariffDeletable(journal, tariff, ctx.today))
@@ -1703,6 +1716,7 @@ export async function createFeePayment(
     const again = await feePaymentReplay(tx, contractorId, input.requestKey, input);
     if (again) return again;
   }
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const fees = contractorFees(subject, payments, ctx.today);
   if (!canAcceptFeePayment(subject.archived, fees)) {
     throw new FeeRefusedError('fee_not_accepted');
@@ -1979,6 +1993,7 @@ export async function createFeeRefund(
         requestBody([contractorId, true, input.amount, input.date, input.from, note]),
       )!;
   }
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const { advance } = contractorFees(subject, payments, ctx.today);
   if (advance <= 0) throw new FeeRefusedError('fee_refund_none');
   if (!note) throw new FeeRefusedError('fee_reason_required', 400, 'reason');

@@ -673,13 +673,18 @@ export function closedMonthsHandler(deps: ApiDeps): RouteHandler<typeof closedMo
     const today = todayOf(deps);
     const can = canCloseMonth(subject);
     const out = await inBonus(deps, c, async (tx) => {
-      const [closed, first] = await Promise.all([closedMonthsOf(tx), firstClosableMonth(tx)]);
+      const [closed, first, { features }] = await Promise.all([
+        closedMonthsOf(tx),
+        firstClosableMonth(tx),
+        orgMenuSettings(tx, orgContextOf(c).orgId),
+      ]);
       // П13 аудита 06.12: самый ранний незакрытый прошлый месяц; все закрыты — прошлый, без кнопки.
       const next = nextMonthToClose(today, first, new Set(closed));
       const toClose = next ?? monthToClose(today);
       // Число и сумма списаний — тому, кто закрывает: он видит все финансовые операции.
       const bonuses = can && next ? await bonusesOfMonth(tx, toClose) : { count: 0, amount: 0 };
-      return { closed, toClose, open: next !== null, bonuses };
+      // С «Учётом» месяц закрывает документ «Закрытие месяца»: второй кнопки здесь нет (01.01.2027, Н9).
+      return { closed, toClose, open: next !== null && !features.mgmt, bonuses };
     });
     const body: ClosedMonths = {
       closed: out.closed,
@@ -714,7 +719,10 @@ export const closeMonthRoute = createRoute({
         'Нет права «Списывать остаток в бонус» или области «Все» финансовых операций; функции выключены',
       content: error,
     },
-    409: { description: 'Этот месяц уже закрыт', content: error },
+    409: {
+      description: 'Этот месяц уже закрыт; включён «Учёт» — закрывают документом',
+      content: error,
+    },
   },
 });
 
@@ -724,6 +732,8 @@ export function closeMonthHandler(deps: ApiDeps): RouteHandler<typeof closeMonth
     const subject = subjectOf(c);
     if (!canCloseMonth(subject)) apiFail(403, 'forbidden', 'Нет права на это действие');
     await inBonus(deps, c, async (tx) => {
+      if ((await orgMenuSettings(tx, orgContextOf(c).orgId)).features.mgmt)
+        apiFail(409, 'month_close_mgmt', 'Месяц закрывают в «Учёт» → «Закрытие месяца»');
       // П13 аудита 06.12 (прототип v196 `bonusCloseM`): месяцы закрывают по порядку, с самого раннего.
       const closed = new Set(await closedMonthsOf(tx));
       if (closed.has(month)) moneyFail(409, 'month_close_taken');

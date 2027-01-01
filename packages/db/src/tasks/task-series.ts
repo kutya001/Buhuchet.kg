@@ -37,6 +37,7 @@ import {
 } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
+import { assertMonthOpen, monthLock } from '../mgmt/closing/month-lock';
 import { updateWithHistory, writeHistory } from '../history';
 import {
   selectListExport,
@@ -392,6 +393,7 @@ export async function insertSeriesTask(
   date: IsoDate,
   history: 'create' | 'series_make',
 ): Promise<string | null> {
+  await assertMonthOpen(tx, { section: 'task', dates: [date] });
   const [row] = await tx
     .insert(tasks)
     .values({
@@ -456,6 +458,7 @@ export async function updateLaterSeriesTasks(
         ne(tasks.id, after.id),
         gt(tasks.dueDate, after.dueDate),
         OPEN_TASK,
+        (await monthLock(tx)).openSql('task', tasks.dueDate),
       ),
     );
   for (const t of later) {
