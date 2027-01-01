@@ -24,6 +24,7 @@ import {
 } from 'drizzle-orm/pg-core';
 import { money, recordVersion, timestamps } from './columns';
 import { contractors } from './contractors';
+import { accountCheck, accountKind } from './mgmt-columns';
 import { organizations } from './organizations';
 import { appRole, currentOrgId, orgIsolation } from './rls';
 import { employees } from './staff';
@@ -152,6 +153,10 @@ export const oneOffServicePayments = pgTable(
      */
     movedFromId: uuid('moved_from_id'),
     movedToId: uuid('moved_to_id'),
+    /** «Куда поступили» («Учёт», П2): вид счёта фирмы и счёт; пусто — «Без счёта» (записи до 01.01.2027). */
+    accountKind: accountKind(),
+    accountId: uuid('account_id'),
+    accountLabel: text('account_label').notNull().default(''),
     /** Ключ повтора запроса (аудит 06.12.2026, Н-4, Н-82): повтор той же отправки не записывает оплату дважды. */
     requestKey: uuid('request_key'),
     createdBy: uuid('created_by').references(() => users.id),
@@ -191,6 +196,10 @@ export const oneOffServicePayments = pgTable(
     check(
       'one_off_service_payments_amount_check',
       sql`${t.amount} > 0 and ${t.amount} <= ${AMOUNT_MAX}`,
+    ),
+    check(
+      'one_off_service_payments_account_check',
+      accountCheck(t.accountKind, t.accountId, t.accountLabel, true),
     ),
     check(
       'one_off_service_payments_note_check',
@@ -264,6 +273,10 @@ export const bonusWriteoffs = pgTable(
     amount: money('amount').notNull(),
     paidOn: date('paid_on', { mode: 'string' }).notNull(),
     note: text('note').notNull(),
+    /** Счёт, с которого выплачен бонус, («Учёт», П2): вид счёта фирмы и счёт; пусто — «Без счёта» (записи до 01.01.2027). */
+    accountKind: accountKind(),
+    accountId: uuid('account_id'),
+    accountLabel: text('account_label').notNull().default(''),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     deletedBy: uuid('deleted_by').references(() => users.id),
     createdBy: uuid('created_by').references(() => users.id),
@@ -283,6 +296,10 @@ export const bonusWriteoffs = pgTable(
     check(
       'bonus_writeoffs_note_check',
       sql`char_length(btrim(${t.note})) > 0 and char_length(${t.note}) <= ${sql.raw(String(BONUS_NOTE_MAX))}`,
+    ),
+    check(
+      'bonus_writeoffs_account_check',
+      accountCheck(t.accountKind, t.accountId, t.accountLabel, true),
     ),
     check('bonus_writeoffs_delete_check', sql`(${t.deletedAt} is null) = (${t.deletedBy} is null)`),
     orgIsolation('bonus_writeoffs_isolation', t.orgId),
