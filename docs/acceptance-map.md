@@ -2108,6 +2108,8 @@
 Без сайта — тестами:
 
 - условия закрытия, итоги, «Изменилось после закрытия», «Принять новые итоги», история; право, роль без зарплаты, выключенный учёт, чужая организация, устаревшая версия — `packages/api/src/modules/mgmt/closing/closing.test.ts`;
-- отказ по разделам и исключения Н7, Н7а; блокировка записи на время закрытия — `packages/db/src/mgmt/closing/closing.test.ts`; отчёты, показатели, контрагенты и зарплата обычными запросами сайта — `packages/api/src/modules/mgmt/closing/guard.test.ts`;
+- отказ по разделам, блокировка записи на время закрытия — `packages/db/src/mgmt/closing/closing.test.ts`; таблица «метод — отказ» для денег клиентов, платы, услуг, проектов, бонусов и задач — `packages/api/src/modules/mgmt/closing/guard-money.test.ts`;
+- отчёты, показатели, контрагенты и зарплата, исключения Н7 и Н7а (отказ органа, повторная сдача с пометкой, уточнённый отчёт, оплата сегодняшней датой, массовые действия) — `packages/api/src/modules/mgmt/closing/guard.test.ts`; показатели из Excel — `packages/api/src/modules/kpi/import.test.ts`;
+- условия, состояния, расхождения и правила закрытого месяца — `packages/domain/src/mgmt/closing/closing.test.ts`; причины у кнопок — `apps/web/src/mgmt/close/month-shut.test.ts`, `reports.test.ts`, `task-menu.test.ts`;
 - кнопка Telegram-бота в закрытом месяце — `packages/api/src/modules/mgmt/closing/bot.test.ts`;
 - ИИ: разделы закрыты сначала, зарплата по правам, предложение и кнопка, скрытый журнал — `packages/api/src/modules/ai/tools/mgmt/mgmt.test.ts`. Полный список мест записи — `docs/mgmt-closed-month.md`.
