@@ -23,6 +23,7 @@ import {
   loginRecipient,
   memoryFullParams,
   pressBotButton,
+  MonthClosedError,
   RecordChangedError,
   RecordNotFoundError,
   sentAsLine,
@@ -327,6 +328,10 @@ export async function handleBotReply(deps: ApiDeps, msg: BotIncoming): Promise<b
     // Запись изменили или удалили, пока бот ждал ответ.
     if (err instanceof RecordChangedError || err instanceof RecordNotFoundError) {
       await sayKey('tgActStale');
+      return true;
+    }
+    if (err instanceof MonthClosedError) {
+      await say(err.message);
       return true;
     }
     deps.logger.error({ err, action: ask.action }, 'Telegram: ответ на просьбу не обработан');
