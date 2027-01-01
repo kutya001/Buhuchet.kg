@@ -119,7 +119,11 @@ function Try({ month: m }: { month: YearMonth }) {
   );
 }
 
-/** «Пример расчёта»: окно, где сотрудник выдуманный. */
+/** Окно «Пример расчёта»: сотрудник выдуманный. Кнопку ставит экран, который его открывает. */
 export function PayExample({ open, onClose }: { open: boolean; onClose: () => void }) {
-  return <ExampleWindow open={open} onClose={onClose} />;
+  return (
+    <PayWindowsProvider>
+      <ExampleWindow open={open} onClose={onClose} />
+    </PayWindowsProvider>
+  );
 }

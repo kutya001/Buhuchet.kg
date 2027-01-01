@@ -31,6 +31,13 @@ export const MGMT_AI_TEXTS = {
   'ai.chat.do.ma_abs': { ru: 'записать отсутствие', section: S },
   'ai.chat.do.ma_ok': { ru: 'утвердить ведомость', section: S },
   'ai.chat.do.ma_out': { ru: 'отметить выплату зарплаты', section: S },
+  'ai.prop.kind.ma_exp': { ru: 'расход фирмы', section: S },
+  'ai.prop.kind.ma_pay': { ru: 'оплата поставщику', section: S },
+  'ai.prop.kind.ma_move': { ru: 'движение денег', section: S },
+  'ai.prop.kind.ma_prem': { ru: 'премия или корректировка', section: S },
+  'ai.prop.kind.ma_abs': { ru: 'отсутствие сотрудника', section: S },
+  'ai.prop.kind.ma_ok': { ru: 'ведомость зарплаты', section: S },
+  'ai.prop.kind.ma_out': { ru: 'выплата зарплаты', section: S },
   'ai.log.firm_hidden': { ru: 'Учёт фирмы, скрыто', section: S },
   // Инструменты: «Что запросил» в журнале.
   'ai.tool.firm_money': { ru: 'Деньги фирмы', section: S },

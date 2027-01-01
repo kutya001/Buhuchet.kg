@@ -288,6 +288,23 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
       expect((await call(method, path, undefined, body)).status, path).toBe(401);
       expect((await call(method, path, viewer, body)).status, path).toBe(403);
     }
+    // Один payRun без «Видеть зарплату всех» ничего не открывает: ни чтения, ни записи.
+    const onlyRun = { orgId: f.a.orgId, roleId: f.roleIds.hr, permissionId: 'payRun' as const };
+    await f.t.admin.db.insert(schema.rolePermissions).values(onlyRun);
+    try {
+      for (const [method, path, body] of write)
+        expect((await call(method, path, none, body)).status, path).toBe(403);
+      expect((await call('GET', '/options', none)).status).toBe(403);
+    } finally {
+      await f.t.admin.db
+        .delete(schema.rolePermissions)
+        .where(
+          and(
+            eq(schema.rolePermissions.roleId, onlyRun.roleId),
+            eq(schema.rolePermissions.permissionId, 'payRun'),
+          ),
+        );
+    }
     expect((await call('GET', '/grids/ppl/export?cols=name', viewer)).status).toBe(403);
     expect((await get('/options', PayOptions, viewer)).can).toEqual({
       run: false,
@@ -342,6 +359,9 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     expect(how.firm).not.toBeNull();
     const slip = await get('/my/slips/2026-08', PayHow, own);
     expect(slip).toMatchObject({ personId: accId, gross: how.gross, net: how.net, firm: null });
+    // Сырой ответ, мимо схемы теста: база отдаёт сотруднику и расходы фирмы, наружу они не уходят.
+    const raw = await (await call('GET', '/my/slips/2026-08', own)).text();
+    expect(raw).not.toMatch(/"(cost|firmSocial|taxTopUp|rates|config|fixReason|print)"/);
     expect((await get('/my/slips', PaySlips, own)).items).toEqual([
       { month: '2026-08', net: how.net, left: how.net },
     ]);
