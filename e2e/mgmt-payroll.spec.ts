@@ -1,0 +1,281 @@
+import { expect, test, type Page } from '@playwright/test';
+import { newOrgOwner, onPhone, signIn, uniqueLogin } from './helpers';
+import { today } from './everyday';
+
+// «Учёт» → «Зарплата» (доработки 01.01.2027, П5–П11, И3, К3–К7, Л1–Л7, Т1–Т7; прототип v229 modules/mgmt-pay.js,
+// mgmt-doc.js, mgmt-outs.js, mgmt-time.js). Своя организация на каждый тест: демо-организацию тесты не трогают.
+
+const SOM = 100;
+const OWNER_PASSWORD = 'Свой-пароль-e2e-1';
+const shift = (month: string, n: number) => {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7);
+};
+const NOW = today().slice(0, 7);
+const PREV = shift(NOW, -1);
+/** Сумма на экране: пробел между тысячами бывает неразрывным. */
+const sum = (text: string) => new RegExp(text.replace(/ /g, '[\\s\\u00a0\\u202f]'));
+
+/** Фирма с «Учётом» с прошлого месяца; `send` и `read` — от имени владельца. */
+async function firm(page: Page, origin: string) {
+  const api = page.request;
+  const login = await newOrgOwner(api, origin);
+  const send = async (method: 'post' | 'put' | 'patch', url: string, data: object) => {
+    const res = await api[method](url, { headers: { origin }, data });
+    expect(res.ok(), `${url}: ${await res.text()}`).toBe(true);
+    return (await res.json()) as { id: string };
+  };
+  const read = async <T>(url: string) => {
+    const res = await api.get(url, { maxRetries: 2 });
+    expect(res.status(), `${url}: ${await res.text()}`).toBe(200);
+    return (await res.json()) as T;
+  };
+  const { version } = await read<{ version: number }>('/api/org/policy');
+  await send('patch', '/api/org/policy', { version, features: { mgmt: true } });
+  const settings = await read<{ version: number }>('/api/mgmt/money/settings');
+  await send('put', '/api/mgmt/money/settings', { version: settings.version, month: PREV });
+  const terms = async (personId: string, salary: number, from: string | null = null) => {
+    const { stamp } = await read<{ stamp: string | null }>(`/api/mgmt/pay/people/${personId}`);
+    return send('put', `/api/mgmt/pay/people/${personId}/terms`, {
+      kind: 'td',
+      post: 'Бухгалтер',
+      hired: `${shift(PREV, -6)}-01`,
+      from,
+      rate: 1,
+      extraDeduction: 0,
+      noAvg: false,
+      methods: { salary: { v: salary * SOM } },
+      trialUntil: null,
+      contractNumber: '',
+      contractDate: null,
+      hire: false,
+      seen: stamp,
+    });
+  };
+  /** Работник без входа в платформу с окладом. */
+  const worker = async (name: string, salary: number) => {
+    const { id } = await send('post', '/api/mgmt/pay/workers', { name, requisites: '' });
+    await terms(id, salary);
+    return id;
+  };
+  return { api, login, send, read, terms, worker };
+}
+
+const sub = async (page: Page, name: string) => {
+  await page.locator('[data-pay-sub]').getByText(name, { exact: true }).first().click();
+};
+
+test('(доработки 01.01.2027, П5, П7, П11, К5, К6) документ месяца: создать, утвердить, выплатить; сотрудник видит свой листок', async ({
+  page,
+  baseURL,
+}) => {
+  // Своя организация, сотрудник, документ, выплата и второй вход — дольше обычного теста.
+  test.slow();
+  const origin = new URL(baseURL!).origin;
+  const { api, send, read, terms } = await firm(page, origin);
+  const roles = await read<{ items: { id: string; name: string }[] }>('/api/roles?size=all');
+  const login = uniqueLogin('e2e-pay');
+  const res = await api.post('/api/staff', {
+    headers: { origin },
+    data: {
+      fullName: 'Окладова Айнура Сквозная',
+      login,
+      phone: null,
+      roleId: roles.items.find((r) => r.name === 'Бухгалтер')!.id,
+    },
+  });
+  expect(res.status(), await res.text()).toBe(201);
+  const hired = (await res.json()) as { employee: { id: string }; temporaryPassword: string };
+  await terms(hired.employee.id, 50_000);
+
+  // «+ Документ начисления» открывает документ сразу: месяц — самый ранний без документа.
+  await page.goto('/app/ma/pay');
+  await expect(page.locator('[data-pay-sub="over"]')).toBeVisible();
+  await page.getByRole('button', { name: 'Добавить', exact: true }).first().click();
+  await page
+    .getByRole('menuitem', { name: /^Документ начисления/ })
+    .or(page.getByRole('button', { name: /^Документ начисления/ }))
+    .first()
+    .click();
+  const doc = page.locator('[data-pay-sheet]');
+  await expect(doc).toContainText('Черновик');
+  await expect(doc).toContainText(sum('50 000,00'));
+  // 50 000 − взносы 5 000 − налог 10 % от (50 000 − 5 000 − 1 000) = 40 600.
+  await expect(doc).toContainText(sum('40 600,00'));
+
+  // «Как посчитано»: каждая сумма со своей причиной.
+  await doc.getByText('Окладова Айнура Сквозная').click();
+  const how = page.locator('[data-pay-how]');
+  await expect(how).toContainText(sum('4 400 сом'));
+  await page.keyboard.press('Escape');
+  await expect(how).toBeHidden();
+
+  await page.locator('[data-pay-approve]').click();
+  await page
+    .getByRole('dialog', { name: /^Утвердить документ/ })
+    .getByRole('button', { name: 'Утвердить' })
+    .click();
+  await expect(doc).toContainText('Утверждена');
+
+  // Ведомость: одна операция на каждого, повторно выплатить нельзя.
+  await page.locator('[data-pay-out]').click();
+  const list = page.locator('[data-pay-list]');
+  await expect(list).toContainText('Окладова Айнура Сквозная');
+  await page.locator('[data-pay-list-pay]').click();
+  await page
+    .getByRole('dialog', { name: /^Отметить выплату/ })
+    .getByRole('button', { name: 'Выплатить' })
+    .click();
+  await expect(list).toContainText('Выплачена');
+  await expect(page.locator('[data-pay-list-pay]')).toHaveCount(0);
+
+  // Сотрудник: раздела «Зарплата» нет, методы закрыты, свой листок — в профиле.
+  await page.goto('about:blank');
+  await api.post('/api/auth/logout', { headers: { origin } });
+  await signIn(api, origin, login, hired.temporaryPassword);
+  await send('post', '/api/auth/password', {
+    currentPassword: hired.temporaryPassword,
+    newPassword: OWNER_PASSWORD,
+  });
+  expect((await api.get(`/api/mgmt/pay/overview?month=${PREV}`)).status()).toBe(403);
+  await page.goto('/app');
+  if (onPhone(page)) await page.getByRole('button', { name: /меню/i }).first().click();
+  await page.getByText('Профиль', { exact: true }).filter({ visible: true }).first().click();
+  const slips = page.locator('[data-pay-my-slips]');
+  await expect(slips).toContainText(sum('40 600 сом'));
+  await slips.getByRole('button').first().click();
+  await expect(how).toContainText('Оклад');
+  await expect(how).not.toContainText('Стоит фирме');
+});
+
+test('(доработки 01.01.2027, П6, И4, К4, Л5) условия, премия и табель попадают в черновик документа', async ({
+  page,
+  baseURL,
+}) => {
+  const { send, read, worker } = await firm(page, new URL(baseURL!).origin);
+  const id = await worker('Табелева Жанара', 30_000);
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Сотрудники');
+  await page.getByText('Табелева Жанара').first().click();
+  const card = page.locator(`[data-pay-person="${id}"]`);
+  await expect(card).toBeVisible();
+
+  // Премия — из карточки человека.
+  await card.locator('[data-pay-act]', { hasText: 'Премия' }).click();
+  const bonus = page.getByRole('dialog', { name: 'Премия' });
+  await bonus.locator('[data-pay-field="amount"]').fill('5000');
+  await bonus.locator('[data-pay-field="month"]').selectOption(PREV);
+  await bonus.locator('[data-pay-field="reason"]').fill('Сдали всё в срок');
+  await bonus.locator('[data-pay-ok]').click();
+  await expect(bonus).toBeHidden();
+
+  // Табель: выделить дни и нажать отметку, как в Excel; один рабочий день без содержания.
+  const time = `/api/mgmt/pay/timesheets/${PREV}`;
+  type Sheet = { rows: { days: number; cells: { date: string; kind: string }[] }[] };
+  const before = (await read<Sheet>(time)).rows[0]!;
+  const day = before.cells.findIndex((c) => c.kind === 'work');
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Табель');
+  await page
+    .locator('[data-pay-grid]')
+    .getByText(/^Табель за/)
+    .nth(1)
+    .click();
+  const table = page.locator('[data-pay-time-table]');
+  await expect(table).toBeVisible();
+  const cell = table.locator(`td[data-sr="0"][data-sc="${day}"]`);
+  await cell.click();
+  const saved = page.waitForResponse(
+    (r) => r.url().endsWith(time) && r.request().method() === 'PUT',
+  );
+  await page.locator('[data-pay-mark="free"]').click();
+  expect((await saved).status()).toBe(200);
+  await expect(cell).toHaveText('БС');
+  await expect(table.locator('[data-pay-days]').first()).toHaveText(String(before.days - 1));
+
+  const made = await send('post', '/api/mgmt/pay/sheets', {});
+  const sheet = await read<{ rows: { gross: number; lines: { k: string; sum: number }[] }[] }>(
+    `/api/mgmt/pay/sheets/${made.id}`,
+  );
+  const line = (k: string) => sheet.rows[0]!.lines.find((l) => l.k === k)?.sum;
+  expect(line('prem')).toBe(5_000 * SOM);
+  expect(line('salary')).toBe(Math.round((30_000 * SOM * (before.days - 1)) / before.days));
+});
+
+test('(доработки 01.01.2027, К7, Т1–Т7) исправление выплаченного: лишнее не вычитается само, «Удержать» и отмена', async ({
+  page,
+  baseURL,
+}) => {
+  // Фирма, документ, выплата и исправление — через API и экран: дольше обычного теста.
+  test.slow();
+  const { send, read, terms, worker } = await firm(page, new URL(baseURL!).origin);
+  const id = await worker('Переплатов Бакыт', 50_000);
+  type Doc = { id: string; version: number; print: string };
+  const doc = async (sheetId: string) => read<Doc>(`/api/mgmt/pay/sheets/${sheetId}`);
+  const approve = async (sheetId: string) => {
+    const { version, print } = await doc(sheetId);
+    await send('post', `/api/mgmt/pay/sheets/${sheetId}/approve`, { version, print });
+  };
+  const sheet = await send('post', '/api/mgmt/pay/sheets', {});
+  await approve(sheet.id);
+  const list = await send('post', '/api/mgmt/pay/lists', { kind: 'pay', month: PREV });
+  const l = await read<{ version: number; rows: { personId: string; amount: number }[] }>(
+    `/api/mgmt/pay/lists/${list.id}`,
+  );
+  await send('post', `/api/mgmt/pay/lists/${list.id}/pay`, {
+    version: l.version,
+    account: 'cash',
+    paidOn: today(),
+    rows: l.rows.map((r) => ({ personId: r.personId, amount: r.amount })),
+    requestKey: crypto.randomUUID(),
+  });
+
+  // «Исправить» — с причиной; до «Записать исправление» действует прежний расчёт.
+  await page.goto('/app/ma/pay');
+  await page.locator('[data-pay-open-doc]').click();
+  await page.locator('[data-pay-fix]').click();
+  const reason = page.getByRole('dialog', { name: /^Исправить начисление/ });
+  await reason.locator('[data-pay-field="reason"]').fill('Оклад был меньше');
+  await reason.locator('[data-pay-ok]').click();
+  await expect(page.locator('[data-pay-sheet]')).toContainText('Оклад был меньше');
+  await terms(id, 40_000, `${PREV}-01`);
+  await approve(sheet.id);
+
+  // Лишнее видно в «Как посчитано», но само из зарплаты не вычитается.
+  await page.reload();
+  await page.locator('[data-pay-over]').getByText('Переплатов Бакыт').first().click();
+  await expect(page.locator('[data-pay-how]')).toContainText(sum('8 100 сом'));
+  await page.keyboard.press('Escape');
+  const next = await send('post', '/api/mgmt/pay/sheets', { month: NOW });
+  await approve(next.id);
+  const left = async () =>
+    (await read<{ left: number }>(`/api/mgmt/pay/how?personId=${id}&month=${NOW}`)).left;
+  const whole = await left();
+  await send('post', '/api/mgmt/pay/withholdings', {
+    personId: id,
+    overpaidMonth: PREV,
+    month: NOW,
+    reason: 'error',
+    amount: 5_000 * SOM,
+    paidOn: today(),
+    agreed: true,
+    requestKey: crypto.randomUUID(),
+  });
+  expect(await left()).toBe(whole - 5_000 * SOM);
+
+  // Ошибочное удержание отменяют кнопкой в «Как посчитано», пока месяц открыт.
+  await page.reload();
+  await sub(page, 'Документы начисления');
+  await page
+    .locator('[data-pay-grid]')
+    .getByText(/^Начисление №/)
+    .first()
+    .click();
+  await page.locator('[data-pay-sheet]').getByText('Переплатов Бакыт').click();
+  await page.locator('[data-pay-hold-undo]').click();
+  const cancelled = page.waitForResponse((r) => /\/withholdings\/[^/]+\/cancel$/.test(r.url()));
+  await page.getByRole('dialog').last().getByRole('button').last().click();
+  expect((await cancelled).status()).toBe(200);
+  await expect(page.locator('[data-pay-hold-undo]')).toHaveCount(0);
+  expect(await left()).toBe(whole);
+});
