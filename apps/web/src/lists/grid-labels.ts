@@ -9,9 +9,16 @@ import type { Translate } from '../l10n/translate';
 /** Ключи числа записей в трёх формах: `grid.count` — «записей», `staff.count` — «сотрудников». */
 export type CountKey =
   | 'grid.count'
+  | 'mar.pf.count'
+  | 'mar.debt.count'
+  | 'mar.cp.count'
   | 'cp.count'
   | 'report.count'
   | 'staff.count'
+  | 'pay.count.doc'
+  | 'pay.count.list'
+  | 'pay.count.out'
+  | 'pay.count.time'
   | 'roles.count'
   | 'task.count'
   | 'task.series.count'
@@ -22,6 +29,7 @@ export type CountKey =
   | 'proj.count'
   | 'kpi.period.count'
   | 'kpi.missing.count'
+  | 'mac.count'
   | 'files.count'
   | 'files.sent.count'
   | 'afiles.count'
@@ -77,7 +85,11 @@ export type CountKey =
   | 'dm.log.count'
   | 'dm.tpl.count'
   | 'dm.out.count'
-  | 'rq.count';
+  | 'rq.count'
+  | 'ma.op.count'
+  | 'ma.sup.count'
+  | 'ma.cat.count'
+  | 'ma.accs.count';
 
 /** Тексты списка из словаря; число записей — в форме для числа (1 сотрудник, 2 сотрудника, 5 сотрудников). */
 export function gridLabels(t: Translate, count: CountKey): GridLabels {

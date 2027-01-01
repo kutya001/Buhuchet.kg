@@ -90,6 +90,8 @@ describe('/api/cron/tick без базы', () => {
       'dm.token-expiry',
       'dm.link-expiry',
       'tasks.series-notify',
+      'mgmt.due',
+      'mgmt.internship-end',
     ];
     expect(names(jobsFor({ APP_BASE_URL: 'https://test.buhuchet.kg' }))).toEqual([
       ...names(jobs),

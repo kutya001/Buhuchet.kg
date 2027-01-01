@@ -1,3 +1,5 @@
+import { accountRef, accountRefOf, lastProjectAccount } from '../mgmt/money/pay-account';
+import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import {
   auditActorName,
   formatSomWithUnit,
@@ -15,6 +17,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import { createdByMe, replayed, requestBody } from '../request-key';
@@ -67,6 +70,8 @@ export interface ProjectPaymentInput {
   note: string;
   /** Ключ повтора от окна (аудит 06.12, Н-82): повтор с ним отвечает первой записью. */
   requestKey?: string | null;
+  /** «Куда поступили» — при включённом «Управленческом учёте»; у возврата — счёт последней оплаты. */
+  account?: FirmAccountColumns;
 }
 
 /**
@@ -95,18 +100,32 @@ export async function addProjectPayment(
         amount: projectPayments.amount,
         date: projectPayments.paidOn,
         note: projectPayments.note,
+        account: accountRef(projectPayments),
       })
       .from(projectPayments)
       .where(eq(projectPayments.requestKey, input.requestKey));
     if (found) {
-      const body = (x: { owner: string; amount: number; date: string; note: string }) =>
-        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+      const body = (x: {
+        owner: string;
+        amount: number;
+        date: string;
+        note: string;
+        account: string;
+      }) =>
+        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX), x.account]);
       return replayed(
         { ...found, body: body({ ...found, amount: Number(found.amount) }) },
-        body({ owner: project.id, amount: input.amount, date: input.date, note: input.note }),
+        body({
+          owner: project.id,
+          amount: input.amount,
+          date: input.date,
+          note: input.note,
+          account: accountRefOf(input.account),
+        }),
       )!;
     }
   }
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const paid = await projectPaid(tx, project.id);
   const refusal = projectPayRefusal({ status: project.status as ProjectStatus, plan, paid });
   if (refusal) throw refuse(refusal, 409);
@@ -117,6 +136,7 @@ export async function addProjectPayment(
   const [row] = await tx
     .insert(projectPayments)
     .values({
+      ...input.account,
       projectId: project.id,
       movedFromId: ctx.movedFromId ?? null,
       amount: input.amount,
@@ -135,6 +155,9 @@ export async function addProjectPayment(
       { field: 'amount', to: input.amount },
       { field: 'paidOn', to: input.date },
       ...(note ? [{ field: 'note', to: note }] : []),
+      ...(input.account?.accountKind
+        ? [{ field: 'paymentAccount', to: input.account.accountLabel || input.account.accountKind }]
+        : []),
     ],
     contractorId: contractor.id,
   });
@@ -194,6 +217,7 @@ export async function addProjectRefund(
     }
   }
   ctx.fresh?.();
+  await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const paid = await projectPaid(tx, project.id);
   const problem = projectRefundProblem(input.amount, paid);
   if (problem)
@@ -207,6 +231,7 @@ export async function addProjectRefund(
   const [row] = await tx
     .insert(projectPayments)
     .values({
+      ...(await lastProjectAccount(tx, project.id)),
       projectId: project.id,
       back: true,
       amount: input.amount,
@@ -417,6 +442,7 @@ export async function editProjectPayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   if (payment.version !== input.version)
     throw new RecordChangedError('project_payment', payment.id, payment.version);
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn, input.date] });
   const amount0 = Number(payment.amount);
   if (!(Number.isInteger(input.amount) && input.amount > 0))
     throw refuse('op_amount_required', 400, 'amount');
@@ -490,6 +516,7 @@ export async function deleteProjectPayment(
   if (payment.deletedAt) throw refuse('op_deleted', 409);
   const why = reason.trim();
   if (!why) throw refuse('op_reason_required', 400, 'reason');
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn] });
   const paid = await projectPaid(tx, project.id);
   const amount = Number(payment.amount);
   // ОТКЛОНЕНИЕ: docs/deviations.md#Ф-4

@@ -285,6 +285,10 @@ export const KPI_TEXTS = {
 
   // Окно «контрагент × месяц»
   'kpi.entry.sub': { ru: 'Показатели за {month} · заполнить до {due}', section: S },
+  'kpi.closed_note': {
+    ru: '{why}. Внесённое не меняется, пустое внести можно.',
+    section: S,
+  },
   'kpi.entry.note': {
     ru: 'Пусто — «не заполнено», 0 — «внесено, равно нулю».',
     section: S,
@@ -747,6 +751,10 @@ export const KPI_TEXTS = {
   'kpi.import.problem.indicator_archived': { ru: 'показатель в архиве', section: S },
   'kpi.import.problem.indicator_off': { ru: 'показатель не ведётся у контрагента', section: S },
   'kpi.import.problem.month_in_future': { ru: 'месяц ещё не начался', section: S },
+  'kpi.import.problem.month_closed': {
+    ru: 'месяц закрыт: внесённое не меняется',
+    section: S,
+  },
   'kpi.import.problem.not_number': { ru: 'не число', section: S },
   'kpi.import.problem.not_month': { ru: 'заголовок столбца — не месяц', section: S },
 

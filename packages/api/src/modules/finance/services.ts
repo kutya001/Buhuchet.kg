@@ -1,3 +1,5 @@
+import { serverTexts } from '../l10n/texts';
+import { paymentAccount } from '../mgmt/money/pay-account';
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
 import {
   addServicePayment,
@@ -388,7 +390,8 @@ export function serviceCreateHandler(
   return async (c) => {
     const input = c.req.valid('json');
     const subject = subjectOf(c);
-    const saved = await inServices(deps, c, (tx, features) => {
+    const texts = await serverTexts(deps);
+    const saved = await inServices(deps, c, async (tx, features) => {
       checkUpload(subject, features, input.files);
       checkBonusRight(subject, input.bonuses);
       return createOneOffService(
@@ -401,6 +404,9 @@ export function serviceCreateHandler(
           performerEmployeeId: input.performerId,
           description: input.description ?? '',
           paidNow: input.paidNow ?? false,
+          account: input.paidNow
+            ? await paymentAccount(tx, features, input.account, texts)
+            : undefined,
           bonuses: input.bonuses,
         },
         { today: todayOf(deps), scope: projScopeOf(subject) },
@@ -656,6 +662,7 @@ export function servicePayHandler(deps: ApiDeps): RouteHandler<typeof servicePay
     const input = c.req.valid('json');
     const subject = subjectOf(c);
     const t = await translateOf(deps);
+    const texts = await serverTexts(deps);
     const saved = await inServices(deps, c, async (tx, features) => {
       checkUpload(subject, features, input.files);
       return addServicePayment(
@@ -666,6 +673,7 @@ export function servicePayHandler(deps: ApiDeps): RouteHandler<typeof servicePay
           date: input.date,
           note: input.note ?? '',
           requestKey: input.requestKey ?? null,
+          account: await paymentAccount(tx, features, input.account, texts),
         },
         { today: todayOf(deps) },
       );

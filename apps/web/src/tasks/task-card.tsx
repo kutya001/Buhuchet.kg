@@ -245,6 +245,7 @@ export function TaskCard({
   open,
   onClose,
   actor,
+  closed: shut = '',
   actions,
   onAction,
   onRollback,
@@ -256,6 +257,8 @@ export function TaskCard({
   open: boolean;
   onClose: () => void;
   actor: TaskActor | null;
+  /** Месяц срока закрыт в «Учёте»: причина словами, кнопок, шагов и отката нет. */
+  closed?: string;
   /** Пункты «Действия» (без «Открыть»). */
   actions: (task: TaskRow) => ActionEntry[];
   /** Кнопка или шаг шкалы: действие над задачей. */
@@ -273,7 +276,7 @@ export function TaskCard({
   const shown = task ?? initial;
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const items = shown ? actions(shown) : [];
-  const buttons = task && actor ? taskCardButtons(task, actor) : [];
+  const buttons = task && actor && !shut ? taskCardButtons(task, actor) : [];
   const setTask = (next: Task) => client.setQueryData(taskQuery(id).queryKey, next);
 
   return (
@@ -344,6 +347,7 @@ export function TaskCard({
             t={t}
             task={task}
             actor={actor}
+            shut={shut}
             onStep={(action) => onAction(action, task)}
             onBack={(to) => onRollback(task, to)}
             onTask={setTask}
@@ -372,6 +376,7 @@ function CardBody({
   t,
   task,
   actor,
+  shut,
   onStep,
   onBack,
   onTask,
@@ -380,6 +385,8 @@ function CardBody({
   t: Translate;
   task: Task;
   actor: TaskActor | null;
+  /** Почему задачу закрытого месяца не меняют; пусто — можно. */
+  shut: string;
   onStep: (action: TaskAction) => void;
   onBack: (to: string) => void;
   onTask: (task: Task) => void;
@@ -387,14 +394,14 @@ function CardBody({
   seriesRow: ReactNode;
 }) {
   const events = statusEvents(task.statusHistory);
-  const steps = actor ? taskScaleSteps(task, actor) : {};
+  const steps = actor && !shut ? taskScaleSteps(task, actor) : {};
   const view = scaleView(t, {
     scale: 'task',
     status: task.status,
     history: events,
     confirm: task.confirm,
     next: Object.keys(steps),
-    back: actor?.canRollback ? taskRollbackTarget(task.status) : null,
+    back: actor?.canRollback && !shut ? taskRollbackTarget(task.status) : null,
   });
   const history = historyView(t, 'task', events, new Date());
   const timeline = task.history.map((h, i) => taskHistoryItem(t, h, i));
@@ -417,6 +424,11 @@ function CardBody({
 
   return (
     <>
+      {shut ? (
+        <Note tone="warn" icon="lock">
+          <span data-task-shut="">{shut}</span>
+        </Note>
+      ) : null}
       {task.description ? (
         <p
           data-task-desc=""

@@ -157,6 +157,37 @@ const items = (list: readonly ActionEntry[]) =>
 const labels = (list: readonly ActionEntry[]) => items(list).map((x) => x.label);
 const entry = (list: readonly ActionEntry[], id: string) => items(list).find((x) => x.id === id);
 
+describe('отчёт закрытого месяца «Учёта» (версия 229, Н6, Н7а)', () => {
+  const shut: ReportActor['shut'] = (section, date) =>
+    section === 'rep' && date?.startsWith('2026-10') ? 'Октябрь закрыт' : '';
+  const who = actor({}, { shut });
+  const off = (r: ReportMenuRow) =>
+    items(menu(r, who).entries)
+      .filter((x) => x.reason === 'Октябрь закрыт')
+      .map((x) => x.id);
+
+  it('сдать, взять в работу, срок, сумма, «Не требуется» — недоступны с причиной, файл — можно', () => {
+    expect(off(report())).toEqual(['submit', 'start', 'due', 'amount', 'not_required']);
+    expect(entry(menu(report(), who).entries, 'file')!.disabled).toBeFalsy();
+    expect(off(report({ dueDate: '2026-11-20' }))).toEqual([]);
+    expect(reportSteps(t, report(), who).some((s) => s.button?.why === 'Октябрь закрыт')).toBe(
+      true,
+    );
+  });
+
+  it('«Орган не принял» и повторная сдача остаются, откат — нет', () => {
+    const sent = report({ status: 'submitted', amount: 100 });
+    expect(off(sent)).not.toContain('reject');
+    expect(off(sent)).toContain('rollback');
+    expect(off(report({ status: 'needs_fix', amount: 100 }))).not.toContain('submit');
+  });
+
+  it('массовое «Не требуется» пропускает его со своей причиной', () => {
+    expect(naSkipWhy(report(), true, 'Октябрь закрыт')).toBe('shut');
+    expect(naSkipWhy(report(), true)).toBeNull();
+  });
+});
+
 describe('меню отчёта (прототип reportActions)', () => {
   it('у «К сдаче» со сдачей и уплатой — открыть, сдать, взять в работу, срок, сумма, файл, «Не требуется»', () => {
     const r = report();
@@ -644,6 +675,10 @@ describe('массовые окна', () => {
   it('уведомление массовой отметки — части в порядке прототипа v190: файл, сумма, оплата', () => {
     const n = { done: 2, missed: 0, noSum: 0, unpaid: 0 };
     expect(batchDoneText(t, n)).toBe('Сданными отмечено: 2');
+    expect(batchDoneText(t, { ...n, shut: 1 })).toBe(
+      'Сданными отмечено: 2; месяц закрыт — не отмечено: 1',
+    );
+    expect(batchNoneKey(0, 0, 0, 2)).toBe('report.submit.all_shut');
     expect(batchDoneText(t, { ...n, noSum: 1 })).toBe(
       'Сданными отмечено: 2; без суммы не отмечено: 1',
     );

@@ -26,6 +26,7 @@ import {
   sql,
   type SQL,
 } from 'drizzle-orm';
+import { monthLock } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import {
   addServicePayment,
@@ -35,7 +36,13 @@ import {
   type LockedServicePayment,
 } from '../contractors/one-off-services';
 import { everServed } from '../contractors/service-periods';
-import { createFeePayment, feeDebtTable, feeSubject, receiptFeeRows } from '../fees/fees';
+import {
+  createFeePayment,
+  feeDebtTable,
+  feeSubject,
+  receiptFeeParts,
+  receiptFeeRows,
+} from '../fees/fees';
 import { writeHistory } from '../history';
 import {
   createReceipt,
@@ -239,6 +246,14 @@ export async function moveBlock(
   if (s.deleted) return block('op_deleted');
   if (s.back) return block('op_move_kind');
   if (await monthClosed(tx, s.date)) return block('op_move_month');
+  const lock = await monthLock(tx);
+  // Поступление переносится вместе со своей частью платы: закрыт любой из двух разделов — не переносится.
+  if (
+    lock.shut('fee', s.date) &&
+    (s.kind !== 'in' || (await receiptFeeParts(tx, s.locked.op.id)).length)
+  )
+    return block('op_move_month');
+  if (s.kind === 'in' && lock.shut('fin', s.date)) return block('op_move_month');
   if (s.kind === 'fee' && s.locked.payment.operationId) return receiptPart(tx, s.locked);
   if (s.kind === 'in') {
     const spent = await receiptBlock(tx, s.locked, ctx.t);
@@ -840,7 +855,12 @@ async function replace(
     );
     return made.id;
   }
-  const input = { amount: s.amount, date: s.date, note: s.note };
+  // Деньги пришли на тот же счёт: «Куда поступили» переходит вместе с оплатой.
+  const was = s.locked.payment;
+  const account = was.accountKind
+    ? { accountKind: was.accountKind, accountId: was.accountId, accountLabel: was.accountLabel }
+    : undefined;
+  const input = { amount: s.amount, date: s.date, note: s.note, account };
   if (s.kind === 'sp') {
     await deleteServicePayment(tx, s.locked, why, c.name);
     const service = await oneOffServiceOf(tx, view.target!, scope, true);

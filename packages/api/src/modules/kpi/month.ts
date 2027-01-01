@@ -5,6 +5,7 @@ import {
   loadKpiData,
   loadMonths,
   lockFillMonth,
+  monthLock,
   readStatusHistory,
   saveIndicatorValues,
   setFillStatus,
@@ -300,6 +301,7 @@ export function entryHandler(deps: ApiDeps): RouteHandler<typeof entryRoute, App
         ? ((await monthStatuses(tx, [statusRow])).get(`${contractorId}|${month}`) ?? null)
         : null;
       const history = statusRow ? await readStatusHistory(tx, 'indicator', statusRow.id) : [];
+      const closed = await monthLock(tx);
       const items = data.indicators.flatMap((r) => {
         const i = data.book.indicators.find((x) => x.id === r.id)!;
         const state = cellState(data.book, i, kc, month);
@@ -317,6 +319,7 @@ export function entryHandler(deps: ApiDeps): RouteHandler<typeof entryRoute, App
             valueId: row?.id ?? null,
             updatedBy: row && row.value !== null ? row.updatedBy : null,
             updatedAt: row && row.value !== null ? row.updatedAt.toISOString() : null,
+            locked: closed.valueShut(month, row),
           },
         ];
       });
@@ -340,7 +343,7 @@ export function entryHandler(deps: ApiDeps): RouteHandler<typeof entryRoute, App
         })),
         canCheck: hasPermission(subject, 'indCheck') && code === 'filled',
         back:
-          code && hasPermission(subject, 'rollback')
+          code && !closed.shut('kpi', month) && hasPermission(subject, 'rollback')
             ? (scaleBack('indicator', code) as FillStatus | null)
             : null,
         history: (await valueHistory(tx, contractorId, month)).map((h) => ({

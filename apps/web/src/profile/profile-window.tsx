@@ -36,6 +36,7 @@ import { useErrorText, useT } from '../l10n/provider';
 import { DisplayNameDialog } from './display-name-dialog';
 import { AiProfileBox } from '../ai/ai-profile-box';
 import { ProfilePhotoRow } from './profile-photo';
+import { MySlipsBox } from '../mgmt/pay/slips-box';
 import { MyWalletsBox } from '../money/wallets';
 import { currentTheme, setTheme } from '../shell/browser';
 import { SubstitutionBox } from '../staff/substitutions';
@@ -122,6 +123,7 @@ export function ProfileWindow({
       ) : null}
       {me.employee && onAi ? <AiProfileBox onOpen={onAi} /> : null}
       {me.employee ? <MyWalletsBox holderDefault={me.employee.shortName} /> : null}
+      {me.employee && me.features.mgmt ? <MySlipsBox /> : null}
       {me.employee ? <NotifyBox /> : null}
       <Box title={t('profile.settings')}>
         <FormGrid>

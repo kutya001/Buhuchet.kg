@@ -586,7 +586,7 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         icon: 'book',
         label: 'tab.ma.dict',
         when: (a) => a.can('maView'),
-        subs: ['sup', 'cats'],
+        subs: ['sup', 'cats', 'accs'],
       },
     ],
     add: [

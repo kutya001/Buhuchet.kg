@@ -639,7 +639,14 @@ describe.skipIf(!databaseAvailable())('Отчёты: сдача, подтвер�
         ),
       accUser,
     );
-    expect(batch).toEqual({ done: 1, skippedFile: 1, skipped: 0, skippedPay: 0, skippedSum: 0 });
+    expect(batch).toEqual({
+      done: 1,
+      skippedFile: 1,
+      skipped: 0,
+      skippedPay: 0,
+      skippedSum: 0,
+      skippedShut: 0,
+    });
     expect(await reportOf(cpA, 'nds', '2026-11-01')).toMatchObject({
       status: 'submitted',
       amount: som(3_000),

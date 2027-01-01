@@ -667,6 +667,14 @@ describe.skipIf(!databaseAvailable())('Подключение ИИ: вход, з
       'cp_fee',
       'kpi',
       'message',
+      // «Управленческий учёт» организация ещё не включила.
+      'ma_exp',
+      'ma_pay',
+      'ma_move',
+      'ma_calc',
+      'ma_prem',
+      'ma_ok',
+      'ma_out',
     ]);
     const id = seen.connections[0]!.id;
     await apiRequest(f.app, 'POST', `/api/ai/connections/${id}/close`, acc);

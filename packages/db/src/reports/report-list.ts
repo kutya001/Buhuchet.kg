@@ -1,4 +1,5 @@
 import {
+  CLOSED_MONTH_MARK,
   addDays,
   assignmentRateText,
   auditActorName,
@@ -432,7 +433,7 @@ const CREATED_HOW = sql<string>`case when ${reports.assignmentId} is null then '
  */
 const FIX_REASON = sql<
   string | null
->`case when ${reports.status} = 'needs_fix' then (select ${statusHistory.reason} from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
+>`case when ${reports.status} = 'needs_fix' then (select nullif(${statusHistory.reason}, ${sql.raw(`'${CLOSED_MONTH_MARK}'`)}) from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
 
 const STATUS_ORDER = sql`case ${reports.status} when 'todo' then 0 when 'in_progress' then 1 when 'needs_fix' then 2 when 'submitted' then 3 else 4 end`;
 const CREATED_BY = auditActorValue(reports.createdBy, creator.shortName);
@@ -772,15 +773,20 @@ export function reportScope(ownEmployeeId: string | null): SQL | undefined {
     : undefined;
 }
 
+/** Вид отчёта коротко с местом учёта и подпись периода — для строк отчёта вне его списка. */
+export const reportTitleText = sql<string>`${titleWithPlace(reportTypes.shortName)}`;
+export const reportPeriodText = (t: ListTexts): SQL<string> =>
+  periodLabel(
+    sql`${dictLiteral(t('report.period.q_short'))}::text`,
+    sql`${dictLiteral(t('report.period.h_short'))}::text`,
+  );
+
 /**
  * Файлы отчётов в Файловом менеджере (задача 2.14, прототип allFiles): виден отчёт в области `scope`
  * (`reportScope`, над отчётом и его контрагентом); источник — «НДС · 09.2026» (вид коротко и период).
  */
 export function reportFilesPart(scope: SQL | undefined, t: ListTexts): FileListPart {
-  const label = sql`${titleWithPlace(reportTypes.shortName)} || ' · ' || ${periodLabel(
-    sql`${dictLiteral(t('report.period.q_short'))}::text`,
-    sql`${dictLiteral(t('report.period.h_short'))}::text`,
-  )}`;
+  const label = sql`${reportTitleText} || ' · ' || ${reportPeriodText(t)}`;
   return {
     visible: sql`exists (select 1 from ${reports} join ${contractors} on ${contractors.id} = ${reports.contractorId} where ${reports.id} = ${files.sourceId} and ${scope ?? sql`true`})`,
     source: sql`(select ${label} from ${reports} join ${reportTypes} on ${reportTypes.code} = ${reports.reportTypeCode} where ${reports.id} = ${files.sourceId})`,

@@ -27,6 +27,7 @@ import {
   Hint,
   Icon,
   inputClass,
+  linkButtonClass,
   Note,
   Pill,
   RecordChangedNotice,
@@ -37,6 +38,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useErrorText, useT } from '../l10n/provider';
+import { MgmtOnDialog, MgmtPolicyBox, MgmtPreDialog } from '../mgmt/setup/policy-box';
 import { onboardingQuery } from '../onboarding/onboarding-data';
 import { useWelcome } from '../onboarding/welcome-provider';
 import { useShell } from '../shell/context';
@@ -95,6 +97,8 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
   /** Только что включённые функции — окно «Функция «…» включена». */
   const [enabled, setEnabled] = useState<Feature[]>([]);
   const [enabledOpen, setEnabledOpen] = useState(false);
+  /** «Посмотреть на примере» у выключенного «Управленческого учёта». */
+  const [mgmtPre, setMgmtPre] = useState(false);
   /** Сколько отчётов ждут подтверждения — вопрос «Выключить подтверждение сдачи?». */
   const [waiting, setWaiting] = useState(0);
   /**
@@ -103,12 +107,34 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
    */
   const [inWorkOff, setInWorkOff] = useState({ n: 0, waiting: 0 });
   const welcome = useWelcome();
+  const owner = useShell().editor?.isOwner ?? false;
   const onboarding = useQuery(onboardingQuery).data;
   const policy = policyWith(saved, draft);
   const off = readOnly || !draft || busy || changed;
   const feature = (f: Feature) => t(`org.feature.${f}`);
   const diff = draft ? policyDraftDiff(saved, draft) : null;
+  const mgmtOn = owner && enabled.includes('mgmt');
   const edit = (next: Partial<PolicyDraft>) => setDraft((d) => (d ? { ...d, ...next } : d));
+
+  /** «Включить» в окне «Управленческий учёт»: одна функция, без черновика. */
+  const enableMgmt = async () => {
+    setBusy(true);
+    const res = await callApi(() =>
+      api.api.org.policy.$patch({
+        json: { version: saved.version, features: { ...saved.features, mgmt: true } },
+      }),
+    );
+    setBusy(false);
+    if (!res.ok) {
+      if (res.error.code === 'record_changed') setChanged(true);
+      else toast(errorText(res.error), { bad: true, icon: 'alert' });
+      return;
+    }
+    client.setQueryData(policyQuery.queryKey, OrgPolicy.parse(res.data));
+    refresh(true);
+    setEnabled(['mgmt']);
+    setEnabledOpen(true);
+  };
 
   /** Все правки одним запросом с версией. */
   const commit = async () => {
@@ -301,6 +327,16 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
                     {needs ? ` · ${t('org.feature.needs', { name: feature(needs) })}` : null}
                   </Hint>
                 </CheckRow>
+                {f === 'mgmt' && !policy.features.mgmt ? (
+                  <button
+                    type="button"
+                    data-ma-pre=""
+                    className={`${linkButtonClass()} -mt-1 mb-2 ml-[52px] self-start justify-self-start`}
+                    onClick={() => setMgmtPre(true)}
+                  >
+                    {t('ma.on.example')}
+                  </button>
+                ) : null}
                 {f === 'cppage' && policy.features.cppage ? (
                   <PageSections
                     policy={policy}
@@ -318,6 +354,7 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
         className="columns-[3_300px] gap-x-3.5 max-md:columns-1 [&>*]:mb-3.5 [&>*]:break-inside-avoid"
         data-policy-grid=""
       >
+        {saved.features.mgmt ? <MgmtPolicyBox /> : null}
         {policy.features.tasks ? (
           <Box title={t('org.policy.tasks')}>
             <CheckRow
@@ -423,10 +460,17 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
         ok={t('org.policy.off_and_save')}
         onConfirm={() => void commit()}
       />
+      {/* «Управленческий учёт» включил владелец — своё окно: настроить, урок, пример. */}
       <FeatureOnDialog
         features={enabled}
-        open={enabledOpen}
+        open={enabledOpen && !mgmtOn}
         onClose={() => setEnabledOpen(false)}
+      />
+      <MgmtOnDialog open={enabledOpen && mgmtOn} onClose={() => setEnabledOpen(false)} />
+      <MgmtPreDialog
+        open={mgmtPre}
+        onClose={() => setMgmtPre(false)}
+        onEnable={owner && !draft ? () => void enableMgmt() : null}
       />
     </div>
   );

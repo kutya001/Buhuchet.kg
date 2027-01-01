@@ -20,6 +20,7 @@ import { useState, type ReactNode } from 'react';
 import { api, callApi } from '../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
+import { useMonthShut } from '../mgmt/close/month-shut';
 import { useShell } from '../shell/context';
 import { rollbackLabels, rollbackTitle, statusName } from '../status/status-view';
 import { executorChangeBody, manualTaskMove } from './task-board';
@@ -85,6 +86,7 @@ export function useTaskActions(): {
   const client = useQueryClient();
   const refresh = useTasksRefresh();
   const { access, employeeId, editor } = useShell();
+  const shut = useMonthShut();
   const actor: TaskActor | null = employeeId
     ? {
         employeeId,
@@ -199,8 +201,8 @@ export function useTaskActions(): {
     edit: (task) => void edit(task),
     cancel: (task) => void askCancelOf(task),
   };
-  const manualActions = actor ? taskMenuEntries({ actor, t, run }) : () => [];
-  const cardActions = actor ? taskMenuEntries({ actor, t, run, card: true }) : () => [];
+  const manualActions = actor ? taskMenuEntries({ actor, t, run, shut }) : () => [];
+  const cardActions = actor ? taskMenuEntries({ actor, t, run, card: true, shut }) : () => [];
 
   const actions = (task: TaskListRow) => manualActions(task);
   const openCard = (task: TaskListRow | TaskRow) => run.open(task);
@@ -228,6 +230,8 @@ export function useTaskActions(): {
   const drop = (task: TaskListRow, key: string, to: BoardValue) => {
     const bad = (text: string) => toast(text, { bad: true });
     if (!actor) return;
+    const closed = shut('task', task.dueDate);
+    if (closed) return bad(closed);
     // Список действующих сотрудников доска уже запросила (тому, кто видит задачи всех); пуст — не знаем.
     const known = client.getQueryData(taskBoardOptionsQuery.queryKey)?.executors ?? [];
     const active = known.length ? known.map((e) => e.id) : undefined;
@@ -277,6 +281,7 @@ export function useTaskActions(): {
           open={card.open}
           onClose={() => setCard(closeSlot)}
           actor={actor}
+          closed={shut('task', card.data.dueDate)}
           actions={cardActions}
           onAction={(action, task) => run[action](task)}
           onRollback={(task, to) => {

@@ -56,6 +56,8 @@ const QUIET = [
   'contractors.rereg-close',
   'contractors.planned-changes',
   'contractors.notices',
+  'mgmt.due',
+  'mgmt.internship-end',
   'staff.substitutions',
   'contractor-page.cleanup-grants',
   'telegram.bell-cleanup',

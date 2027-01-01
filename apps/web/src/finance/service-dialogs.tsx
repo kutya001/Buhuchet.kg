@@ -41,6 +41,8 @@ import { ContractorSelect } from '../shell/contractor-select';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { joinFailures, linkPicked, LinkPickRow, type PickedLink } from '../files/link-pick-row';
 import { pickedMoneyFilesProblem, uploadMoneyFiles } from '../money/tax-data';
+import { PayAccountField, usePayAccount } from '../mgmt/ops/pay-account-field';
+import { useMgmtRefresh } from '../mgmt/money-data';
 import { useShell } from '../shell/context';
 import { reasonNeeded, type ChangedPart } from './edit-reason';
 import {
@@ -188,6 +190,7 @@ function ServiceModal({
   );
   const [description, setDescription] = useState(edit?.description ?? '');
   const [paidNow, setPaidNow] = useState(false);
+  const account = usePayAccount();
   // Прототип serviceDlg: блок «Бонусы сотрудникам» — только с правом «Списывать остаток в бонус».
   const canBonus = !!form?.canBonus;
   const [bonusRows, setBonusRows] = useState<BonusDraftRow[]>(() =>
@@ -250,6 +253,7 @@ function ServiceModal({
           contractorId: preset?.id ?? cp,
           ...fields,
           paidNow,
+          ...(paidNow ? account.body : {}),
           files: picked.length,
         });
     const target = edit
@@ -315,7 +319,7 @@ function ServiceModal({
           cancel={t('btn.cancel')}
           okAttr="data-svc-ok"
           label={t(edit ? 'btn.save' : 'fin.svc.add')}
-          busy={busy || !form}
+          busy={busy || !form || (paidNow && account.pending)}
           onClose={onClose}
           onOk={save}
         />
@@ -490,6 +494,7 @@ function ServiceModal({
                 </CheckRow>
               </div>
             )}
+            {!edit && paidNow ? <PayAccountField account={account} /> : null}
             {canUpload ? (
               <Field id={`${id}-files`} label={t('fin.svc.files')} full error={errors.files}>
                 {(control) => (
@@ -566,6 +571,8 @@ export function ServicePayDialog({
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const fail = useFail(setErrors);
+  const account = usePayAccount();
+  const refreshMgmt = useMgmtRefresh();
 
   const save = async () => {
     const n = parseSom(amount);
@@ -582,6 +589,7 @@ export function ServicePayDialog({
       date: paidOn,
       files: picked.length + links.length,
       requestKey,
+      ...account.body,
     });
     const saved = res.ok ? ServiceSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {
@@ -592,6 +600,7 @@ export function ServicePayDialog({
       );
       setBusy(false);
       onDone();
+      refreshMgmt();
       onClose();
       if (failedUpload) toast(failedUpload, { bad: true });
       return void toast(t('fin.svc.pay_done'), { icon: 'wallet' });
@@ -614,7 +623,7 @@ export function ServicePayDialog({
           cancel={t('btn.cancel')}
           okAttr="data-svc-ok"
           label={t('fin.svc.pay')}
-          busy={busy}
+          busy={busy || account.pending}
           onClose={onClose}
           onOk={save}
         />
@@ -660,6 +669,7 @@ export function ServicePayDialog({
               />
             )}
           </Field>
+          <PayAccountField account={account} />
           {canUpload ? (
             <Field id={`${id}-files`} label={t('fin.svc.pay_files')} full error={errors.files}>
               {(control) => (

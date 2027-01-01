@@ -1,3 +1,4 @@
+import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import { createHash } from 'node:crypto';
 import {
   BONUS_NOTE_MAX,
@@ -24,6 +25,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import {
@@ -764,6 +766,8 @@ export interface BonusOutInput {
   amount: Tyiyn;
   date: IsoDate;
   note: string;
+  /** С какого счёта выдан — при включённом «Управленческом учёте». */
+  account?: FirmAccountColumns;
 }
 
 /**
@@ -790,9 +794,11 @@ export async function writeOffBonus(
       p.field,
       p.amount !== undefined ? { amount: formatSomWithUnit(p.amount) } : {},
     );
+  await assertMonthOpen(tx, { section: 'pay', dates: [input.date] });
   const [row] = await tx
     .insert(bonusWriteoffs)
     .values({
+      ...input.account,
       employeeId: e.id,
       amount: input.amount,
       paidOn: input.date,
@@ -809,6 +815,9 @@ export async function writeOffBonus(
       { field: 'bonusOut', to: input.amount },
       { field: 'bonusOutDate', to: input.date },
       { field: 'bonusBalance', from: balance, to: balance - input.amount },
+      ...(input.account?.accountKind
+        ? [{ field: 'paymentAccount', to: input.account.accountLabel || input.account.accountKind }]
+        : []),
     ],
     reason: note,
   });
@@ -839,6 +848,7 @@ export async function undoBonusWriteoff(
   if (!x) throw new RecordNotFoundError('bonus_writeoff', id);
   if (x.deletedAt) throw refuse('bonus_out_undone', 409);
   if (x.version !== version) throw new RecordChangedError('bonus_writeoff', id, x.version);
+  await assertMonthOpen(tx, { section: 'pay', dates: [x.paidOn] });
   await tx
     .update(bonusWriteoffs)
     .set({

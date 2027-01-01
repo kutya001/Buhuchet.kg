@@ -25,8 +25,10 @@ import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
+import { KpiClosedNote } from './kpi-closed-note';
 import { monthQuery, useKpiRefresh } from './kpi-data';
 import { useKpiEntry } from './kpi-entry';
+import { useMonthShut } from '../mgmt/close/month-shut';
 import { exCellOf, exKey, type KxRef, KxTd, putCells } from './kpi-ex';
 import { columnSub, monthName, totalText } from './kpi-format';
 import { KpiPlates } from './kpi-plates';
@@ -143,6 +145,7 @@ export function KpiMonthTab() {
     <div className="flex flex-col gap-3.5" data-kpi-month={data.month}>
       <KpiPlates />
       {header}
+      <KpiClosedNote months={[data.month]} />
       {body}
       {entry.dialog}
     </div>
@@ -293,6 +296,7 @@ function MonthTable({
   const cols = data.indicators;
   const view = useViewSettings('kpi.month');
   const [pick, setPick] = useState<{ col: KpiColumn; anchor: HTMLElement } | null>(null);
+  const shut = useMonthShut();
   const at = (r: number, c: number): KxRef | null => {
     const row = rows[r];
     const col = cols[c];
@@ -310,6 +314,7 @@ function MonthTable({
       offSince: cell.offSince,
       value: cell.value,
       editable: row.editable,
+      shut: shut('kpi', data.month),
     };
   };
   const {

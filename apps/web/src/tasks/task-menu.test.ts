@@ -50,6 +50,20 @@ const labels = (list: readonly ActionEntry[]) =>
   list.map((x) => ('separator' in x ? '—' : x.label));
 
 describe('taskMenuEntries', () => {
+  it('задача закрытого месяца «Учёта»: действия недоступны с причиной, открыть можно', () => {
+    const shut = (_: string, date?: string | null) =>
+      date?.startsWith('2026-10') ? 'Октябрь закрыт' : '';
+    const of = (dueDate: string) =>
+      items(
+        taskMenuEntries({ actor: actor(EXEC), t, run: run(), shut })(task('todo', { dueDate })),
+      );
+    expect(of('2026-10-20').map((x) => x.reason)).toEqual([
+      undefined,
+      ...Array.from({ length: 3 }, () => 'Октябрь закрыт'),
+    ]);
+    expect(of('2026-11-20').every((x) => !x.disabled)).toBe(true);
+  });
+
   it('исполнитель открытой задачи: «Взять в работу», «Выполнена», «Не выполнена»; без «Изменить»', () => {
     const menu = taskMenuEntries({ actor: actor(EXEC), t, run: run() })(task('todo'));
     expect(labels(menu)).toEqual(['Открыть', 'Взять в работу', 'Выполнена', 'Не выполнена']);

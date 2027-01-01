@@ -258,6 +258,7 @@ export const IMPORT_PROBLEMS = [
   'month_in_future',
   'not_number',
   'not_month',
+  'month_closed',
 ] as const;
 export type ImportProblem = (typeof IMPORT_PROBLEMS)[number];
 
@@ -329,6 +330,8 @@ export interface ImportLookup {
   checked(contractorId: string, month: YearMonth): boolean;
   /** Идущий месяц: значения за будущие месяцы не вносятся. */
   currentMonth: YearMonth;
+  /** Внесено до закрытия месяца в «Учёте»: не меняется (прототип v229 `mcKpi`). */
+  locked?: (contractorId: string, indicatorId: string, month: YearMonth) => boolean;
 }
 
 const isBlank = (v: ImportCellValue | undefined) => v == null || String(v).trim() === '';
@@ -503,6 +506,10 @@ export function planImport(
       seen.add(key);
       months.add(x.month);
       const old = lookup.valueOf(c.id, indicator.id, x.month);
+      if (old !== parsed.value && lookup.locked?.(c.id, indicator.id, x.month)) {
+        err(r, j, 'month_closed', c.id, raw);
+        continue;
+      }
       const item: ImportItem = {
         contractorId: c.id,
         indicatorId: indicator.id,

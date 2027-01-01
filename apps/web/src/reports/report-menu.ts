@@ -12,6 +12,7 @@ import type { ReportRow } from '@buhuchet/shared';
 import type { ActionEntry, ActionItem } from '@buhuchet/ui';
 import type { Translate } from '../l10n/translate';
 import { payFirstWhy, reportReceivable, reportWaitsPayment } from '../money/report-money';
+import type { MonthShut } from '../mgmt/close/month-shut';
 import { statusName } from '../status/status-view';
 
 /** Действия с отчётом из меню, кнопок карточки и шагов шкалы. */
@@ -60,6 +61,8 @@ export interface ReportActor {
    */
   inWork: boolean;
   partPay: boolean;
+  /** Почему отчёт закрытого месяца менять нельзя (версия 229, Н6); нет — функции «Учёт» нет. */
+  shut?: MonthShut;
   /**
    * Область «Финансовых операций» — «Все контрагенты»; иначе только контрагенты, за которых отвечает
    * сам (быстрые «Принять», «Оплатить» и суммы-ссылки списка, docs/deviations.md п. О-149).
@@ -98,6 +101,24 @@ export function confirmRefusal(r: ReportMenuRow, actor: ReportActor) {
     actor.confirmOn,
   );
 }
+
+/** Причина закрытого месяца (прототип `mcRep`): прежняя версия уже заменена, её месяц не мешает. */
+export const reportShut = (r: ReportMenuRow, actor: ReportActor): string =>
+  r.superseded ? '' : (actor.shut?.('rep', r.dueDate) ?? '');
+
+/** Что закрытый месяц не даёт; повторная сдача после отказа органа остаётся (Н7а, прототип `mcRej`). */
+export const shutActionWhy = (action: string, r: ReportMenuRow, actor: ReportActor): string =>
+  SHUT_ACTIONS.has(action) && !(action === 'submit' && r.status === 'needs_fix')
+    ? reportShut(r, actor)
+    : '';
+const SHUT_ACTIONS: ReadonlySet<string> = new Set<ReportAction>([
+  'submit',
+  'start',
+  'due',
+  'amount',
+  'rollback',
+  'not_required',
+]);
 
 /** Куда откатить на шаг (прототип scBack): шаг, отказ «сначала уточнённую версию» или null. */
 export const reportBackOf = (r: ReportMenuRow, actor: ReportActor) =>
@@ -265,7 +286,10 @@ export function reportMenuEntries({
           ...locked(cs, no),
         }),
       );
-    const all = tail.length ? [...items, SEP, ...tail] : items;
+    const all = (tail.length ? [...items, SEP, ...tail] : items).map((x): ActionEntry => {
+      const why = 'separator' in x ? '' : shutActionWhy(x.id, r, actor);
+      return why ? { ...x, disabled: true, reason: why } : x;
+    });
     return card ? withoutSteps(all) : all;
   };
 }

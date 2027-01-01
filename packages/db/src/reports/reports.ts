@@ -69,6 +69,7 @@ import {
 import { alias, type PgInsertValue } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
+import { assertMonthOpen, monthLock } from '../mgmt/closing/month-lock';
 import { productionCalendarEntries } from '../platform-dicts/platform-dicts';
 import { contractorInfoRows } from '../contractors/contractor-info';
 import { placesOf, type ContractorPlaceRow } from '../contractors/contractor-places';
@@ -492,9 +493,12 @@ function placeIdsFor(
 /** Вставить отчёты, которых ещё нет; у новых — первая запись «Истории статусов». */
 async function insertMissing(
   tx: Tx,
-  values: PgInsertValue<typeof reports>[],
+  all: PgInsertValue<typeof reports>[],
   reason?: string,
 ): Promise<{ id: string; status: ReportStatus }[]> {
+  // Со сроком в закрытом месяце отчёт не создаётся (прототип v229: `mcDate(dueOf(…).due, 'rep')`).
+  const lock = await monthLock(tx);
+  const values = all.filter((v) => !lock.shut('rep', v.dueDate as IsoDate));
   const out: { id: string; status: ReportStatus }[] = [];
   // Пачками: у postgres.js не больше 65 535 параметров в запросе.
   for (let i = 0; i < values.length; i += 1000) {
@@ -1062,6 +1066,7 @@ export async function placePastReports(
   ]);
   const has = new Set(existing.map((r) => `${r.code}|${r.start}`));
   const served = periods.get(contractorId) ?? [];
+  const lock = await monthLock(tx);
   const items: (PlacePastItem & { value: PgInsertValue<typeof reports> })[] = [];
   for (const { a, contractorResponsible, ip } of rows) {
     const info = types.get(a.reportTypeCode);
@@ -1098,6 +1103,7 @@ export async function placePastReports(
         placeId,
         enZero: enZeroIp({ typeCode: a.reportTypeCode, ip, enRates: a.enRates }),
       });
+      if (lock.shut('rep', value.dueDate as IsoDate)) continue;
       items.push({
         typeCode: a.reportTypeCode,
         typeShort: info.shortName || a.reportTypeCode,
@@ -1363,6 +1369,7 @@ async function createPastReports(
 ): Promise<number> {
   // Строки «По сроку в днях» за прошлые периоды не создаются (доработки 19.12.2026, П6).
   if (rule.termDays !== null) return 0;
+  const lock = await monthLock(tx);
   const starts = (
     context.matrix
       ? await matrixPastStarts(tx, a, rule, context.today, context.calendar)
@@ -1378,7 +1385,7 @@ async function createPastReports(
   const enZero =
     !context.mark &&
     enZeroIp({ typeCode: a.reportTypeCode, ip: form?.ip ?? false, enRates: a.enRates });
-  const values = starts.map((start) => {
+  const values = starts.flatMap((start) => {
     const v = reportValues(rule, start, context.calendar, {
       contractorId: a.contractorId,
       assignmentId: a.id,
@@ -1386,22 +1393,25 @@ async function createPastReports(
       fixedAmount: a.fixedAmount,
       enZero,
     });
-    if (!context.mark) return v;
-    return {
-      ...v,
-      status: 'submitted' as const,
-      submittedOn: v.dueBase,
-      submittedAt: sql`now()`,
-      submittedBy: sql`app.current_user_id()`,
-      amount: v.amount ?? 0,
-      ...(context.confirm
-        ? {
-            confirmedAt: sql`now()`,
-            confirmedBy: sql`app.current_user_id()`,
-            confirmNote: context.texts.pastConfirmNote,
-          }
-        : {}),
-    };
+    if (lock.shut('rep', v.dueDate as IsoDate)) return [];
+    if (!context.mark) return [v];
+    return [
+      {
+        ...v,
+        status: 'submitted' as const,
+        submittedOn: v.dueBase,
+        submittedAt: sql`now()`,
+        submittedBy: sql`app.current_user_id()`,
+        amount: v.amount ?? 0,
+        ...(context.confirm
+          ? {
+              confirmedAt: sql`now()`,
+              confirmedBy: sql`app.current_user_id()`,
+              confirmNote: context.texts.pastConfirmNote,
+            }
+          : {}),
+      },
+    ];
   });
   const inserted: { id: string }[] = [];
   for (let i = 0; i < values.length; i += 1000) {
@@ -1952,7 +1962,10 @@ async function applyAssignment(
   const rule = ruleAt(today);
   const responsible = a.responsibleEmployeeId ?? contractorResponsible;
   const effect: AssignmentEffect = { created: 0, past: 0, restored: 0, notRequired: 0, redue: 0 };
-  const existing = await lockTypeReports(tx, a.contractorId, a.reportTypeCode);
+  const lock = await monthLock(tx);
+  const existing = (await lockTypeReports(tx, a.contractorId, a.reportTypeCode)).filter(
+    (r) => !lock.shut('rep', r.dueDate),
+  );
   const inRange = (start: IsoDate) =>
     start >= periodStartOf(rule.period, a.fromMonth) && (!a.untilMonth || start <= a.untilMonth);
   const touched = new Set<string>();
@@ -1995,6 +2008,7 @@ async function applyAssignment(
         r,
         calendar,
       );
+      if (lock.shut('rep', d.due)) continue;
       if (d.due !== r.dueDate) effect.redue++;
       if (d.base !== r.dueBase || d.due !== r.dueDate || d.payDue !== r.payDue) {
         Object.assign(set, { dueBase: d.base, dueDate: d.due, payDue: d.payDue });
@@ -2174,6 +2188,7 @@ export async function updateAssignment(
   // Разовые и с изменённым вручную сроком остаются со своим журналом (docs/decisions.md п. А-2).
   // По сроку в днях → по сроку в днях с другим сроком: у неоплаченных открытых строк меняется только срок
   // (прототип v211: `dd`), новые строки не создаются (доработки 19.12.2026, П6).
+  const lock = await monthLock(tx);
   const termToTerm = before.ownPeriod === TERM_PERIOD && next.ownPeriod === TERM_PERIOD;
   if (termToTerm && before.ownDays !== next.ownDays && next.ownDays !== null) {
     await tx
@@ -2192,6 +2207,7 @@ export async function updateAssignment(
           eq(reports.superseded, false),
           eq(reports.paid, 0),
           inArray(reports.status, [...OPEN_REPORT_STATUSES]),
+          lock.openSql('rep', reports.dueDate),
         ),
       );
   } else if (changes.some((c) => OWN_RULE_FIELDS.has(c.field))) {
@@ -2205,6 +2221,7 @@ export async function updateAssignment(
       ),
       eq(reports.revision, 0),
       eq(reports.dueManual, false),
+      lock.openSql('rep', reports.dueDate),
     );
     // Строки блокируются раньше, чем проверяется движение: оплату или деньги, которые разносят на отчёт
     // в это время, удаление видит уже после блокировки (как «Снять назначение», П8).
@@ -2291,10 +2308,11 @@ const droppableSql = sql<boolean>`(${reports.status} = 'todo' and ${reports.revi
 /** Какие из отчётов `ids` можно удалить по правилу `pkDropOk` сейчас (строки взяты FOR UPDATE вызывающим). */
 export async function droppableReportIds(tx: Tx, ids: readonly string[]): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
+  const open = (await monthLock(tx)).openSql('rep', reports.dueDate);
   const rows = await tx
     .select({ id: reports.id })
     .from(reports)
-    .where(and(inArray(reports.id, [...ids]), eq(reports.superseded, false), droppableSql));
+    .where(and(inArray(reports.id, [...ids]), eq(reports.superseded, false), droppableSql, open));
   return new Set(rows.map((r) => r.id));
 }
 
@@ -2305,9 +2323,10 @@ export async function droppableReportIds(tx: Tx, ids: readonly string[]): Promis
  */
 export async function deleteDroppableReports(tx: Tx, ids: readonly string[]): Promise<string[]> {
   if (ids.length === 0) return [];
+  const open = (await monthLock(tx)).openSql('rep', reports.dueDate);
   const gone = await tx
     .delete(reports)
-    .where(and(inArray(reports.id, [...ids]), eq(reports.superseded, false), droppableSql))
+    .where(and(inArray(reports.id, [...ids]), eq(reports.superseded, false), droppableSql, open))
     .returning({ id: reports.id });
   return gone.map((r) => r.id);
 }
@@ -2336,6 +2355,7 @@ async function dropCandidates(
     inArray(reports.reportTypeCode, [...codes]),
     eq(reports.superseded, false),
     inArray(reports.status, [...OPEN_REPORT_STATUSES]),
+    (await monthLock(tx)).openSql('rep', reports.dueDate),
   );
   if (lock) await tx.select({ id: reports.id }).from(reports).where(where).for('update');
   const rows = await tx
@@ -2836,6 +2856,7 @@ export async function redueContractorReports(
   today: IsoDate,
   context: { was: StatusRuleAt; texts: RedueTexts },
 ): Promise<number> {
+  const lock = await monthLock(tx);
   const rows = await tx
     .select({ r: reports, a: assignments })
     .from(reports)
@@ -2847,6 +2868,7 @@ export async function redueContractorReports(
         eq(reports.superseded, false),
         eq(reports.dueManual, false),
         DUE_BY_RULE,
+        lock.openSql('rep', reports.dueDate),
       ),
     )
     .for('update', { of: reports });
@@ -2885,6 +2907,7 @@ export async function redueContractorReports(
       calendar,
     );
     if (d.due === r.dueDate && d.base === r.dueBase && d.payDue === r.payDue) continue;
+    if (lock.shut('rep', d.due)) continue;
     await tx
       .update(reports)
       .set({
@@ -3028,6 +3051,9 @@ export async function changeReportDue(
   if (!OPEN_REPORT_STATUSES.has(r.status)) throw new ReportStateError(id, 'not_open');
   if (r.act === 'pay') throw new ReportStateError(id, 'pay_only');
   if (input.due === r.dueDate) return r;
+  const lock = await monthLock(tx);
+  lock.assertReport(r);
+  lock.assert('rep', input.due);
   const payDue = payFollowsDue(await reportRule(tx, r, context.today), r) ? input.due : r.payDue;
   const [updated] = await tx
     .update(reports)
@@ -3089,6 +3115,8 @@ export async function changeReportTerm(
   if (r.superseded) throw new ReportStateError(id, 'superseded');
   if (r.paid > 0 || r.status === 'not_required') throw new ReportStateError(id, 'term_locked');
   if (input.start === r.periodStart && input.days === r.termDays) return r;
+  const lock = await monthLock(tx);
+  lock.assertReport(r);
   if (input.start !== r.periodStart) {
     const [twin] = await tx
       .select({ id: reports.id })
@@ -3110,6 +3138,7 @@ export async function changeReportTerm(
     { period: TERM_PERIOD, start: input.start, days: input.days },
     productionCalendar([]),
   );
+  lock.assert('rep', due.due);
   const [updated] = await tx
     .update(reports)
     .set({
@@ -3300,6 +3329,7 @@ export async function createManualReport(
   // Введённый срок на нерабочем дне сразу переносится на рабочий (п. Д-18, решение А).
   const entered = input.due ?? computed.due;
   const due = rule.shiftToWorkday ? nextWorkingDay(calendar, entered) : entered;
+  await assertMonthOpen(tx, { section: 'rep', dates: [due] });
   const [clash] = await tx
     .select({ id: reports.id })
     .from(reports)

@@ -57,6 +57,8 @@ import { useErrorText, useT } from '../l10n/provider';
 import type { ApiErrorLike, Translate } from '../l10n/translate';
 import { joinFailures, linkPicked, LinkPickRow, type PickedLink } from '../files/link-pick-row';
 import { pickedMoneyFilesProblem, uploadMoneyFiles } from '../money/tax-data';
+import { PayAccountField, usePayAccount } from '../mgmt/ops/pay-account-field';
+import { useMgmtRefresh } from '../mgmt/money-data';
 import { useShell } from '../shell/context';
 import { openProjectCard } from './project-card-store';
 import { projectPaymentHistoryText } from './project-history';
@@ -450,6 +452,8 @@ export function ProjectPayDialog({
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
   const fail = useFail(setErrors);
+  const account = usePayAccount();
+  const refreshMgmt = useMgmtRefresh();
 
   const save = async () => {
     const n = parseSom(amount);
@@ -472,6 +476,7 @@ export function ProjectPayDialog({
       note: note.trim(),
       files: picked.length + links.length,
       requestKey,
+      ...account.body,
     });
     const saved = res.ok ? ProjectSaved.safeParse(res.data) : null;
     if (res.ok && saved?.success) {
@@ -482,6 +487,7 @@ export function ProjectPayDialog({
       );
       setBusy(false);
       onDone();
+      refreshMgmt();
       onClose();
       if (failedUpload) toast(failedUpload, { bad: true });
       return void toast(t('proj.pay.done'), { icon: 'wallet' });
@@ -504,7 +510,7 @@ export function ProjectPayDialog({
           cancel={t('btn.cancel')}
           okAttr="data-pt-ok"
           label={t('proj.pay.ok')}
-          busy={busy}
+          busy={busy || account.pending}
           onClose={onClose}
           onOk={save}
         />
@@ -554,6 +560,7 @@ export function ProjectPayDialog({
               />
             )}
           </Field>
+          <PayAccountField account={account} />
           <Field id={`${id}-note`} label={t('proj.pay.note')} full>
             {(control) => (
               <input

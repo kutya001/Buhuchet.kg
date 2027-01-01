@@ -223,6 +223,16 @@ export const KB_GO: Readonly<Record<string, KbTarget>> = {
   // «Шаблоны витрины» Админки (доработки 20.11.2026, этап 3, П3).
   'a-dm': { module: 'dm', tab: 'tpl', flash: 'main' },
   'a-ai': { module: 'ai', tab: 'conn', flash: 'main' },
+  // «Управленческий учёт» (доработки 01.01.2027, прототип v229): блок учётной политики и вкладки модуля.
+  mapol: { module: 'org', tab: 'policy', flash: '[data-ma-policy]' },
+  mamoney: { module: 'ma', tab: 'main', flash: 'main' },
+  maops: { module: 'ma', tab: 'ops', flash: 'main' },
+  mapay: { module: 'ma', tab: 'pay', flash: 'main' },
+  maexp: { module: 'ma', tab: 'cal', flash: 'main' },
+  madebt: { module: 'ma', tab: 'debt', flash: 'main' },
+  madict: { module: 'ma', tab: 'dict', flash: 'main' },
+  marep: { module: 'ma', tab: 'rep', flash: 'main' },
+  maclose: { module: 'ma', tab: 'close', flash: 'main' },
 };
 
 /** Сколько ждать, пока нужный элемент появится на экране после перехода, мс. */

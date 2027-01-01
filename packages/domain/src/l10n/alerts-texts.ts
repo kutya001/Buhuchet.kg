@@ -99,6 +99,10 @@ export const ALERTS_TEXTS = {
     ru: 'Контрагенты: утренние напоминания ответственным',
     section: S,
   },
+  'alert.job.mgmt_due': {
+    ru: 'Учёт: напоминания «оплатить до»',
+    section: S,
+  },
   'alert.job.staff_substitutions': { ru: 'Сотрудники: начало и конец замещений', section: S },
   'alert.job.contractor_page_cleanup_grants': {
     ru: 'Очистка запомненных браузеров страницы контрагента',
@@ -116,6 +120,7 @@ export const ALERTS_TEXTS = {
   // Повторяющиеся задачи (доработки 28.11.2026, блок 6, пункт 3).
   'alert.job.tasks_series': { ru: 'Задачи: повторы', section: S },
   'alert.job.tasks_series_notify': { ru: 'Задачи: сообщения о повторах', section: S },
+  'alert.job.mgmt_internship_end': { ru: 'Учёт: конец стажировки', section: S },
   'alert.job.leads_docs_purge': {
     ru: 'Удаление файлов заявок с сайта по сроку',
     section: S,

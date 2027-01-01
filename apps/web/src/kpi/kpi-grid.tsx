@@ -22,8 +22,10 @@ import type { Translate } from '../l10n/translate';
 import { exportFailureText, exportFileName, saveFile } from '../lists/export';
 import { useShell } from '../shell/context';
 import { gridQuery, useKpiRefresh } from './kpi-data';
+import { useMonthShut } from '../mgmt/close/month-shut';
 import { exCellOf, exKey, type KxRef, KxTd, putCells } from './kpi-ex';
 import { monthHeadName, monthName, totalText } from './kpi-format';
+import { KpiClosedNote } from './kpi-closed-note';
 import { defaultGridPeriod, PeriodBar } from './kpi-period-bar';
 import { setKpiChoice, useKpiChoice, type KpiGridChoice } from './kpi-state';
 import { HEAD_CLASS, NUM, TABLE_CLASS, WRAP_CLASS, type CellChange } from './kpi-table';
@@ -263,6 +265,7 @@ export function KpiGridTab({ onUpload }: { onUpload: () => void }) {
         onChange={(p) => set({ period: p })}
       />
       {filters}
+      <KpiClosedNote months={months} />
       {data.cut ? <Note tone="warn">{t('kpi.grid.cut', { n: KPI_GRID_MAX_MONTHS })}</Note> : null}
       {body}
     </div>
@@ -460,6 +463,7 @@ function GridTable({
   const months = data.months;
   const cps = new Map(data.contractors.map((c) => [c.id, c]));
   const cols = new Map(data.indicators.map((i) => [i.id, i]));
+  const shut = useMonthShut();
   const at = (r: number, c: number): KxRef | null => {
     const row = rows[r];
     const month = months[c];
@@ -477,6 +481,7 @@ function GridTable({
       offSince: row.offSince,
       value: row.values[c] ?? null,
       editable: cps.get(row.contractorId)!.editable,
+      shut: shut('kpi', month),
     };
   };
   const {

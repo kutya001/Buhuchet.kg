@@ -1,0 +1,9 @@
+/* «Управленческий учёт»: цвета столбиков «Доходы и расходы» (прототип v229 mgmt.css, --ma-in, --ma-out). */
+:root {
+  --bu-ma-in: #1a6fa8;
+  --bu-ma-out: #b5541c;
+}
+:root[data-theme='dark'] {
+  --bu-ma-in: #3d9fd6;
+  --bu-ma-out: #d27a35;
+}

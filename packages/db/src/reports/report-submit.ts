@@ -1,5 +1,7 @@
 import { changeVia, type ChangeVia } from '../context';
 import {
+  CLOSED_MONTH_MARK,
+  closedReportMoveAllowed,
   auditActorName,
   OPEN_REPORT_STATUSES,
   RecordNotFoundError,
@@ -32,6 +34,7 @@ import { and, asc, count, desc, eq, gt, inArray, isNull, or, sql, type SQL } fro
 import { alias } from 'drizzle-orm/pg-core';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
+import { monthLock } from '../mgmt/closing/month-lock';
 import { revisionRefund } from '../finance/finance';
 import { syncPaymentState } from '../money/money-tax';
 import { lockReport, ReportChangedError, ReportStateError } from './reports';
@@ -428,10 +431,11 @@ async function applyRepeat(
     inArray(reports.status, [...OPEN_REPORT_STATUSES]),
     on ? or(isNull(reports.amount), eq(reports.amountAuto, true)) : eq(reports.amountAuto, true),
   );
+  const lock = await monthLock(tx);
   const targets = await tx
     .select({ id: reports.id, amount: reports.amount })
     .from(reports)
-    .where(later)
+    .where(and(later, lock.openSql('rep', reports.dueDate)))
     .for('update');
   const changed = targets.filter((x) => (x.amount === null ? null : Number(x.amount)) !== next);
   if (!changed.length) return;
@@ -522,15 +526,21 @@ export async function submitReport(
 ): Promise<{ report: ReportRecord; waitsPayment: ReportWaitsPayment | null }> {
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
   submittable(r);
+  const lock = await monthLock(tx);
+  lock.assertReportMove(r, 'submitted');
   if (input.date > ctx.today) throw new ReportRefusedError(id, 'submit_date_invalid', 400, 'date');
   const { ready, added } = await checkFiles(tx, r, input.fileIds);
   const type = await reportTypeFiles(tx, r.reportTypeCode);
   if (reportFileRequired(type, ctx) && ready.length === 0) {
     throw new ReportRefusedError(id, 'report_file_required', 400, 'fileIds');
   }
-  const typed = reportHasAmount(r.act) && (input.amount !== null || input.lines !== null);
-  const sum = typed ? await amountOf(tx, r, input, ctx.t) : null;
   const before = r.amount === null ? null : Number(r.amount);
+  // Повторная сдача после отказа органа в закрытом месяце: введённая сумма не меняется (Н7а; прототип `mcSum`).
+  const sumShut = before !== null && lock.reportShut(r);
+  if (sumShut && input.amount !== null && input.amount !== before) lock.assertReport(r);
+  const typed =
+    !sumShut && reportHasAmount(r.act) && (input.amount !== null || input.lines !== null);
+  const sum = typed ? await amountOf(tx, r, input, ctx.t) : null;
   const amount = sum ? sum.amount : before;
   const paid = Number(r.paid);
   // Без суммы «Сдан» не ставится и ничего не сохраняется (прототип v190 submitDlg: «Укажите сумму…»).
@@ -566,6 +576,7 @@ export async function submitReport(
     from: r.status,
     to: 'submitted',
     fileId: added[0]?.id ?? null,
+    reason: lock.reportShut(r) ? CLOSED_MONTH_MARK : null,
   });
   await writeHistory(tx, {
     entity: 'report',
@@ -651,6 +662,8 @@ export interface ReportBatchResult {
 export interface ReportSubmitBatchResult extends ReportBatchResult {
   skippedPay: number;
   skippedSum: number;
+  /** Месяц закрыт в «Учёте» (версия 229, Н6). */
+  skippedShut: number;
 }
 
 /**
@@ -681,12 +694,19 @@ export async function submitReports(
     skipped: 0,
     skippedPay: 0,
     skippedSum: 0,
+    skippedShut: 0,
   };
   const types = new Map<string, { needFile: boolean; needReceipt: boolean }>();
+  const lock = await monthLock(tx);
   for (const item of byId(items)) {
     const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
+    const shut = lock.reportShut(r);
     if (r.superseded || !reportSubmittable(r)) {
       result.skipped++;
+      continue;
+    }
+    if (shut && !closedReportMoveAllowed(r.status, 'submitted')) {
+      result.skippedShut++;
       continue;
     }
     if (!types.has(r.reportTypeCode)) {
@@ -699,10 +719,18 @@ export async function submitReports(
       }
     }
     const before = r.amount === null ? null : Number(r.amount);
-    const amount = reportHasAmount(r.act) && item.amount !== null ? item.amount : before;
+    // В закрытом месяце введённая сумма остаётся прежней (Н7а).
+    const sumShut = shut && before !== null;
+    const amount =
+      !sumShut && reportHasAmount(r.act) && item.amount !== null ? item.amount : before;
     // «Нет суммы» (прототип v190 submitDlg): не отмечается и не меняется.
     if (submitNeedsSum({ ...r, sum: before, superseded: r.superseded }, ctx.payFirst, amount)) {
       result.skippedSum++;
+      continue;
+    }
+    // Возврат разницы встал бы датой сдачи в закрытый месяц денег клиентов (Н6): отчёт пропускается.
+    if (r.revision > 0 && Number(r.paid) > (amount ?? 0) && lock.shut('fin', date)) {
+      result.skippedShut++;
       continue;
     }
     const sumChanges: HistoryChange[] = [];
@@ -756,6 +784,7 @@ export async function submitReports(
       entityId: r.id,
       from: r.status,
       to: 'submitted',
+      reason: shut ? CLOSED_MONTH_MARK : null,
     });
     await writeHistory(tx, {
       entity: 'report',
@@ -785,6 +814,7 @@ export async function setReportAmount(
 ): Promise<ReportRecord> {
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
   if (r.superseded) throw new ReportStateError(id, 'superseded');
+  (await monthLock(tx)).assertReport(r);
   if (!reportHasAmount(r.act)) throw new ReportRefusedError(id, 'report_no_amount');
   if (r.status === 'not_required') throw new ReportRefusedError(id, 'report_amount_not_required');
   const sum = await amountOf(tx, r, input, ctx.t);
@@ -822,6 +852,7 @@ export async function restoreReportAmount(
   ctx: Pick<ReportActionContext, 'scope'>,
 ): Promise<void> {
   const r = await lockReport(tx, id, ctx.scope);
+  (await monthLock(tx)).assertReport(r);
   const amount = r.amount === null ? null : Number(r.amount);
   // Сдали или оплатили больше, чем было раньше, — сумма назад не возвращается (docs/deviations.md#О-239).
   const paidOver = Number(r.paid) > (back.amount ?? 0);
@@ -1050,11 +1081,14 @@ export async function markReportsNotRequired(
   ctx: Pick<ReportActionContext, 'scope' | 'confirmOn'>,
 ): Promise<ReportBulkResult> {
   const rows = await lockCurrentMany(tx, items, ctx.scope);
+  // Отчёты закрытого месяца пропускаются, как и другие, которые менять нельзя.
+  const lock = await monthLock(tx);
   const allowed = rows
     .map((x) => x.r)
     .filter(
       (r) =>
         !r.superseded &&
+        !lock.reportShut(r) &&
         reportNotRequiredAllowed({ ...r, confirmed: r.confirmedAt !== null }, ctx.confirmOn),
     );
   // Аудит 06.12, Н-8 (ТЗ П4; прототип v196 `repNaDlg`): отчёт с деньгами — оплата по нему или
@@ -1207,6 +1241,8 @@ export async function setReportStep(
   if (to === 'in_progress' && !ctx.inWork) throw new ReportRefusedError(id, 'report_in_work_off');
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
   if (r.superseded) throw new ReportStateError(id, 'superseded');
+  const lock = await monthLock(tx);
+  lock.assertReportMove(r, to);
   const facts = { ...r, confirmed: r.confirmedAt !== null };
   const ok =
     to === 'in_progress'
@@ -1226,7 +1262,7 @@ export async function setReportStep(
       : to === 'not_required' && r.status === 'submitted'
         ? CLEAR_SUBMIT
         : {};
-  return setStatus(tx, r, to, { clear });
+  return setStatus(tx, r, to, { clear, reason: lock.reportShut(r) ? CLOSED_MONTH_MARK : null });
 }
 
 /**
@@ -1242,6 +1278,7 @@ export async function rollbackReport(
   ctx: ReportActionContext & { version: number },
 ): Promise<ReportRecord> {
   const r = await lockCurrent(tx, id, ctx.version, ctx.scope);
+  (await monthLock(tx)).assertReport(r);
   const back = reportBack({ ...r, confirmed: r.confirmedAt !== null }, ctx.confirmOn, ctx.inWork);
   if (back && 'refusal' in back) throw new ReportRefusedError(id, back.refusal);
   if (!back) throw new ReportRefusedError(id, 'report_rollback_none');
@@ -1503,7 +1540,11 @@ export async function reportSubmitView(
       ? { fixedAmount: active.fixedAmount === null ? null : Number(active.fixedAmount) }
       : null,
     fix: fix
-      ? { at: fix.at, actor: auditActorName(fix.actorUserId, fix.actorName), reason: fix.reason }
+      ? {
+          at: fix.at,
+          actor: auditActorName(fix.actorUserId, fix.actorName),
+          reason: fix.reason === CLOSED_MONTH_MARK ? null : fix.reason,
+        }
       : null,
     history: history.map((h) => ({
       at: h.at,

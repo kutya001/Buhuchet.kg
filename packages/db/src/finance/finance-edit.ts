@@ -25,6 +25,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import type { FileListPart } from '../files/files';
 import {
@@ -217,6 +218,10 @@ export async function editOperation(
   if (op.kind === 'in') throw new RecordNotFoundError('money_operation', op.id);
   if (op.version !== input.version)
     throw new RecordChangedError('money_operation', op.id, op.version);
+  await assertMonthOpen(tx, {
+    section: op.kind === 'bonus' ? 'pay' : 'fin',
+    dates: [op.opDate, input.date],
+  });
   const a0 = Math.abs(Number(op.amount));
   const s0 = Number(op.amount);
   const sign0 = op.kind === 'corr' ? (s0 < 0 ? '-' : '+') : null;
@@ -415,6 +420,7 @@ export async function editReceipt(
   if (op.version !== input.version)
     throw new RecordChangedError('money_operation', op.id, op.version);
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
+  await assertMonthOpen(tx, { section: 'fin', dates: [op.opDate, input.date] });
   const rows = input.rows.filter((x) => x.amount > 0);
   if (new Set(rows.map((x) => x.reportId)).size !== rows.length) {
     throw new MoneyRefusedError('receipt_row_invalid', 400, 'rows');
@@ -430,6 +436,8 @@ export async function editReceipt(
   if (!feeVisible && (input.fee ?? []).some((x) => x.amount > 0)) {
     throw new MoneyRefusedError('receipt_fee_invalid', 400, 'fee');
   }
+  if (fee.length || fee0.length)
+    await assertMonthOpen(tx, { section: 'fee', dates: [op.opDate, input.date] });
   const feeSum = fee.reduce((a, x) => a + x.amount, 0);
   // Без права на плату сотрудник видит и вводит только часть на налоги.
   const total = feeVisible ? input.total : input.total + feeSum;
@@ -841,6 +849,7 @@ export async function editFeePayment(
   if (payment.operationId) throw new FeeRefusedError('fee_payment_receipt_part', 409);
   if (payment.version !== input.version)
     throw new RecordChangedError('fee_payment', payment.id, payment.version);
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn, input.date] });
   if (payment.back) await lockFeeAccounts(tx);
   const { subject, form, to: options, refund } = await feePaymentEditForm(tx, locked, ctx);
   const allocation = payment.back ? [] : savedAllocation(input.allocation);
@@ -1000,6 +1009,7 @@ export async function deleteFeePayment(
 ): Promise<void> {
   if (payment.deletedAt) throw new FeeRefusedError('fee_payment_deleted', 409);
   if (payment.operationId) throw new FeeRefusedError('fee_payment_receipt_part', 409);
+  await assertMonthOpen(tx, { section: 'fee', dates: [payment.paidOn] });
   const why = reason.trim();
   const short = await feeShort(tx, contractor.id, today);
   await tx
