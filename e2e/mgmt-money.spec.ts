@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { dialogOf, post, read, som, today } from './everyday';
-import { newOrgOwner } from './helpers';
+import { newOrgOwner, pickContractor } from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
@@ -152,7 +152,7 @@ test.describe('«Учёт»: деньги фирмы', () => {
     const card = await dialogOf(page, /^Аренда/);
     await expect(card).toContainText('Оплачен');
     // Чек из окна «Расход» открывается в карточке.
-    await card.getByText('Чек аренды.pdf').click();
+    await card.getByRole('button', { name: /^Чек аренды\.pdf/ }).click();
     const file = await dialogOf(page, /Чек аренды/);
     await expect(file.locator('iframe, canvas, object, embed').first()).toBeVisible();
     await page.keyboard.press('Escape');
@@ -255,7 +255,6 @@ test.describe('«Учёт»: деньги фирмы', () => {
     const employeeId = staff.items[0]!.id;
     const cp = await newContractor(api, origin, {
       name: 'ОсОО «Оплата на счёт»',
-      tariff: false,
       responsible: employeeId,
     });
     const service = await post(api, origin, '/api/one-off-services', {
@@ -287,5 +286,45 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await expect(out).toBeHidden();
     await expect(opRow(page, isMobile, 'Бонусы сотрудникам')).toContainText('5 000,00');
     expect((await mainOf(api)).accounts.find((a) => a.key === 'cash')!.balance).toBe(som(15_000));
+  });
+
+  test('(П2) «Приход» → «Клиент заплатил за обслуживание»: оплата сразу видна в «Операциях» и на счёте; услуга «Оплачено сразу» — на выбранном счёте', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await firm(page, baseURL, 0);
+    const api = page.request;
+    const staff = await read<{ items: { id: string }[] }>(api, '/api/staff?size=all');
+    const cp = await newContractor(api, origin, {
+      name: 'ОсОО «Плата за месяц»',
+      responsible: staff.items[0]!.id,
+    });
+    await page.goto('/app/ma/ops');
+    await add(page, 'Приход');
+    await (await dialogOf(page, 'Приход: что это?')).locator('[data-ma-go="fee"]').click();
+    await page.locator(`[data-ma-pick="fee"] [data-ma-go="${cp.id}"]`).click();
+    const pay = page.getByRole('dialog').filter({ has: page.locator('[data-fee-pay-dialog]') });
+    await pay.locator('[data-fee-pay-sum]').fill('10 000');
+    await pay.locator('[data-fee-pay-to]').selectOption('owner');
+    await pay.locator('[data-fee-ok]').click();
+    await expect(pay).toBeHidden();
+    // Без перезагрузки: список «Операций» под окном уже с новой оплатой.
+    await expect(opRow(page, isMobile, 'Плата за месяц')).toContainText('10 000,00');
+    const owner = async () => (await mainOf(api)).accounts.find((a) => a.key === 'owner')!.balance;
+    expect(await owner()).toBe(som(10_000));
+
+    await page.goto('/app/fin/proj');
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    const win = page.getByRole('dialog').filter({ has: page.locator('[data-svc-name]') });
+    await pickContractor(win.locator('[data-svc-cp]'), 'Плата за месяц');
+    await win.locator('[data-svc-name]').fill('Справка в банк');
+    await win.locator('[data-svc-amount]').fill('500');
+    await expect(win.locator('[data-pay-account]')).toHaveCount(0);
+    await win.locator('[data-svc-paid] input').check();
+    await win.locator('[data-pay-account]').selectOption('owner');
+    await win.locator('[data-svc-ok]').click();
+    await expect(win).toBeHidden();
+    expect(await owner()).toBe(som(10_500));
   });
 });
