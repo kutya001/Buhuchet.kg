@@ -4,7 +4,8 @@ import type { FirmAccountKey } from '@buhuchet/shared';
 import { Field, inputClass } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
-import { useT } from '../../l10n/provider';
+import { ApiFailure } from '../../api-client';
+import { useErrorText, useT } from '../../l10n/provider';
 import { useShell } from '../../shell/context';
 import { firmPayAccountsQuery } from '../money-data';
 
@@ -21,27 +22,33 @@ export interface PayAccount {
   shown: boolean;
   items: readonly { key: string; name: string }[];
   empty: boolean;
+  /** Счета ещё не пришли: сохранять рано — оплата молча осталась бы «Без счёта». */
+  pending: boolean;
+  error: unknown;
 }
 
 /** `empty` — можно не указывать счёт (бонус); `start: 'none'` — сначала не указан. */
 export function usePayAccount(o: { empty?: boolean; start?: 'main' | 'none' } = {}): PayAccount {
   const shown = useShell().access.feature('mgmt');
-  const data = useQuery({ ...firmPayAccountsQuery, enabled: shown }).data;
+  const { data, error } = useQuery({ ...firmPayAccountsQuery, enabled: shown });
   const [chosen, setChosen] = useState<string | null>(null);
   const value = chosen ?? (o.start === 'none' ? '' : (data?.main ?? ''));
   return {
     value,
     set: setChosen,
     body: shown && value ? { account: value as FirmAccountKey } : {},
-    shown: shown && data !== undefined,
+    shown: shown && (data !== undefined || error !== null),
     items: data?.items ?? [],
     empty: o.empty ?? false,
+    pending: shown && data === undefined,
+    error: data ? null : error,
   };
 }
 
 export function PayAccountField({ account, out }: { account: PayAccount; out?: boolean }) {
   const t = useT();
   const id = useId();
+  const errorText = useErrorText();
   if (!account.shown) return null;
   return (
     <Field
@@ -49,6 +56,15 @@ export function PayAccountField({ account, out }: { account: PayAccount; out?: b
       label={t(out ? 'ma.from.label' : 'ma.to.label')}
       hint={out ? t('ma.from.hint') : undefined}
       full
+      error={
+        account.error
+          ? errorText(
+              account.error instanceof ApiFailure
+                ? account.error.error
+                : { code: 'unknown', message: '' },
+            )
+          : undefined
+      }
     >
       {(control) => (
         <select

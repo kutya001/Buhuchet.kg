@@ -68,7 +68,8 @@ export function pickHandler(deps: ApiDeps): RouteHandler<typeof pickRoute, AppEn
         if (!can('maEdit')) forbid();
         return pickBills(tx);
       }
-      if (!can('bonus')) forbid();
+      // Имена и остатки бонусов — те же права, что у раздела «Бонусы» сотрудников.
+      if (!can('bonus') || !can('staffView')) forbid();
       return pickBonuses(tx);
     });
     return c.json({ items }, 200);
@@ -87,9 +88,7 @@ export const payAccountsRoute = createRoute({
   },
 });
 
-export function payAccountsHandler(
-  deps: ApiDeps,
-): RouteHandler<typeof payAccountsRoute, AppEnv> {
+export function payAccountsHandler(deps: ApiDeps): RouteHandler<typeof payAccountsRoute, AppEnv> {
   return async (c) => {
     const accounts = await inFirm(deps, c, (tx, ctx) => firmAccounts(tx, ctx.t));
     return c.json(

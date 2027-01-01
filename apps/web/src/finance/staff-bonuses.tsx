@@ -853,7 +853,7 @@ export function BonusOutDialog({
             type="button"
             data-bonus-out-ok=""
             className={buttonClass('cta')}
-            disabled={busy}
+            disabled={busy || account.pending}
             onClick={() => void save()}
           >
             {t('staff.bonus.out.ok')}

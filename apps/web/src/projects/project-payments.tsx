@@ -510,7 +510,7 @@ export function ProjectPayDialog({
           cancel={t('btn.cancel')}
           okAttr="data-pt-ok"
           label={t('proj.pay.ok')}
-          busy={busy}
+          busy={busy || account.pending}
           onClose={onClose}
           onOk={save}
         />

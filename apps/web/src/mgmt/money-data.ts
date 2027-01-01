@@ -36,7 +36,7 @@ import {
   type FirmSupplierRequest,
 } from '@buhuchet/shared';
 import type { GridPage } from '@buhuchet/ui';
-import { queryOptions, useQueryClient } from '@tanstack/react-query';
+import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import { api, apiFailure, callApi } from '../api-client';
 import type { FetchListPage } from '../lists/use-list-page';
@@ -55,17 +55,20 @@ export type SupplierListRow = SupplierList['items'][number];
 export type CategoryListRow = CategoryList['items'][number];
 
 /** Перечитать модуль «Учёт»: всё под ключом `mgmt` и списки его вкладок (`ma.*`). */
+export function refreshMgmt(client: QueryClient) {
+  void client.invalidateQueries({ queryKey: ['mgmt'] });
+  void client.invalidateQueries({
+    predicate: (q) =>
+      q.queryKey[0] === 'list' &&
+      typeof q.queryKey[1] === 'string' &&
+      q.queryKey[1].startsWith('ma.'),
+  });
+}
 export function useMgmtRefresh() {
   const client = useQueryClient();
   return useCallback(() => {
-    void client.invalidateQueries({ queryKey: ['mgmt'] });
+    refreshMgmt(client);
     void client.invalidateQueries({ queryKey: ['files'] });
-    void client.invalidateQueries({
-      predicate: (q) =>
-        q.queryKey[0] === 'list' &&
-        typeof q.queryKey[1] === 'string' &&
-        q.queryKey[1].startsWith('ma.'),
-    });
   }, [client]);
 }
 

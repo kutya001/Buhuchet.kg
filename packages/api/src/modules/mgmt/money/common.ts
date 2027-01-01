@@ -15,13 +15,14 @@ import {
   type UiTextKey,
 } from '@buhuchet/domain';
 import { ListExportParams, ListQueryParams, ListValues, ListValuesQuery } from '@buhuchet/shared';
+import type { SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { ApiDeps } from '../../../deps';
 import type { AppEnv } from '../../../env';
 import { apiFail, listQueryResponses } from '../../../errors';
 import { exportRateResponses, xlsxContent } from '../../../lists/export';
 import { orgContextOf, requirePermission } from '../../../middleware/access';
-import { error, subjectOf, todayOf } from '../../contractors/common';
+import { error, scopeSqlOf, subjectOf, todayOf } from '../../contractors/common';
 import { serverTexts } from '../../l10n/texts';
 
 /*
@@ -79,6 +80,8 @@ export interface FirmCtx {
   today: IsoDate;
   t: (key: string) => string;
   payView: boolean;
+  /** Чьи ИНН, телефоны и договоры видны в столбцах «Операций»: право и область контрагентов. */
+  clients: SQL | null | undefined;
   subject: AccessSubject;
   features: Awaited<ReturnType<typeof orgMenuSettings>>['features'];
   orgId: string;
@@ -118,6 +121,7 @@ export async function inFirm<T>(
         today: todayOf(deps),
         t,
         payView: hasPermission(subject, 'payView'),
+        clients: hasPermission(subject, 'cpView') ? scopeSqlOf(subject) : null,
         subject,
         features,
         orgId: org.orgId,
