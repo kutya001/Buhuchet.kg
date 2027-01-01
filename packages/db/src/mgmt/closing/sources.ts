@@ -15,6 +15,7 @@ import type { ListTexts } from '../../list';
 import { firmAccounts } from '../money/accounts';
 import { ensureFirmBooks, firmOpenings } from '../money/books';
 import { firmReconciledThrough, ledgerRows, type LedgerRow } from '../money/ledger';
+import { payMonthState } from '../payroll/facts';
 
 /*
  * Что закрытие берёт у соседних частей «Учёта»: деньги фирмы (поток 1), прибыль и плановые платежи (поток 4),
@@ -32,6 +33,8 @@ export interface MonthProfit {
   exp: number;
   net: number;
   income: { contractorId: string | null; sum: number }[];
+  /** Доходы по видам и расходы по статьям, по убыванию. */
+  groups: { id: string; name: string; sum: number }[];
   expenses: { id: string; name: string; sum: number }[];
 }
 export interface MonthBooks {
@@ -66,7 +69,7 @@ export async function monthBooks(
     const sums = firmOpTotals(firmOpRows(own));
     const free = own.filter((x) => x.account === FIRM_NO_ACCOUNT);
     out.set(month, {
-      profit: { inc: 0, exp: 0, net: 0, income: [], expenses: [] },
+      profit: { inc: 0, exp: 0, net: 0, income: [], groups: [], expenses: [] },
       money: {
         in: sums.in,
         out: sums.out,
@@ -88,12 +91,12 @@ export interface MonthChecks {
 }
 export async function monthChecks(
   tx: Tx,
-  _month: YearMonth,
-  { t }: { today: IsoDate; t: ListTexts },
+  month: YearMonth,
+  { t, today }: { today: IsoDate; t: ListTexts },
 ): Promise<MonthChecks> {
   return {
     reconciled: await firmReconciledThrough(tx, t),
-    pay: { people: 0, sheet: 'none' },
+    pay: await payMonthState(tx, month, today),
     plannedDue: 0,
   };
 }

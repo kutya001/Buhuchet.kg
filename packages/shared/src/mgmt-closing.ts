@@ -122,16 +122,19 @@ export const ClosingCard = ClosingRow.extend({
       open: z.object({ by: z.string(), at: z.iso.datetime(), reason: z.string() }).nullable(),
     }),
   ),
-  /** Плановые и банковские счета для кнопок условий: счёт, который сверять первым. */
-  reconcile: z.string().nullable(),
   /** Строки, которые есть в разделах: для чисел у вкладок. */
   counts: z.object({ ops: Count, reports: Count, tasks: Count, contractors: Count }),
   /** Прибыль без зарплаты: ведомость месяца ещё не утверждена. */
   payMissing: z.boolean(),
   can: z.object({
+    /** «Закрывать период». */
     close: z.boolean(),
+    /** Владелец. */
     open: z.boolean(),
-    money: z.boolean(),
+    edit: z.boolean(),
+    pay: z.boolean(),
+    /** Деньги клиентов. */
+    clients: z.boolean(),
     tasks: z.boolean(),
     kpi: z.boolean(),
   }),
