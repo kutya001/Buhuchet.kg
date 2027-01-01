@@ -49,6 +49,7 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql, type SQL } from 
 import type { Tx } from '../client';
 import { feeSubject, saveFeeLate } from '../fees/fees';
 import { writeHistory } from '../history';
+import { monthLock } from '../mgmt/closing/month-lock';
 import {
   ContractorArchivedError,
   ContractorOneOffError,
@@ -402,6 +403,8 @@ async function lockServiceReports(tx: Tx, contractorId: string | readonly string
           : inArray(reports.contractorId, [...contractorId]),
         eq(reports.superseded, false),
         inArray(reports.status, ['todo', 'in_progress', 'needs_fix', 'not_required']),
+        // Отчёты закрытого месяца действия с обслуживанием не меняют (прототип v229, Н6).
+        (await monthLock(tx)).openSql('rep', reports.dueDate),
       ),
     )
     .orderBy(reports.periodStart, reports.id);
@@ -819,6 +822,9 @@ export async function changeService(
   // останется без месяца.
   const fee = kindChange || past ? await feeSubject(tx, contractorId, undefined) : null;
   const next = plan(cp, action, month, kindChange && !!fee?.payments.length);
+  // Закрытый месяц «Учёта»: приостановка, архив, возврат и новый ИНН — с первого открытого (прототип `mcMin('cp')`).
+  const moved = changedMonths(cp.periods, next.periods, month);
+  (await monthLock(tx)).assertFrom('cp', [...moved.added, ...moved.removed].sort()[0]);
   // Статус в базе (его сверяет с периодами задача по расписанию) — «было» в истории статусов.
   const before = cp.serviceStatus as ServiceState;
   const after = serviceState(next, month);
@@ -843,12 +849,12 @@ export async function changeService(
   if (action.kind === 'to_oneoff')
     await applyKindToAssignments(tx, contractorId, 'oneoff', next.periods);
   if (fee) {
-    const moved = await feeSubject(tx, contractorId, undefined);
+    const now = await feeSubject(tx, contractorId, undefined);
     await saveFeeLate(
       tx,
       contractorId,
       fee.subject.late ?? [],
-      lateAfterChange(fee.subject, moved!.subject, today),
+      lateAfterChange(fee.subject, now!.subject, today),
     );
   }
   if (next.archived) await cancelPlanned(tx, contractorId, texts);

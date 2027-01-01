@@ -24,6 +24,7 @@ import {
 } from '@buhuchet/domain';
 import { and, asc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import type { Tx } from '../client';
 import { writeHistory } from '../history';
 import {
@@ -790,6 +791,7 @@ export async function writeOffBonus(
       p.field,
       p.amount !== undefined ? { amount: formatSomWithUnit(p.amount) } : {},
     );
+  await assertMonthOpen(tx, { section: 'pay', dates: [input.date] });
   const [row] = await tx
     .insert(bonusWriteoffs)
     .values({
@@ -839,6 +841,7 @@ export async function undoBonusWriteoff(
   if (!x) throw new RecordNotFoundError('bonus_writeoff', id);
   if (x.deletedAt) throw refuse('bonus_out_undone', 409);
   if (x.version !== version) throw new RecordChangedError('bonus_writeoff', id, x.version);
+  await assertMonthOpen(tx, { section: 'pay', dates: [x.paidOn] });
   await tx
     .update(bonusWriteoffs)
     .set({

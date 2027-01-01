@@ -1,3 +1,4 @@
+import { assertMonthOpen } from '../mgmt/closing/month-lock';
 import { everServed } from '../contractors/service-periods';
 import {
   accountHolder,
@@ -549,6 +550,7 @@ export async function createReceipt(
     if (again) return again;
   }
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
+  await assertMonthOpen(tx, { section: 'fin', dates: [input.date] });
   const rows = input.rows.filter((x) => x.amount > 0);
   if (new Set(rows.map((x) => x.reportId)).size !== rows.length) {
     throw new MoneyRefusedError('receipt_row_invalid', 400, 'rows');
@@ -561,6 +563,7 @@ export async function createReceipt(
   if (fee.length && !(ctx.fee && c.paysTo === 'org' && !c.neverServed && !c.archived)) {
     throw new MoneyRefusedError('receipt_fee_invalid', 400, 'fee');
   }
+  if (fee.length) await assertMonthOpen(tx, { section: 'fee', dates: [input.date] });
   const feeSum = fee.reduce((a, x) => a + x.amount, 0);
   const detail = rows.reduce((a, x) => a + x.amount, 0) + feeSum;
   if (detail > input.total) throw new MoneyRefusedError('receipt_total_less', 400, 'total');
@@ -937,6 +940,7 @@ export async function payReport(
   if (r.version !== input.version) throw new ReportChangedError(id, r.version);
   payable(r);
   if (input.date > ctx.today) throw new MoneyRefusedError('money_date_future', 400, 'date');
+  await assertMonthOpen(tx, { section: 'fin', dates: [input.date] });
   if (input.amount > MONEY_AMOUNT_MAX)
     throw new MoneyRefusedError('payment_not_allowed', 400, 'amount');
   // Частичная оплата выключена: не меньше остатка к уплате, у графика — остатка ближайшего платежа
@@ -1096,6 +1100,7 @@ export async function cancelPayment(
   if (r.superseded) throw new MoneyRefusedError('payment_superseded');
   const op = await lastPayment(tx, id);
   if (!op) throw new MoneyRefusedError('payment_none');
+  await assertMonthOpen(tx, { section: 'fin', dates: [op.opDate] });
   // Месяц оплаты закрыт отчётом о списаниях (задача 2.22; прототип status-scale.js, откат 'pay').
   const closed = await paymentCancelClosed(tx, id);
   if (closed) {
