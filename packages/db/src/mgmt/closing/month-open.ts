@@ -60,7 +60,7 @@ export async function closedOf(
 /**
  * Можно ли писать: все месяцы записи (у правки даты — прежней и новой) открыты для раздела. Зовут в той же
  * транзакции ДО записи: общая блокировка месяца не даёт закрыть его, пока запись не закончена. Закрыт —
- * `MonthClosedError` (409 `month_closed`).
+ * `MonthClosedError` (409 `mgmt_month_closed`).
  */
 export async function assertMonthOpen(tx: Tx, guard: MonthGuard): Promise<void> {
   const list =

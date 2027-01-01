@@ -19,6 +19,7 @@ import {
   STORAGE_EXTRA_MIN_HOURS,
   takeRateLimit,
   withOrgContext,
+  withPayAccess,
   withUserContext,
   writeHistory,
   writePlatformHistory,
@@ -546,9 +547,12 @@ export function trashRestoreHandler(deps: ApiDeps): RouteHandler<typeof trashRes
         back('file_back_record');
       }
       const subject = restoreSubject(userId);
-      const record = await sourceOf(deps, file!.sourceKind)?.resolve(tx, subject, file!.sourceId, {
-        contractorId: file!.contractorId,
-      });
+      // Договор работника база показывает только праву на зарплату: наружу уходит лишь «запись есть» (О-254).
+      const record = await withPayAccess(tx, async (t) =>
+        sourceOf(deps, file!.sourceKind)?.resolve(t, subject, file!.sourceId, {
+          contractorId: file!.contractorId,
+        }),
+      );
       if (!record) back('file_back_record');
       const links: { kind: string; id: string }[] = [];
       const linked = [];

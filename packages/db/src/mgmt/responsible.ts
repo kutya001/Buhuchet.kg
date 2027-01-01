@@ -1,5 +1,5 @@
 import type { IsoDate, ResponsibleAt } from '@buhuchet/domain';
-import { and, desc, inArray, lte } from 'drizzle-orm';
+import { asc, desc, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { contractorResponsibleLog } from '../schema';
 
@@ -18,8 +18,14 @@ export async function responsibleAt(
   const rows = await tx
     .selectDistinctOn([l.contractorId], { contractorId: l.contractorId, employeeId: l.employeeId })
     .from(l)
-    .where(and(inArray(l.contractorId, [...contractorIds]), lte(l.fromDate, date)))
-    .orderBy(l.contractorId, desc(l.fromDate));
+    .where(inArray(l.contractorId, [...contractorIds]))
+    // Последняя смена не позже даты; дата раньше журнала — первая известная запись: прежних смен в базе нет (О-127).
+    .orderBy(
+      l.contractorId,
+      desc(sql`${l.fromDate} <= ${date}::date`),
+      sql`case when ${l.fromDate} <= ${date}::date then ${l.fromDate} end desc`,
+      asc(l.fromDate),
+    );
   const found = new Map(rows.map((r) => [r.contractorId, r.employeeId]));
   return new Map(contractorIds.map((id) => [id, found.get(id) ?? null]));
 }

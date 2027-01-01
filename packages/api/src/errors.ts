@@ -2,7 +2,6 @@ import { HTTPException } from 'hono/http-exception';
 import { ListQueryError, queryTimedOut, uniqueViolation } from '@buhuchet/db';
 import {
   MonthClosedError,
-  monthClosedText,
   RecordChangedError,
   RecordNotFoundError,
   RequestKeyConflictError,
@@ -52,7 +51,7 @@ export function recordErrorResponse(
   if (err instanceof MonthClosedError) {
     return {
       status: 409,
-      body: apiError('month_closed', monthClosedText(err.section, err.month), {
+      body: apiError(err.code, err.message, {
         section: err.section,
         month: err.month,
       }),

@@ -153,6 +153,7 @@ export const PLATFORM_DICTS_SMZ_TEXTS = {
   'pdicts.smz.io.err.dup': { ru: 'с {date} уже есть запись с теми же УГНС', section: S },
 
   // «История изменений» (прототип pdLog 'smz').
+  'pdicts.smz.hist_full': { ru: 'полная — {sum}', section: S },
   'pdicts.smz.hist_what': { ru: '{place} с {date}: {sum}', section: S },
   'pdicts.hist.smz_create': { ru: 'Среднемесячная зарплата: добавлена «{what}»', section: S },
   'pdicts.hist.smz_update': { ru: 'Среднемесячная зарплата: «{from}» → «{to}»', section: S },

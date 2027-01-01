@@ -80,7 +80,7 @@ export const auditLog = pgTable(
       as: 'restrictive',
       for: 'select',
       to: appRole,
-      using: sql`${t.entity} not in ('pay_sheet', 'pay_list', 'pay_terms') or (select app.pay_access())`,
+      using: sql`${t.entity} !~ '^pay_' or (select app.pay_access())`,
     }),
   ],
 ).enableRLS();
