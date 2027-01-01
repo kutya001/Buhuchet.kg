@@ -221,7 +221,7 @@ export async function seedAvgWages(
         if (w.fullAmount == null) continue;
         await db
           .update(avgWages)
-          .set({ fullAmount: w.fullAmount })
+          .set({ fullAmount: w.fullAmount, version: sql`${avgWages.version} + 1` })
           .where(
             and(
               eq(avgWages.key, w.key),
