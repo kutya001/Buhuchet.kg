@@ -158,6 +158,7 @@ export * from './mgmt/extra-columns';
 export * from './finance/op-move';
 export * from './projects/projects';
 export * from './projects/project-payments';
+export * from './mgmt/extra-columns';
 export * from './mgmt/responsible';
 export * from './mgmt/money';
 export * from './mgmt/payroll';
