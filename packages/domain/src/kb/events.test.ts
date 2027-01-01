@@ -27,20 +27,8 @@ describe('условие отметки шага (прототип KB_EV, KB_MAP
   // Урок прототипа без строки в `KB_STEP_RULES` молча не попадает в «Уроки» (№ 178): так ждали пять
   // уроков первой сборки версии 223. Исключение — `nmode`, его условие ещё не работает.
   it('у каждого урока refDB есть правило', () => {
-    // Девять шагов «Управленческого учёта» (v229) получают правила с общей сборкой пакета 01.01.2027.
-    const ma = [
-      'mapol',
-      'mamoney',
-      'maops',
-      'mapay',
-      'maexp',
-      'madebt',
-      'madict',
-      'marep',
-      'maclose',
-    ];
     const lost = steps.filter((s) => !kbStepRule(s)).map((s) => s.id);
-    expect(lost.filter((id) => !ma.includes(id))).toEqual(['nmode']);
+    expect(lost).toEqual(['nmode']);
   });
 
   it('без правок администратора правило каждого шага refDB — как в KB_STEP_RULES', () => {
