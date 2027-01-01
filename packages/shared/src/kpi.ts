@@ -285,6 +285,8 @@ export const KpiEntry = z.object({
       valueId: Uuid.nullable(),
       updatedBy: z.string().nullable(),
       updatedAt: z.iso.datetime().nullable(),
+      /** Внесено до закрытия месяца в «Учёте»: не меняется (версия 229, Н6). */
+      locked: z.boolean(),
     }),
   ),
   status: MonthStatus.nullable(),

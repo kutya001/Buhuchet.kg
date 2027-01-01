@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { dialogOf, post, read, som, today } from './everyday';
-import { newOrgOwner, pickContractor } from './helpers';
+import { closeFileViewer, newOrgOwner, pickContractor } from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
@@ -24,7 +24,14 @@ async function firm(page: Page, baseURL: string | undefined, cash: number) {
     headers: { origin },
     data: {
       version: policy.version,
-      features: { ...policy.features, finops: true, files: true, fee: true, mgmt: true },
+      features: {
+        ...policy.features,
+        finops: true,
+        files: true,
+        fee: true,
+        projects: true,
+        mgmt: true,
+      },
     },
   });
   expect(on.status(), await on.text()).toBe(200);
@@ -59,6 +66,8 @@ test.describe('«Учёт»: деньги фирмы', () => {
     page,
     baseURL,
   }) => {
+    // Семь окон подряд, у каждого своё сохранение и свои данные, — дольше обычного теста.
+    test.slow();
     const origin = new URL(baseURL!).origin;
     await newOrgOwner(page.request, origin);
     await page.goto('/app/org/policy');
@@ -93,11 +102,14 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await box.getByRole('button', { name: 'Продолжить по шагам: осталось 5' }).click();
     await expect(field(methods, 'met-fee')).toHaveValue('12,5');
     await next('За что платите сотрудникам');
+    await expect(step('Сотрудники и стажёры').locator('[data-pay-setup="people"]')).toBeVisible();
     await next('Сотрудники и стажёры');
     const who = step('Кто что видит');
     await who.locator('[data-ma-role-right="Бухгалтер|maView"] input').check();
     await next('Кто что видит');
+    await expect(step('Повторяющиеся платежи').locator('[data-setup-rec-add]')).toBeVisible();
     await next('Повторяющиеся платежи');
+    await expect(step('Проверка: пробный расчёт').locator('[data-pay-setup="try"]')).toBeVisible();
     await step('Проверка: пробный расчёт')
       .getByRole('button', { name: 'Готово, открыть модуль' })
       .click();
@@ -155,8 +167,7 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await card.getByRole('button', { name: /^Чек аренды\.pdf/ }).click();
     const file = await dialogOf(page, /Чек аренды/);
     await expect(file.locator('iframe, canvas, object, embed').first()).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(file).toBeHidden();
+    await closeFileViewer(file);
     await card.locator('[data-ma-del]').click();
     const why = page.getByRole('dialog').filter({ has: page.locator('[data-ma-field="why"]') });
     await field(why, 'why').fill('Записан дважды');
@@ -244,7 +255,7 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await expect(acc).toContainText(/разница −100\s/);
   });
 
-  test('(П2, 7) «Куда поступили» в оплате услуги и «С какого счёта выдали» у бонуса: деньги на выбранном счёте, расход «Бонусы сотрудникам»', async ({
+  test('(П2, 7) «Куда поступили» в оплате услуги и проекта и «С какого счёта выдали» у бонуса: деньги на выбранном счёте, расход «Бонусы сотрудникам»', async ({
     page,
     baseURL,
     isMobile,
@@ -275,6 +286,29 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await expect(pay).toBeHidden();
     await expect(opRow(page, isMobile, 'Восстановление учёта')).toContainText('9 000,00');
     expect((await mainOf(api)).accounts.find((a) => a.key === 'owner')!.balance).toBe(som(9000));
+
+    // Оплата проекта — тем же выбором: деньги на счёте, который назвали в окне.
+    const project = await post(api, origin, '/api/projects', {
+      contractorId: cp.id,
+      status: 'in_progress',
+      name: 'Переход на новую программу',
+      startsOn: today(),
+      endsOn: today(),
+      description: '',
+      plan: som(8000),
+      members: [employeeId],
+      lead: employeeId,
+    });
+    await add(page, 'Приход');
+    await (await dialogOf(page, 'Приход: что это?')).locator('[data-ma-go="svc"]').click();
+    await page.locator(`[data-ma-pick="svc"] [data-ma-go="${project.id}"]`).click();
+    const paid = page.getByRole('dialog').filter({ has: page.locator('[data-pt-ok]') });
+    await paid.locator('[data-pt-amount]').fill('3 000');
+    await paid.locator('[data-pay-account]').selectOption('owner');
+    await paid.locator('[data-pt-ok]').click();
+    await expect(paid).toBeHidden();
+    await expect(opRow(page, isMobile, 'Переход на новую программу')).toContainText('3 000,00');
+    expect((await mainOf(api)).accounts.find((a) => a.key === 'owner')!.balance).toBe(som(12_000));
 
     await add(page, 'Расход');
     await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="bon"]').click();
@@ -326,5 +360,72 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await win.locator('[data-svc-ok]').click();
     await expect(win).toBeHidden();
     expect(await owner()).toBe(som(10_500));
+  });
+
+  test('(П2, К7) аванс из «Операций»: ведомость зарплаты открылась и выплачена, операция в списке и в Excel, нажатие открывает выплату', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    test.slow();
+    const origin = await firm(page, baseURL, 100_000);
+    const api = page.request;
+    const worker = await post(api, origin, '/api/mgmt/pay/workers', {
+      name: 'Курьеров Азамат',
+      requisites: '',
+    });
+    const { stamp } = await read<{ stamp: string | null }>(
+      api,
+      `/api/mgmt/pay/people/${worker.id}`,
+    );
+    const terms = await api.put(`/api/mgmt/pay/people/${worker.id}/terms`, {
+      headers: { origin },
+      data: {
+        kind: 'td',
+        post: 'Курьер',
+        hired: `${today().slice(0, 7)}-01`,
+        from: null,
+        rate: 1,
+        extraDeduction: 0,
+        noAvg: false,
+        methods: { salary: { v: som(50_000) } },
+        trialUntil: null,
+        contractNumber: '',
+        contractDate: null,
+        hire: false,
+        seen: stamp,
+      },
+    });
+    expect(terms.ok(), await terms.text()).toBe(true);
+
+    await page.goto('/app/ma/ops');
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="adv"]').click();
+    const list = page.locator('[data-pay-list]');
+    await expect(list).toContainText('Курьеров Азамат');
+    await page.locator('[data-pay-list-pay]').click();
+    await page
+      .getByRole('dialog', { name: /^Отметить выплату/ })
+      .getByRole('button', { name: 'Выплатить' })
+      .click();
+    await expect(list).toContainText('Выплачена');
+    const { money } = await mainOf(api);
+    expect(money).toBeLessThan(som(100_000));
+
+    await page.goto('/app/ma/ops');
+    const row = opRow(page, isMobile, 'Курьеров Азамат');
+    await expect(row).toHaveCount(1);
+    // «В Excel» — на ПК: на телефоне у «Операций» простой список с поиском, как в прототипе.
+    if (!isMobile) {
+      const file = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'В Excel', exact: true }).click();
+      await file;
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Скачан файл Excel: 1 строка' }),
+      ).toBeVisible();
+    }
+    await row.click();
+    const card = page.getByRole('dialog').filter({ hasText: 'Курьеров Азамат' });
+    await expect(card.locator('[data-pay-out-cancel]')).toBeVisible();
   });
 });

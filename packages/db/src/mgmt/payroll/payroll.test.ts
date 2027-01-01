@@ -543,6 +543,14 @@ describe.skipIf(!databaseAvailable())('Зарплата фирмы', () => {
       })
     ).rows;
     expect([shown!.advance, shown!.due, shown!.paid]).toEqual([max, nov.net - max, 0]);
+    // В закрытом месяце удержание не отменить.
+    await db.admin.db.execute(
+      sql`insert into month_closings (org_id, month, status, closed_at, closed_by, totals) values (${a.orgId}::uuid, '2026-11-01', 'closed', now(), ${a.ownerUserId}::uuid, '{}'::jsonb)`,
+    );
+    await expect(inA((tx) => cancelWithhold(tx, CTX, h.id))).rejects.toMatchObject({
+      name: 'MonthClosedError',
+    });
+    await db.admin.db.execute(sql`delete from month_closings`);
     await inA((tx) => cancelWithhold(tx, CTX, h.id));
     bk = await book();
     expect([bk.withheld.length, bk.balances.excess(x, '2026-10')]).toEqual([0, over]);

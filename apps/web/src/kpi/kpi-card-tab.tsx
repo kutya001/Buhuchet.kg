@@ -35,6 +35,7 @@ import { useShell } from '../shell/context';
 import { tabHref } from '../shell/modules';
 import { cardQuery, missingSummaryQuery, useKpiRefresh } from './kpi-data';
 import { useKpiEntry } from './kpi-entry';
+import { useMonthShut, type MonthShut } from '../mgmt/close/month-shut';
 import { exCellOf, exKey, type KxRef, KxTd, putCells } from './kpi-ex';
 import {
   columnSub,
@@ -280,7 +281,7 @@ function patchedCard(data: KpiCard, changes: readonly CellChange[]): KpiCard {
 }
 
 /** Ячейка карточки: показатель строки за месяц `j`. */
-function cardRef(data: KpiCard, row: CardRow, j: number): KxRef | null {
+function cardRef(data: KpiCard, row: CardRow, j: number, shut: MonthShut): KxRef | null {
   const month = data.months[j];
   if (!month) return null;
   return {
@@ -295,6 +296,7 @@ function cardRef(data: KpiCard, row: CardRow, j: number): KxRef | null {
     offSince: row.offSince,
     value: row.values[j] ?? null,
     editable: data.editable,
+    shut: shut('kpi', month),
   };
 }
 
@@ -346,7 +348,8 @@ function CardGrid({
   onEntry: (month: string) => void;
 }) {
   const rows = data.rows;
-  const at = (r: number, j: number) => (rows[r] ? cardRef(data, rows[r], j) : null);
+  const shut = useMonthShut();
+  const at = (r: number, j: number) => (rows[r] ? cardRef(data, rows[r], j, shut) : null);
   const {
     wrapRef: exRef,
     layer: exLayer,
@@ -450,7 +453,8 @@ function CardMini({
   onSave: (changes: CellChange[]) => Promise<boolean>;
   onEntry: (month: string) => void;
 }) {
-  const at = (r: number, c: number) => (c === 0 ? cardRef(data, row, r) : null);
+  const shut = useMonthShut();
+  const at = (r: number, c: number) => (c === 0 ? cardRef(data, row, r, shut) : null);
   const {
     wrapRef: exRef,
     layer: exLayer,
@@ -755,6 +759,7 @@ function PastDialog({
     }),
   ).length;
 
+  const shut = useMonthShut();
   const at = (r: number, ci: number): KxRef | null => {
     const row = rows[r];
     const col = columns[ci];
@@ -772,6 +777,7 @@ function PastDialog({
       offSince: c?.offSince ?? null,
       value: c?.value ?? null,
       editable: data.editable,
+      shut: shut('kpi', row.month),
     };
   };
 

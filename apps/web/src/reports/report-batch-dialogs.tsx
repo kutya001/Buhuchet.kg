@@ -21,27 +21,30 @@ import { Footer, fieldOf, todayBishkek } from './report-dialog-parts';
  * Ни один не отмечен — почему (прототип v190 submitDlg): только «Нет суммы», есть «Нет оплаты», «Нет суммы»
  * вместе с «нужен файл», только «нужен файл» или ничего из этого (отчёты уже не в работе).
  */
-export const batchNoneKey = (missed: number, noSum: number, unpaid: number) =>
-  noSum && !unpaid && !missed
-    ? 'report.pay_first.all_no_sum'
-    : unpaid
-      ? 'report.pay_first.all_unpaid'
-      : noSum
-        ? 'report.pay_first.all_no_sum_or_pay'
-        : missed
-          ? 'report.submit.all_need_file'
-          : 'report.submit.none';
+export const batchNoneKey = (missed: number, noSum: number, unpaid: number, shut = 0) =>
+  shut && !missed && !noSum && !unpaid
+    ? 'report.submit.all_shut'
+    : noSum && !unpaid && !missed
+      ? 'report.pay_first.all_no_sum'
+      : unpaid
+        ? 'report.pay_first.all_unpaid'
+        : noSum
+          ? 'report.pay_first.all_no_sum_or_pay'
+          : missed
+            ? 'report.submit.all_need_file'
+            : 'report.submit.none';
 
 /** «Сданными отмечено: N; без файла …; без суммы …; без оплаты не отмечено: M» (прототип v190 submitDlg). */
 export const batchDoneText = (
   t: Translate,
-  n: { done: number; missed: number; noSum: number; unpaid: number },
+  n: { done: number; missed: number; noSum: number; unpaid: number; shut?: number },
 ) =>
   [
     t('report.submit.done_many', { n: n.done }),
     n.missed ? t('report.submit.skip_file', { n: n.missed }) : '',
     n.noSum ? t('report.submit.skip_sum', { n: n.noSum }) : '',
     n.unpaid ? t('report.submit.skip_pay', { n: n.unpaid }) : '',
+    n.shut ? t('report.submit.skip_shut', { n: n.shut }) : '',
   ]
     .filter(Boolean)
     .join('; ');
@@ -150,16 +153,20 @@ export function ReportBatchSubmitDialog({
     if (!out?.success) return void toast(t('err.unknown'), { bad: true });
     onDone();
     onClose();
-    const { done, skipped, skippedFile, skippedPay, skippedSum } = out.data;
-    const missed = skippedFile + skip + shut.length + skipped;
+    const { done, skipped, skippedFile, skippedPay, skippedSum, skippedShut } = out.data;
+    const missed = skippedFile + skip + skipped;
+    const closedCount = shut.length + skippedShut;
     if (!done)
-      return void toast(t(batchNoneKey(missed, skippedSum, skippedPay)), {
+      return void toast(t(batchNoneKey(missed, skippedSum, skippedPay, closedCount)), {
         bad: true,
         icon: 'alert',
       });
-    toast(batchDoneText(t, { done, missed, noSum: skippedSum, unpaid: skippedPay }), {
-      icon: 'send',
-    });
+    toast(
+      batchDoneText(t, { done, missed, noSum: skippedSum, unpaid: skippedPay, shut: closedCount }),
+      {
+        icon: 'send',
+      },
+    );
   };
 
   return (

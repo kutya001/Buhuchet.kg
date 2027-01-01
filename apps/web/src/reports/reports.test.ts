@@ -675,6 +675,10 @@ describe('массовые окна', () => {
   it('уведомление массовой отметки — части в порядке прототипа v190: файл, сумма, оплата', () => {
     const n = { done: 2, missed: 0, noSum: 0, unpaid: 0 };
     expect(batchDoneText(t, n)).toBe('Сданными отмечено: 2');
+    expect(batchDoneText(t, { ...n, shut: 1 })).toBe(
+      'Сданными отмечено: 2; месяц закрыт — не отмечено: 1',
+    );
+    expect(batchNoneKey(0, 0, 0, 2)).toBe('report.submit.all_shut');
     expect(batchDoneText(t, { ...n, noSum: 1 })).toBe(
       'Сданными отмечено: 2; без суммы не отмечено: 1',
     );

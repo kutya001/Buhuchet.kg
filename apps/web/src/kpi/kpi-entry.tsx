@@ -302,7 +302,7 @@ function EntryDialog({
         ) : (
           base.items.map((item) => {
             const col = item.indicator;
-            const readOnly = !data.editable || col.archived;
+            const readOnly = !data.editable || col.archived || item.locked;
             const d = draft[col.id]!;
             return (
               <Box key={col.id}>

@@ -528,7 +528,11 @@ export async function deleteOperation(
           .where(and(eq(feePayments.operationId, op.id), isNull(feePayments.deletedAt)))
           .returning({ id: feePayments.id, amount: feePayments.amount })
       : [];
-  if (fee.length) await assertRefundCovered(tx, c.id, ctx.today, short);
+  // Вместе с поступлением удаляется его часть платы: раздел «Плата за обслуживание» тоже должен быть открыт.
+  if (fee.length) {
+    await assertMonthOpen(tx, { section: 'fee', dates: [op.opDate] });
+    await assertRefundCovered(tx, c.id, ctx.today, short);
+  }
   const entries: Parameters<typeof writeHistory>[1][] = [
     {
       entity: 'money_operation',

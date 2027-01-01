@@ -56,6 +56,10 @@ const config: NextConfig = {
   async rewrites() {
     return [{ source: '/demo', destination: '/demo.html' }, ...WELL_KNOWN_REWRITES];
   },
+  // Типы сайта проверяет задание «check» (`pnpm typecheck`) — без него PR не сливается. Второй раз то же в
+  // `next build` с модулем «Учёт» занимало 4,6 ГБ и роняло сборку образов и стенда по памяти
+  // (docs/decisions.md п. О-128).
+  typescript: { ignoreBuildErrors: true },
   reactStrictMode: true,
   transpilePackages: [
     '@buhuchet/api',
