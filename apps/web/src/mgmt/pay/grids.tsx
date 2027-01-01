@@ -445,7 +445,7 @@ export function PayoutsTab({ options }: { options: PayOptions }) {
             onClick={() => show(only('kind', ['pay']))}
           />
           <Sum
-            id="avans"
+            id="advance"
             icon="coins"
             color="blue"
             label={t('pay.w.adv_given')}
