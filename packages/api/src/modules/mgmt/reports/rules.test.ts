@@ -38,6 +38,8 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
   let catB = '';
   let supplierB = '';
   const people: string[] = [];
+  /** По чему можно узнать сотрудника: полное и краткое имя, номер. */
+  const traces: string[] = [];
 
   const call = (method: 'GET' | 'POST' | 'PUT', path: string, cookie: string, body?: unknown) =>
     apiRequest(f.app, method, `/api/mgmt${path}`, cookie, body);
@@ -167,10 +169,12 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     ] as const) {
       const p = f.people[login]!;
       const [e] = await db
-        .select({ name: schema.employees.fullName })
+        .select({ name: schema.employees.fullName, short: schema.employees.shortName })
         .from(schema.employees)
         .where(eq(schema.employees.id, p.employeeId));
+      // Журнал подставляет краткое имя (в наборе — логин), ссылки — номер сотрудника.
       people.push(e!.name);
+      traces.push(e!.name, e!.short, p.employeeId);
       await ok(
         await call('PUT', `/pay/people/${p.employeeId}/terms`, owner, {
           kind: 'td',
@@ -208,11 +212,32 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
       }),
       { parse: (x) => x },
     );
+    // Половина зарплаты уже выплачена: выплаты есть и в движении денег.
+    const list = await ok(
+      await call('POST', '/pay/lists', owner, { kind: 'pay', month: '2026-09' }),
+      any,
+      201,
+    );
+    const l = await get(`/pay/lists/${list.id}`, {
+      parse: (x: unknown) => x as { version: number; rows: { personId: string; amount: number }[] },
+    });
+    await ok(
+      await call('POST', `/pay/lists/${list.id}/pay`, owner, {
+        version: l.version,
+        account: 'cash',
+        paidOn: '2026-10-05',
+        rows: l.rows.map((r) => ({ personId: r.personId, amount: Math.round(r.amount / 2) })),
+        requestKey: '22222222-2222-4222-8222-222222222222',
+      }),
+      { parse: (x) => x },
+    );
   });
   afterAll(async () => {
     await f?.t.drop();
   });
 
+  const Ops = { parse: (x: unknown) => x as { items: { group: string; sum: number }[] } };
+  const Lines = { parse: (x: unknown) => x as { expenses: { key: string }[] } };
   const READ = [
     '/calendar?month=2026-10',
     '/calendar?month=2026-09',
@@ -230,7 +255,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     '/reports/profit?year=2026',
     '/reports/cash?year=2026',
     '/reports/state',
-    '/reports/entries?report=cash&side=out&key=pay&year=2026',
+    '/money/ops?limit=50',
     '/reports/contractors?year=2026',
     '/reports/contractors/summary?year=2026',
     '/reports/contractors/values?year=2026&col=name',
@@ -263,15 +288,27 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     expect(pay(seen)).toEqual([pay(mine).reduce((a, b) => a + b, 0)]);
     expect(pay(mine)).toHaveLength(2);
 
-    for (const path of READ) {
+    // Записи каждой строки «Движения денег» и «Прибыли»: зарплата, бонусы, взносы.
+    const entries: string[] = [];
+    for (const report of ['cash', 'profit']) {
+      const { expenses } = await get(`/reports/${report}?year=2026`, Lines, viewer);
+      for (const { key } of expenses)
+        entries.push(
+          `/reports/entries?report=${report}&side=out&key=${encodeURIComponent(key)}&year=2026`,
+        );
+    }
+    const paid = await Promise.all(entries.map((path) => get(path, MgmtEntries)));
+    const own = JSON.stringify(paid);
+    for (const name of ['acc-a', 'senior-a']) expect(own).toContain(name);
+    for (const path of [...READ, ...entries]) {
       const text = await (await call('GET', path, viewer)).text();
-      for (const name of people) expect(text, path).not.toContain(name);
+      for (const trace of traces) expect(text, path).not.toContain(trace);
     }
     for (const path of EXPORT) {
       const res = await call('GET', path, viewer);
       expect(res.status, path).toBe(200);
       const text = Object.values(unzipTexts(new Uint8Array(await res.arrayBuffer()))).join('');
-      for (const name of people) expect(text, path).not.toContain(name);
+      for (const trace of traces) expect(text, path).not.toContain(trace);
     }
   });
 
@@ -285,6 +322,12 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     expect([one!.sum, one!.target, rest.length]).toEqual([som(1_500), null, 0]);
     const free = (await get('/calendar?month=2026-10', MgmtCalendar, viewer)).unplanned;
     expect(free.map((x) => x.sum)).toEqual([-som(1_500)]);
+    // «Операции» — та же одна сумма: соседняя вкладка не раскрывает отдельные выплаты.
+    const ops = (cookie: string) => get('/money/ops?limit=50', Ops, cookie);
+    const bonus = (page: { items: { group: string; sum: number }[] }) =>
+      page.items.filter((x) => x.group === 'Бонусы').map((x) => x.sum);
+    expect(bonus(await ops(viewer))).toEqual([-som(1_500)]);
+    expect(bonus(await ops(owner))).toHaveLength(2);
     const named = (await get('/calendar?month=2026-10', MgmtCalendar)).unplanned;
     expect(named.map((x) => x.target?.kind)).toEqual(['bonus', 'bonus']);
   });
@@ -470,6 +513,9 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     expect(await refused(await call('POST', '/recurring', owner, week), 409)).toBe(
       'mgmt_plan_often',
     );
-    await add({ name: 'Раз в месяц' });
+    const id = await add({ name: 'Раз в месяц' });
+    // Сделать месячный еженедельным — тот же предел.
+    const often = { freq: 'w', fromMonth: null, day: null, startDate: '2026-10-20' };
+    expect(await refused(await edit(id, often), 409)).toBe('mgmt_plan_often');
   });
 });

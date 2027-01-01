@@ -16,7 +16,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { updateWithHistory, writeHistory } from '../../history';
 import { createdByMe, replayed, requestBody } from '../../request-key';
@@ -156,11 +156,11 @@ const createdChanges = (f: RecurringFields) =>
 
 const often = (freq: RecurFreq) => freq === 'd' || freq === 'w';
 /** Плановых платежей не больше предела: от их числа зависит, как быстро считается календарь. */
-async function checkLimits(tx: Tx, freq: RecurFreq): Promise<void> {
+async function checkLimits(tx: Tx, freq: RecurFreq, own?: string): Promise<void> {
   const rows = await tx
     .select({ freq: firmRecurring.frequency })
     .from(firmRecurring)
-    .where(isNull(firmRecurring.deletedAt));
+    .where(and(isNull(firmRecurring.deletedAt), own ? ne(firmRecurring.id, own) : undefined));
   if (rows.length >= RECUR_MAX) throw new MgmtPlanRefusedError('limit', 409);
   if (often(freq) && rows.filter((r) => often(r.freq)).length >= RECUR_OFTEN_MAX)
     throw new MgmtPlanRefusedError('often', 409);
@@ -343,6 +343,9 @@ export async function updateRecurring(
   const from = fields.fromMonth ?? fields.startDate!;
   if (!changed && old.frequency !== 'once')
     fields = { ...fields, fromMonth: old.fromMonth, startDate: old.startDate };
+
+  // Редкий платёж стал частым — тот же предел, что у нового.
+  if (often(fields.frequency) && !often(old.frequency)) await checkLimits(tx, fields.frequency, id);
 
   const was = recurringOf(old);
   if (changed && old.frequency !== 'once' && recurTimes(was, since, addDays(from, -1)).length) {

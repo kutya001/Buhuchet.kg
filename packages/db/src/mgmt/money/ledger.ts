@@ -75,6 +75,23 @@ interface RawAccount {
 const keyOf = (r: RawAccount): string =>
   r.accountKind ? firmAccountKey({ kind: r.accountKind, id: r.accountId }) : FIRM_NO_ACCOUNT;
 
+/**
+ * Без «Видеть зарплату всех» выплаты бонусов — одной суммой за день со счёта и без ссылки на запись: по
+ * отдельным суммам и датам можно догадаться, кому они (docs/deviations.md п. У4-2).
+ */
+function bonusDays<
+  T extends RawAccount & { id: string; date: string; amount: number; createdBy: string | null },
+>(rows: readonly T[]): T[] {
+  const days = new Map<string, T>();
+  for (const b of rows) {
+    const key = `bonus:${b.date}:${b.accountKind}:${b.accountId ?? ''}`;
+    const day = days.get(key);
+    if (day) day.amount += Number(b.amount);
+    else days.set(key, { ...b, id: key, amount: Number(b.amount), createdBy: null });
+  }
+  return [...days.values()];
+}
+
 /** Все строки движения денег, новые первыми. */
 export async function ledger(tx: Tx, o: LedgerOptions): Promise<LedgerRow[]> {
   const books = await ensureFirmBooks(tx);
@@ -423,7 +440,7 @@ export async function ledgerRows(
       createdAt: x.createdAt,
       createdBy: x.createdBy,
     });
-  for (const b of bonuses)
+  for (const b of o.payView ? bonuses : bonusDays(bonuses))
     add(b, {
       ...byCode('bonus'),
       id: b.id,
@@ -434,7 +451,9 @@ export async function ledgerRows(
         ? formatText(t('ma.led.bonus_name'), { name: b.employee })
         : t('ma.led.bonus'),
       party: o.payView ? b.employee : '',
-      ref: { kind: 'bonus', id: b.id, personId: o.payView ? b.employeeId : null },
+      ref: o.payView
+        ? { kind: 'bonus', id: b.id, personId: b.employeeId }
+        : { kind: 'bonus', id: null },
       createdAt: b.createdAt,
       createdBy: b.createdBy,
     });
