@@ -140,6 +140,8 @@ export interface DashViewProps {
   design?: boolean;
   /** Право «Выгружать в Excel» (у Админки — всегда): пункт «В Excel» в меню элемента. */
   canExport?: boolean;
+  /** Файл элемента у шаблона есть (у «Учёта» нет: выгрузка — только из «Таблицы», с записью в «Историю»). */
+  itemExcel?: boolean;
   /** Дашборд изменился: правка зрителя вне режима «Изменить» или правка конструктора. */
   onChange?: (dash: Dash) => void;
   /** «Готово» режима «Изменить». */
@@ -375,6 +377,7 @@ export function DashView({
   canEdit = false,
   design = false,
   canExport = false,
+  itemExcel = true,
   onChange,
   onDone,
 }: DashViewProps) {
@@ -656,17 +659,17 @@ export function DashView({
     matrixOpen: mx[it.id] ?? new Set(),
     onMatrix: (s) => setMx((old) => ({ ...old, [it.id]: s })),
     onSlicer: setSlicer,
-    xls: ddHasExcel(mode),
+    xls: ddHasExcel(mode) && itemExcel,
   });
 
   // «В Excel» — у сотрудника и Админки; по ссылке и на странице контрагента пункта нет (прототип `xl`).
-  const menuItems = (it: DashItem): MenuItem[] => ddItemMenu(t, it, { mode, canExport });
+  const menuItems = (it: DashItem): MenuItem[] => ddItemMenu(t, it, { mode, canExport, itemExcel });
   const activeSort = (it: DashItem) => {
     const so = sorts[it.id] || it.sort || '';
     return so === '' ? 'vd' : so;
   };
   const saveXls = (it: DashItem) => {
-    if (!canExport) return;
+    if (!canExport || !itemExcel) return;
     const table = ddDataTable(t, idx, view, it, data.rows);
     if (!table) return;
     const title = ddTitle(t, idx, it);
@@ -1070,7 +1073,7 @@ export function DashView({
             <button type="button" className={buttonClass('ghost')} onClick={() => setDialog(null)}>
               {t('dm.dd.close')}
             </button>
-            {ddHasExcel(mode) && canExport && dialogItem ? (
+            {ddHasExcel(mode) && itemExcel && canExport && dialogItem ? (
               <button
                 type="button"
                 className={buttonClass('default')}

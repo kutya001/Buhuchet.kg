@@ -259,7 +259,8 @@ export function DashOut({
         slicerKey={!admin && userId ? `bh_dm_ds.${userId}.${tpl.code}` : null}
         canEdit={!admin}
         // «В Excel» элемента собирает браузер, без строки в «Истории»: у «Учёта» файл — только из «Таблицы».
-        canExport={(admin || canExport) && dmModuleShared(tpl.module)}
+        canExport={admin || canExport}
+        itemExcel={dmModuleShared(tpl.module)}
         onChange={admin ? undefined : (d) => void save(d, false)}
         onDone={(d) => void save(d, true)}
       />

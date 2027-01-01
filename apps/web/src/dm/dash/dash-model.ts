@@ -599,13 +599,14 @@ export const ddHasPrint = (mode: DdMode) => mode !== 'cp';
 export function ddItemMenu(
   t: Translate,
   it: DashItem,
-  o: { mode: DdMode; canExport: boolean },
+  /** `itemExcel: false` — у шаблона файла элемента нет вовсе («Учёт», docs/deviations.md п. У4-3). */
+  o: { mode: DdMode; canExport: boolean; itemExcel?: boolean },
 ): MenuItem[] {
   const out: MenuItem[] = [
     { id: 'full', label: t('dm.dd.m.full'), icon: 'maximize' },
     { id: 'table', label: t('dm.dd.m.table'), icon: 'table' },
   ];
-  if (ddHasExcel(o.mode)) {
+  if (ddHasExcel(o.mode) && o.itemExcel !== false) {
     out.push(
       o.canExport
         ? { id: 'xls', label: t('dm.de.xls'), icon: 'download' }

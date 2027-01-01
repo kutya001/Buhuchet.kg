@@ -185,7 +185,7 @@ async function exportFile(
         return output();
       }),
     );
-    const file = fileOf(c, deps, run, query, cols, t);
+    const file = await fileOf(c, deps, run, query, cols, t);
     await run.saved?.();
     return file;
   } finally {
