@@ -155,6 +155,7 @@ export * from './finance/bonus';
 export * from './finance/op-move';
 export * from './projects/projects';
 export * from './mgmt/constants';
+export * from './mgmt/reports';
 export * from './kpi/indicators';
 export * from './kpi/fill';
 export * from './kpi/targets';
