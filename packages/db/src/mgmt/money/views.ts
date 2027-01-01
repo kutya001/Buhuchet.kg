@@ -98,7 +98,13 @@ export const firmOpOut = (x: LedgerRow): FirmOpRow => ({
   kind: firmOpKind(x),
   group: x.groupName,
   title: x.title,
-  account: x.otherAccountName === null ? x.accountName : `${x.accountName} → ${x.otherAccountName}`,
+  // В окне счёта видна и половина перевода «пришло»: направление всё равно «откуда → куда».
+  account:
+    x.otherAccountName === null
+      ? x.accountName
+      : x.sum > 0
+        ? `${x.otherAccountName} → ${x.accountName}`
+        : `${x.accountName} → ${x.otherAccountName}`,
   accountKey: x.account,
   sum: x.sum,
   target: { kind: x.ref.kind, id: x.ref.id, contractorId: x.ref.contractorId },

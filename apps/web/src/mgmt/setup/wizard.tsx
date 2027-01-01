@@ -4,7 +4,7 @@ import { FIRM_SETUP_STEPS, type FirmSetupStep } from '@buhuchet/domain';
 import { FirmSettingsView, type Role } from '@buhuchet/shared';
 import { buttonClass, Icon, Modal, useToast } from '@buhuchet/ui';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, callApi } from '../../api-client';
 import { useErrorText, useT } from '../../l10n/provider';
@@ -66,6 +66,7 @@ function Steps({
   const t = useT();
   const toast = useToast();
   const router = useRouter();
+  const pathname = usePathname();
   const client = useQueryClient();
   const errorText = useErrorText();
   const refresh = useMgmtRefresh();
@@ -155,8 +156,10 @@ function Steps({
   const forward = async () => {
     if (!(await save(true))) return;
     if (!last) return setAt(at + 1);
-    onClose();
-    router.push(tabHref('ma', 'main'));
+    // Закрытие окна шагает в истории браузера назад и отменило бы переход: с другой страницы окно
+    // уходит вместе с ней.
+    if (pathname === tabHref('ma', 'main')) onClose();
+    else router.push(tabHref('ma', 'main'));
     toast(t('ma.wiz.finished'), { icon: 'check' });
   };
 
