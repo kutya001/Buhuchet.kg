@@ -1,4 +1,5 @@
 import {
+  CLOSED_MONTH_MARK,
   addDays,
   assignmentRateText,
   auditActorName,
@@ -432,7 +433,7 @@ const CREATED_HOW = sql<string>`case when ${reports.assignmentId} is null then '
  */
 const FIX_REASON = sql<
   string | null
->`case when ${reports.status} = 'needs_fix' then (select ${statusHistory.reason} from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
+>`case when ${reports.status} = 'needs_fix' then (select nullif(${statusHistory.reason}, ${sql.raw(`'${CLOSED_MONTH_MARK}'`)}) from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
 
 const STATUS_ORDER = sql`case ${reports.status} when 'todo' then 0 when 'in_progress' then 1 when 'needs_fix' then 2 when 'submitted' then 3 else 4 end`;
 const CREATED_BY = auditActorValue(reports.createdBy, creator.shortName);

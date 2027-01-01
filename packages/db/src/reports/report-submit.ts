@@ -662,6 +662,8 @@ export interface ReportBatchResult {
 export interface ReportSubmitBatchResult extends ReportBatchResult {
   skippedPay: number;
   skippedSum: number;
+  /** Месяц закрыт в «Учёте» (версия 229, Н6). */
+  skippedShut: number;
 }
 
 /**
@@ -692,18 +694,19 @@ export async function submitReports(
     skipped: 0,
     skippedPay: 0,
     skippedSum: 0,
+    skippedShut: 0,
   };
   const types = new Map<string, { needFile: boolean; needReceipt: boolean }>();
   const lock = await monthLock(tx);
   for (const item of byId(items)) {
     const r = await lockCurrent(tx, item.id, item.version, ctx.scope);
     const shut = lock.reportShut(r);
-    if (
-      r.superseded ||
-      !reportSubmittable(r) ||
-      (shut && !closedReportMoveAllowed(r.status, 'submitted'))
-    ) {
+    if (r.superseded || !reportSubmittable(r)) {
       result.skipped++;
+      continue;
+    }
+    if (shut && !closedReportMoveAllowed(r.status, 'submitted')) {
+      result.skippedShut++;
       continue;
     }
     if (!types.has(r.reportTypeCode)) {
@@ -727,7 +730,7 @@ export async function submitReports(
     }
     // Возврат разницы встал бы датой сдачи в закрытый месяц денег клиентов (Н6): отчёт пропускается.
     if (r.revision > 0 && Number(r.paid) > (amount ?? 0) && lock.shut('fin', date)) {
-      result.skipped++;
+      result.skippedShut++;
       continue;
     }
     const sumChanges: HistoryChange[] = [];
@@ -1537,7 +1540,11 @@ export async function reportSubmitView(
       ? { fixedAmount: active.fixedAmount === null ? null : Number(active.fixedAmount) }
       : null,
     fix: fix
-      ? { at: fix.at, actor: auditActorName(fix.actorUserId, fix.actorName), reason: fix.reason }
+      ? {
+          at: fix.at,
+          actor: auditActorName(fix.actorUserId, fix.actorName),
+          reason: fix.reason === CLOSED_MONTH_MARK ? null : fix.reason,
+        }
       : null,
     history: history.map((h) => ({
       at: h.at,

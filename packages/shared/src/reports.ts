@@ -905,6 +905,7 @@ export type ReportBatchResult = z.infer<typeof ReportBatchResult>;
 export const ReportBatchSubmitResult = ReportBatchResult.extend({
   skippedPay: Count,
   skippedSum: Count,
+  skippedShut: Count,
 });
 export type ReportBatchSubmitResult = z.infer<typeof ReportBatchSubmitResult>;
 

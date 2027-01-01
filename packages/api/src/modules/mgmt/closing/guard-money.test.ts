@@ -260,6 +260,34 @@ describe.skipIf(!databaseAvailable())(
       ]);
     });
 
+    it('поступление с частью платы: открыты только «Операции с деньгами клиентов» — удалить нельзя', async () => {
+      await access('fin');
+      const plain = await call('POST', `/contractors/${cp}/receipts`, { total: 1_000, date: DATE });
+      expect(plain.status).toBe(201);
+      const body = { total: 1_000, date: DATE, fee: [{ month: '2026-10', amount: 1_000 }] };
+      expect(await answer(await call('POST', `/contractors/${cp}/receipts`, body))).toBe(
+        '409 mgmt_month_closed',
+      );
+      const openBoth = { by: null, at: '2026-10-06T04:00:00Z', reason: 'Проверка' };
+      await admin()
+        .update(schema.monthClosings)
+        .set({ access: { fin: openBoth, fee: openBoth } as never });
+      const withFee = await save(`/contractors/${cp}/receipts`, body);
+      const drop = () => call('POST', `/money-operations/${withFee}/delete`, { reason });
+      await access('fin');
+      expect(await answer(await drop())).toBe('409 mgmt_month_closed');
+      const [live] = await admin()
+        .select({ deletedAt: schema.feePayments.deletedAt })
+        .from(schema.feePayments)
+        .where(eq(schema.feePayments.operationId, withFee));
+      expect(live).toEqual({ deletedAt: null });
+      await admin()
+        .update(schema.monthClosings)
+        .set({ access: { fin: openBoth, fee: openBoth } as never });
+      expect(await answer(await drop())).toBe('можно');
+      await access(null);
+    });
+
     it('оплата налога: правка и отмена', async () => {
       const [paid] = await admin()
         .select({ id: schema.moneyOperations.id })

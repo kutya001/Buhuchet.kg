@@ -41,34 +41,40 @@ async function firm(page: Page, origin: string) {
   });
   await send('post', '/api/mgmt/money/expenses', expense('Офис'));
   const options = await read<{ categories: { code: string }[] }>('/api/tasks/form-options');
-  await send('post', '/api/tasks', {
-    title: 'Сверить акты',
-    description: '',
-    categoryCode: options.categories[0]!.code,
-    contractorId: null,
-    executorEmployeeId: await defaultResponsible(api),
-    term: 'day',
-    dueDate: `${month}-20`,
-    needFile: false,
-    confirm: false,
-  });
+  const executorEmployeeId = await defaultResponsible(api);
+  const task = (title: string) =>
+    send('post', '/api/tasks', {
+      title,
+      description: '',
+      categoryCode: options.categories[0]!.code,
+      contractorId: null,
+      executorEmployeeId,
+      term: 'day',
+      dueDate: `${month}-20`,
+      needFile: false,
+      confirm: false,
+    });
+  await task('Сверить акты');
+  const done = await task('Собрать выписки');
+  await send('post', `/api/tasks/${done.id}/done`, {});
   /** Ещё один расход закрытого месяца: статус ответа; суммы разные, чтобы не вышло «похоже на повтор». */
   const late = async (note: string, sum: number) =>
     (
       await api.post('/api/mgmt/money/expenses', { headers: { origin }, data: expense(note, sum) })
     ).status();
-  return { late };
+  return { late, send, read, month, done: done.id };
 }
 
 test('(доработки 01.01.2027, Н1–Н8, О1–О5) закрыть месяц: перенос задач, отказ в записи, доступ к разделу, открыть заново', async ({
   page,
   baseURL,
 }) => {
-  const { late } = await firm(page, new URL(baseURL!).origin);
+  test.slow(); // Весь путь документа: перенос, закрытие, раздел, новые итоги, открытие заново.
+  const { late, done } = await firm(page, new URL(baseURL!).origin);
 
-  // Документ — одним нажатием, месяц выбирать не нужно: самый ранний незакрытый.
-  await page.goto('/app/ma/close');
-  await page.getByRole('button', { name: 'Закрытие месяца', exact: true }).last().click();
+  // Документ — одним нажатием с «Главного», месяц выбирать не нужно: самый ранний незакрытый.
+  await page.goto('/app/ma/main');
+  await page.locator('[data-close-step]').click();
   const doc = page.locator('[data-mac-doc]');
   await expect(doc).toContainText('Черновик');
   const close = page.locator('[data-mac-close]');
@@ -87,6 +93,13 @@ test('(доработки 01.01.2027, Н1–Н8, О1–О5) закрыть ме�
     .click();
   await expect(doc).toContainText('Доступ к закрытому месяцу');
   expect(await late('После закрытия', 100)).toBe(409);
+
+  // На чужом экране причина видна до нажатия: сделанную задачу закрытого месяца назад не вернуть.
+  await page.goto(`/app/tasks/all?task=${done}`);
+  const card = page.getByRole('dialog', { name: 'Собрать выписки' });
+  await expect(card.locator('[data-task-shut]')).toContainText('закрыт');
+  await page.goto('/app/ma/close');
+  await page.getByText('Закрытие № 1').first().click();
 
   // Владелец открывает один раздел — с причиной; запись проходит, а итоги показывают, что изменилось.
   await page.locator('[data-mac-access]').getByText('Операции «Учёта»').click();
@@ -111,4 +124,55 @@ test('(доработки 01.01.2027, Н1–Н8, О1–О5) закрыть ме�
   await page.locator('[data-mac-reason-ok]').click();
   await expect(close).toBeVisible();
   expect(await late('После открытия', 300)).toBe(201);
+});
+
+test('(доработки 01.01.2027, Н3) из документа закрытия: зарплата — раздел «Документы», календарь — вид «Месяц» нужного месяца', async ({
+  page,
+  baseURL,
+}) => {
+  const { send, read, month } = await firm(page, new URL(baseURL!).origin);
+  const { id } = await send('post', '/api/mgmt/pay/workers', {
+    name: 'Асанов Бакыт',
+    requisites: '',
+  });
+  const { stamp } = await read<{ stamp: string | null }>(`/api/mgmt/pay/people/${id}`);
+  await send('put', `/api/mgmt/pay/people/${id}/terms`, {
+    kind: 'td',
+    post: 'Курьер',
+    hired: `${month}-01`,
+    from: null,
+    rate: 1,
+    extraDeduction: 0,
+    noAvg: false,
+    methods: { salary: { v: 30_000 * SOM } },
+    trialUntil: null,
+    contractNumber: '',
+    contractDate: null,
+    hire: false,
+    seen: stamp,
+  });
+  const { categories } = await read<{ categories: { id: string }[] }>('/api/mgmt/recurring/form');
+  await send('post', '/api/mgmt/recurring', {
+    dir: 'out',
+    amount: 900 * SOM,
+    estimated: true,
+    categoryId: categories[0]!.id,
+    freq: 'once',
+    startDate: `${month}-15`,
+    name: 'Свет',
+  });
+
+  await page.goto('/app/ma/main');
+  await page.locator('[data-close-step]').click();
+  const doc = page.locator('[data-mac-doc]');
+  await doc.getByRole('button', { name: 'Открыть зарплату' }).click();
+  await expect(doc).toBeHidden();
+  await expect(page.locator('[data-pay-sub="docs"]')).toBeVisible();
+
+  // Документ уже есть — та же строка открывает его.
+  await page.goto('/app/ma/main');
+  await page.locator('[data-close-step]').click();
+  await doc.getByRole('button', { name: 'Открыть календарь' }).click();
+  await expect(page.locator('[data-mgmt-cal="m"]')).toBeVisible();
+  await expect(page.locator('[data-cal-plan]').getByText('Свет').first()).toBeVisible();
 });

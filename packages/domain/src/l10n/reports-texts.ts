@@ -390,6 +390,11 @@ export const REPORTS_TEXTS = {
     section: S,
   },
   'report.submit.done_many': { ru: 'Сданными отмечено: {n}', section: S },
+  'report.submit.skip_shut': { ru: 'месяц закрыт — не отмечено: {n}', section: S },
+  'report.submit.all_shut': {
+    ru: 'Месяц выбранных отчётов закрыт в «Учёте»: «Сдан» не ставится',
+    section: S,
+  },
   'report.submit.none': {
     ru: 'Среди выбранных нет отчётов, которые можно сдать',
     section: S,

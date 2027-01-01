@@ -25,6 +25,7 @@ import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
 import { useKpiRefresh } from './kpi-data';
 import { useKpiEntry } from './kpi-entry';
+import { useMonthShut, type MonthShut } from '../mgmt/close/month-shut';
 import { exCellOf, exKey, kxCell, type KxRef, numberCells, putCells } from './kpi-ex';
 import { monthGenName, monthName, monthShortName, numberText } from './kpi-format';
 import { defaultPeriod, PeriodBar, todayBishkek, type Period } from './kpi-period-bar';
@@ -48,7 +49,12 @@ const DEFAULT_SORT: ListSort = { key: 'cp', dir: 'asc' };
 const monthKey = (m: string) => `m${m}`;
 
 /** Ячейка строки «За период» за месяц `j` периода. */
-function periodRef(r: KpiPeriodRow, months: readonly string[], j: number): KxRef | null {
+function periodRef(
+  r: KpiPeriodRow,
+  months: readonly string[],
+  j: number,
+  shut: MonthShut,
+): KxRef | null {
   const month = months[j];
   if (!month) return null;
   return {
@@ -63,6 +69,7 @@ function periodRef(r: KpiPeriodRow, months: readonly string[], j: number): KxRef
     offSince: r.offSince,
     value: r.values[j] ?? null,
     editable: r.editable,
+    shut: shut('kpi', month),
   };
 }
 
@@ -98,6 +105,7 @@ function periodColumns(
   current: string,
   onCell: (row: KpiPeriodRow, month: string) => void,
   excel: boolean,
+  shut: MonthShut,
 ): GridColumn<KpiPeriodRow>[] {
   const off = (r: KpiPeriodRow) =>
     r.offSince ? t('kpi.off_since', { month: monthGenName(t, r.offSince) }) : '';
@@ -146,11 +154,11 @@ function periodColumns(
       },
       ...(excel
         ? {
-            td: (r: KpiPeriodRow) => kxCell(t, periodRef(r, months, j)!, current, true).props,
+            td: (r: KpiPeriodRow) => kxCell(t, periodRef(r, months, j, shut)!, current, true).props,
           }
         : {}),
       cell: (r) => {
-        if (excel) return kxCell(t, periodRef(r, months, j)!, current).content;
+        if (excel) return kxCell(t, periodRef(r, months, j, shut)!, current).content;
         const v = r.values[j] ?? null;
         const empty = v === null && r.needed[j] && m < current;
         return (
@@ -248,9 +256,10 @@ export function KpiPeriodTab() {
   const view = useViewSettings('kpi.period');
   // Вид «Таблица» — ввод как в Excel; в «Карточках» ячеек нет (прототип `kGridEx`).
   const excel = effectiveView(view.settings, phone) === 'table';
+  const shut = useMonthShut();
   const columns = useMemo(
-    () => periodColumns(t, months, current, (r, m) => void open(r.contractorId, m), excel),
-    [t, months, current, open, excel],
+    () => periodColumns(t, months, current, (r, m) => void open(r.contractorId, m), excel, shut),
+    [t, months, current, open, excel, shut],
   );
   const defaultVisible = useMemo(() => ['cp', 'ind', ...months.map(monthKey), ...TOTALS], [months]);
   const extra = useMemo(() => ({ from: period.from, to: period.to }), [period.from, period.to]);
@@ -282,7 +291,7 @@ export function KpiPeriodTab() {
   const at = (r: number, c: number): KxRef | null => {
     const [cid, ind, m] = (keys.current[r]?.[c] ?? '').split('|');
     const row = rowsById.get(`${cid}|${ind}`);
-    return row && m ? periodRef(row, months, months.indexOf(m)) : null;
+    return row && m ? periodRef(row, months, months.indexOf(m), shut) : null;
   };
   const save = async (changes: CellChange[]) => {
     client.setQueriesData<{ items: KpiPeriodRow[] }>({ queryKey: ['list', 'kpi.period'] }, (old) =>

@@ -166,6 +166,13 @@ describe('ячейки показателей', () => {
     expect(exCellOf(t, ref({ state: 'off', offSince: '2026-09' }), '2026-11').why).toBe(
       'Не ведётся с сентября 2026',
     );
+    // Месяц закрыт в «Учёте»: внесённое не меняется, пустое внести можно.
+    const shut = 'Октябрь закрыт';
+    expect(exCellOf(t, ref({ shut, value: 1_200 }), '2026-11')).toMatchObject({
+      ed: false,
+      why: shut,
+    });
+    expect(exCellOf(t, ref({ shut }), '2026-11').ed).toBe(true);
     expect(exCellOf(t, ref({ editable: false, value: 1_200 }), '2026-11')).toEqual({
       t: '12',
       n: 1_200,
