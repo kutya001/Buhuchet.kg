@@ -189,7 +189,11 @@ export function KpiCardTab({ contractorId }: { contractorId: string }) {
         data={data}
         onPast={() => setPast((p) => ({ n: (p?.n ?? 0) + 1, open: true }))}
       />
-      <PeriodBar value={shownPeriod} onChange={setPeriod} />
+      {/* Пока едет ответ, поля держат выбранное: от прежних данных вторая дата сбросила бы первую. */}
+      <PeriodBar
+        value={query.isPlaceholderData && period ? period : shownPeriod}
+        onChange={setPeriod}
+      />
       {rows.length === 0 ? (
         <EmptyState
           icon="gauge"

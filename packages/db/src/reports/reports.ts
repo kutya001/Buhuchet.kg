@@ -544,6 +544,8 @@ export async function createDueReports(
      * 19.12.2026, П6); нет — сегодня.
      */
     termStarts?: ReadonlyMap<string, IsoDate>;
+    /** Причина в истории отчёта, который уступает дату первой строке «По сроку в днях» (`freeTermStart`). */
+    termReplaced?: string;
   },
 ): Promise<number> {
   const { today } = options;
@@ -643,6 +645,7 @@ export async function createDueReports(
         // Первая строка — только при сохранении назначения или обслуживания, не задачей по расписанию.
         first: Boolean(options.contractorIds || options.assignmentIds),
         termStarts: options.termStarts,
+        replaced: options.termReplaced,
       })),
     );
   }
@@ -667,6 +670,7 @@ async function termLineValues(
     calendar: ProductionCalendar;
     first: boolean;
     termStarts?: ReadonlyMap<string, IsoDate>;
+    replaced?: string;
   },
 ): Promise<PgInsertValue<typeof reports>[]> {
   const lines = await tx
@@ -715,10 +719,64 @@ async function termLineValues(
     }
     if (!o.first || own.some((l) => OPEN_REPORT_STATUSES.has(l.status))) continue;
     const start = o.termStarts?.get(a.id) ?? o.today;
-    if (own.some((l) => l.start === start)) continue;
+    if (o.replaced) {
+      await freeTermStart(tx, a, start, o.replaced, o.termStarts?.has(a.id) ?? false);
+    } else if (own.some((l) => l.start === start)) continue;
     out.push(reportValues(rule, start, o.calendar, { ...base, termDays: rule.termDays }));
   }
   return out;
+}
+
+/**
+ * Освободить дату «Действует с» для первой строки «По сроку в днях»: у отчётов вида один ключ на дату начала
+ * (`reports_period_key`), и календарный отчёт за период с той же даты (патент за январь и «Действует с»
+ * 01.01) не дал бы строке появиться — без ошибки, `insertMissing` такие пропускает (docs/typical-mistakes.md
+ * № 184). Отчёт, с которым не работали, удаляется с записью в истории: его период закрывает новая строка.
+ * С движением, уточнённый или с изменённым вручную сроком — остаётся; дату тогда выбирают другую
+ * (`strict` — она задана в окне).
+ */
+// ОТКЛОНЕНИЕ: docs/deviations.md#О-253 — прототип оставляет обе строки.
+async function freeTermStart(
+  tx: Tx,
+  a: AssignmentRow,
+  start: IsoDate,
+  reason: string,
+  strict: boolean,
+): Promise<void> {
+  const taken = and(
+    eq(reports.contractorId, a.contractorId),
+    eq(reports.reportTypeCode, a.reportTypeCode),
+    eq(reports.periodStart, start),
+    isNull(reports.eventDate),
+    isNull(reports.placeId),
+    eq(reports.revision, 0),
+  );
+  // Блокировка раньше проверки движения — как при смене способа в `updateAssignment`.
+  const [row] = await tx.select({ id: reports.id }).from(reports).where(taken).for('update');
+  if (!row) return;
+  const gone = await tx
+    .delete(reports)
+    .where(
+      and(
+        eq(reports.id, row.id),
+        inArray(reports.status, ['todo', 'in_progress', 'not_required']),
+        eq(reports.superseded, false),
+        eq(reports.dueManual, false),
+        noMovementSql,
+      ),
+    )
+    .returning({ id: reports.id });
+  if (gone.length === 0) {
+    if (strict) throw new TermLineExistsError(row.id);
+    return;
+  }
+  await writeHistory(tx, {
+    entity: 'report',
+    entityId: row.id,
+    action: 'delete',
+    reason,
+    contractorId: a.contractorId,
+  });
 }
 
 /** Отчёт, которого ещё нет, — прогноз календаря (прототип v172 `calForecast`). */
@@ -1944,6 +2002,7 @@ async function applyAssignment(
     assignmentIds: [a.id],
     calendar,
     termStarts: context.termStart ? new Map([[a.id, context.termStart]]) : undefined,
+    termReplaced: context.texts.ownRuleChanged,
   });
   if (!context.matrix) effect.past = await past();
   return effect;
