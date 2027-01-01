@@ -86,7 +86,8 @@ export const exportMethods: readonly PayMethod[] = [
             r.net,
             r.advance,
             r.due,
-            r.paid - r.advance,
+            // «Аванс» включает удержанное, поэтому выплаченное — отдельно (прототип `maGot(…, 'pay')`).
+            book.balances.paid(r.personId, s.month, 'pay'),
             r.left,
             raw.get(r.personId)?.firm ?? 0,
             raw.get(r.personId)?.top ?? 0,

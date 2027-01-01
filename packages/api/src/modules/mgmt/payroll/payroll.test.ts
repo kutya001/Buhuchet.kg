@@ -5,6 +5,7 @@ import {
   ListValues,
   PayCreated,
   PayGridPage,
+  PayHistoryItems,
   PayHow,
   PayListView,
   PayOptions,
@@ -45,6 +46,7 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
   let own: string;
   let ownerB: string;
   let accId: string;
+  let accUserId: string;
   let seniorId: string;
   let workerId: string;
 
@@ -68,7 +70,15 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     f.t.admin.db
       .update(schema.orgSettings)
       .set({
-        features: { files: true, taxpay: true, accounts: true, finops: true, fee: true, mgmt },
+        features: {
+          files: true,
+          taxpay: true,
+          accounts: true,
+          finops: true,
+          fee: true,
+          telegram: true,
+          mgmt,
+        },
       })
       .where(eq(schema.orgSettings.orgId, orgId));
   const termsBody = (o: Record<string, unknown> = {}) => ({
@@ -115,6 +125,12 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
   };
   const sheetText = async (res: Response) =>
     Object.values(unzipTexts(new Uint8Array(await res.arrayBuffer()))).join('');
+  /** Сообщения «листок готов» в очереди Telegram. */
+  const slipsSent = () =>
+    f.t.admin.db
+      .select()
+      .from(schema.telegramOutbox)
+      .where(eq(schema.telegramOutbox.kind, 'ma_slip'));
   const bells = (event: string) =>
     f.t.admin.db
       .select()
@@ -150,6 +166,14 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
       )[0]!.id;
     accId = await employee('acc-a');
     seniorId = await employee('senior-a');
+    const [accUser] = await f.t.admin.db
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.login, 'acc-a'));
+    accUserId = accUser!.id;
+    await f.t.admin.db
+      .insert(schema.telegramLinks)
+      .values({ userId: accUserId, orgId: f.a.orgId, chatId: 7001 });
     await ok(await call('PUT', `/people/${accId}/terms`, owner, termsBody()), PayTermsOk);
     await ok(
       await call(
@@ -375,6 +399,11 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     const notices = await bells('ma_slip');
     expect(notices.length).toBe(2);
     for (const n of notices) expect(n.text).not.toMatch(/\d{2}[\s\u00a0]?\d{3}|сом/);
+    // В Telegram — только тому, у кого он подключён, и тоже без суммы.
+    const sent = await slipsSent();
+    expect(sent.map((m) => [m.userId, m.chatId])).toEqual([[accUserId, 7001]]);
+    expect(sent[0]!.text).toContain('август 2026');
+    expect(sent[0]!.text).not.toMatch(/\d{2}[\s\u00a0]?\d{3}|сом/);
   });
 
   it('ведомость: выплата, повтор запроса платит один раз, «Excel для банка», отмена', async () => {
@@ -493,6 +522,7 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     expect((await get('/my/slips/2026-08', PayHow, own)).gross).toBe(before.gross + som(5_000));
     const fixed = (await bells('ma_slip')).filter((n) => n.text.includes('исправлен'));
     expect(fixed.map((n) => n.text)).toEqual(['Расчётный листок за август 2026 исправлен']);
+    expect(await slipsSent()).toHaveLength(1);
   });
 
   it('таблицы: фильтр, «Найти», значения, Excel с дополнительной колонкой; неизвестная колонка — 400', async () => {
@@ -521,6 +551,26 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
 
   it('чужая организация: ни людей, ни документов, ни ведомостей', async () => {
     const sheet = (await sheetOf('2026-08')).id;
+    const first = async (g: string) =>
+      (await get(`/grids/${g}?limit=50`, PayGridPage)).items[0]!.id;
+    const [list, out] = [await first('pls'), await first('outs')];
+    for (const p of [`/sheets/${sheet}`, `/lists/${list}`, `/outs/${out}`]) {
+      expect((await call('GET', p)).status, p).toBe(401);
+      expect((await call('GET', p, none)).status, p).toBe(403);
+      expect((await call('GET', p, viewer)).status, p).toBe(200);
+      expect((await call('GET', p, ownerB)).status, p).toBe(404);
+    }
+    // История зарплаты: своя — видящему зарплату, чужая организация получает пустой список.
+    for (const p of [
+      `/history/pay_sheet/${sheet}`,
+      `/history/pay_list/${list}`,
+      `/history/pay_terms/${accId}`,
+    ]) {
+      expect((await call('GET', p)).status, p).toBe(401);
+      expect((await call('GET', p, none)).status, p).toBe(403);
+      expect((await get(p, PayHistoryItems, viewer)).items.length, p).toBeGreaterThan(0);
+      expect((await get(p, PayHistoryItems, ownerB)).items, p).toEqual([]);
+    }
     for (const p of [
       `/sheets/${sheet}`,
       `/people/${accId}`,

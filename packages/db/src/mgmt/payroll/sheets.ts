@@ -413,6 +413,7 @@ export async function cancelPayFix(
   const book = await openPayroll(tx, ctx);
   const s = sheetBy(book, id, version);
   if (!s.fix) throw new PayrollError('pay_fix_missing', 409);
+  await assertPayDate(tx, book, dateOfMonth(s.month));
   await saveSheetRows(tx, book, id, 'fix', []);
   await tx
     .update(paySheets)

@@ -37,8 +37,10 @@ import {
   payTaxesQuery,
   payWithholdQuery,
 } from './data';
+import { firmFormQuery } from '../money-data';
+import { lackText } from '../ops/expense-windows';
 import { ExportButton, Head, useMenu } from './doc-windows';
-import { DoneFooter } from './how';
+import { DoneFooter, HistoryBox } from './how';
 import {
   BlockEmpty,
   Dot,
@@ -259,16 +261,28 @@ function ListOpen({ open, onClose, l }: WindowProps & { l: PayListView }) {
     const now = await client.fetchQuery(payListQuery(l.id));
     const rows = marked.map((r) => ({ personId: r.personId, amount: amountOf(r) }));
     const account = now.accounts.find((a) => a.key === now.account)?.label ?? '';
+    // Остатки счетов видит тот, кто ведёт деньги фирмы; без этого права предупреждения нет.
+    const firm = await client.fetchQuery({ ...firmFormQuery, retry: false }).catch(() => null);
+    const lack = firm && lackText(t, firm.accounts, now.account, toPay);
     win.open({
       w: 'ask',
       title: t('pay.w.pay_ask', { sum: som(toPay) }),
-      text: t('pay.w.pay_text', {
-        what: t(`pay.out.${now.kind}`),
-        month: monthText(now.month),
-        n: rows.length,
-        account,
-        date: formatDateRu(now.paidOn),
-      }),
+      text: (
+        <>
+          {t('pay.w.pay_text', {
+            what: t(`pay.out.${now.kind}`),
+            month: monthText(now.month),
+            n: rows.length,
+            account,
+            date: formatDateRu(now.paidOn),
+          })}
+          {lack ? (
+            <span data-pay-lack="" className="mt-2 block">
+              {lack}
+            </span>
+          ) : null}
+        </>
+      ),
       ok: t('pay.w.pay'),
       run: async () => {
         const res = await form.save(
@@ -596,32 +610,35 @@ export function OutWindow({ open, onClose, id }: WindowProps & { id: string }) {
     >
       <Gate query={query}>
         {(x) => (
-          <Box>
-            <KeyValues
-              items={[
-                { id: 'sum', label: t('pay.c.sum'), value: <b>{som(x.sum)}</b> },
-                { id: 'date', label: t('pay.c.date'), value: formatDateRu(x.date) },
-                { id: 'account', label: t('pay.c.account'), value: x.account },
-                ...(x.list
-                  ? [
-                      {
-                        id: 'list',
-                        label: t('pay.c.list'),
-                        value: (
-                          <button
-                            type="button"
-                            className={linkButtonClass()}
-                            onClick={() => win.open({ w: 'list', id: x.list!.id })}
-                          >
-                            {`№ ${x.list.no}`}
-                          </button>
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          </Box>
+          <>
+            <Box>
+              <KeyValues
+                items={[
+                  { id: 'sum', label: t('pay.c.sum'), value: <b>{som(x.sum)}</b> },
+                  { id: 'date', label: t('pay.c.date'), value: formatDateRu(x.date) },
+                  { id: 'account', label: t('pay.c.account'), value: x.account },
+                  ...(x.list
+                    ? [
+                        {
+                          id: 'list',
+                          label: t('pay.c.list'),
+                          value: (
+                            <button
+                              type="button"
+                              className={linkButtonClass()}
+                              onClick={() => win.open({ w: 'list', id: x.list!.id })}
+                            >
+                              {`№ ${x.list.no}`}
+                            </button>
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+              />
+            </Box>
+            {x.list ? <HistoryBox entity="pay_list" id={x.list.id} /> : null}
+          </>
         )}
       </Gate>
     </Modal>
