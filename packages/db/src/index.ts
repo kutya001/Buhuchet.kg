@@ -158,10 +158,11 @@ export * from './mgmt/extra-columns';
 export * from './finance/op-move';
 export * from './projects/projects';
 export * from './projects/project-payments';
-export * from './mgmt/extra-columns';
 export * from './mgmt/responsible';
 export * from './mgmt/money';
 export * from './mgmt/payroll';
+// У денег и зарплаты функции с одним именем: снаружи нужна та, что у денег (вид счёта и текст отказа).
+export { payAccountOf } from './mgmt/money';
 export * from './mgmt/closing';
 export * from './mgmt/reports';
 export * from './kpi/kpi';
