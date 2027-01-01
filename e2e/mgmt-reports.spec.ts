@@ -131,6 +131,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
   test('«Повторять в календаре»: расход стал первым разом, следующий месяц — в календаре, оплата — за месяц срока', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     const { api, origin } = await firm(page, baseURL!);
     const today = bishkekToday();
@@ -152,9 +153,8 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
 
     await page.goto('/app/ma/ops');
     await page
-      .locator('[data-ma-ops]')
-      .getByText(/Интернет офиса/)
-      .first()
+      .locator(isMobile ? '[data-ma-op]' : '[data-grid] [data-id]')
+      .filter({ hasText: 'Интернет офиса' })
       .click();
     await page.locator('[data-ma-repeat]').click();
     const win = page.getByRole('dialog', { name: 'Повторять в календаре' });
