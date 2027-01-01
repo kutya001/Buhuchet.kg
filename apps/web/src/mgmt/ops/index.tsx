@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { usePresetFilters } from '../../lists/preset';
 import { useShell } from '../../shell/context';
 import { SetupNote } from '../setup/setup-note';
@@ -18,8 +18,10 @@ export function MgmtOps() {
     else if (id === 'expense') windows.choose('out');
     else if (id === 'transfer') windows.move('tr');
   });
+  const started = useRef<typeof request>(null);
   useEffect(() => {
-    if (!request) return;
+    if (!request || started.current === request) return;
+    started.current = request;
     start(request.actionId);
     clearAddRequest();
   }, [request, clearAddRequest]);

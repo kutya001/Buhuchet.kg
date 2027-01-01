@@ -1,0 +1,275 @@
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
+import { dialogOf, post, read, som, today } from './everyday';
+import { newOrgOwner } from './helpers';
+import { newContractor } from './reports';
+
+// «Управленческий учёт», деньги фирмы (ТЗ «Доработки 01.01.2027», П1–П4, П14, П15, И1, К2; прототип v229):
+// включение и настройка по шагам, расход, счёт поставщика частями, перевод и сверка, «Куда поступили» и
+// бонус со счёта. Остатки и итоги общие на всю организацию — у каждого теста своя организация.
+
+type Policy = { version: number; features: Record<string, boolean> };
+type Main = { money: number; accounts: { key: string; balance: number }[] };
+
+const yesterday = () => new Date(Date.now() + 6 * 3600_000 - 86_400_000).toISOString().slice(0, 10);
+const mainOf = (api: APIRequestContext) => read<Main>(api, '/api/mgmt/money/main');
+
+/** Своя организация с включённым учётом и наличными на начало. */
+async function firm(page: Page, baseURL: string | undefined, cash: number) {
+  const origin = new URL(baseURL!).origin;
+  const api = page.request;
+  await newOrgOwner(api, origin);
+  const policy = await read<Policy>(api, '/api/org/policy');
+  const on = await api.patch('/api/org/policy', {
+    headers: { origin },
+    data: { version: policy.version, features: { ...policy.features, finops: true, mgmt: true } },
+  });
+  expect(on.status(), await on.text()).toBe(200);
+  const s = await read<{ version: number }>(api, '/api/mgmt/money/settings');
+  const set = await api.put('/api/mgmt/money/settings', {
+    headers: { origin },
+    data: { version: s.version, openings: [{ account: 'cash', opening: som(cash) }] },
+  });
+  expect(set.status(), await set.text()).toBe(200);
+  return origin;
+}
+
+const field = (win: Locator, name: string) => win.locator(`[data-ma-field="${name}"]`);
+
+/** «+ Добавить» → пункт на вкладке «Операции». */
+async function add(page: Page, item: string) {
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Добавить' })
+    .getByRole('menuitem', { name: new RegExp(`^${item}`) })
+    .click();
+}
+
+/** Строка операции со своим текстом: на ПК — строка таблицы, на телефоне — строка списка. */
+const opRow = (page: Page, isMobile: boolean, text: string) =>
+  (isMobile ? page.locator('[data-ma-op]') : page.locator('[data-grid] [data-id]')).filter({
+    hasText: text,
+  });
+
+test.describe('«Учёт»: деньги фирмы', () => {
+  test('(П14, П15) включение: окно выбора → семь шагов, каждый сохраняется, → модуль открыт с остатками и правами роли', async ({
+    page,
+    baseURL,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await newOrgOwner(page.request, origin);
+    await page.goto('/app/org/policy');
+    await page.locator('[data-ma-pre]').click();
+    const pre = await dialogOf(page, 'Управленческий учёт');
+    await expect(pre).toContainText('Настройка занимает около 10 минут');
+    await pre.locator('[data-ma-pre-on]').click();
+    const on = await dialogOf(page, 'Управленческий учёт включён');
+    await on.getByRole('button', { name: /Настроить по шагам/ }).click();
+
+    const step = (name: string) => page.getByRole('dialog', { name });
+    const next = async (name: string) => {
+      const win = step(name);
+      await expect(win).toBeVisible();
+      await win.locator('[data-ma-wiz-next]').click();
+    };
+    await next('С какой даты вести учёт');
+    await field(step('Счета и касса'), 'cash').fill('50 000');
+    await next('Счета и касса');
+    const methods = step('За что платите сотрудникам');
+    await methods.locator('[data-ma-method-on="fee"] input').check();
+    await field(methods, 'met-fee').fill('150');
+    await methods.locator('[data-ma-wiz-next]').click();
+    await expect(methods).toContainText('Не больше 100 %');
+    await field(methods, 'met-fee').fill('12,5');
+    await methods.locator('[data-ma-wiz-later]').click();
+    await expect(methods).toBeHidden();
+
+    // Вышли на третьем шаге: введённое сохранилось, продолжаем с него же.
+    const box = page.locator('[data-ma-policy]');
+    await expect(box).toContainText('Процент от оплат за обслуживание');
+    await box.getByRole('button', { name: 'Продолжить по шагам: осталось 5' }).click();
+    await expect(field(methods, 'met-fee')).toHaveValue('12,5');
+    await next('За что платите сотрудникам');
+    await next('Сотрудники и стажёры');
+    const who = step('Кто что видит');
+    await who.locator('[data-ma-role-right="Бухгалтер|maView"] input').check();
+    await next('Кто что видит');
+    await next('Повторяющиеся платежи');
+    await step('Проверка: пробный расчёт')
+      .getByRole('button', { name: 'Готово, открыть модуль' })
+      .click();
+    await expect(page).toHaveURL(/\/app\/ma\/main$/);
+    await expect(page.locator('[data-ma-acc="cash"]')).toContainText('50 000,00');
+    await expect(page.locator('[data-ma-setup]')).toHaveCount(0);
+
+    const roles = await read<{ items: { id: string; name: string }[] }>(
+      page.request,
+      '/api/roles?size=all',
+    );
+    const acc = roles.items.find((r) => r.name === 'Бухгалтер')!;
+    const role = await read<{ permissions: string[] }>(page.request, `/api/roles/${acc.id}`);
+    expect(role.permissions).toContain('maView');
+    expect(role.permissions).not.toContain('payView');
+  });
+
+  test('(П2, И1) расход 35 000 из кассы: остаток меньше на 35 000, операция в списке и в столбике месяца; удаление с причиной возвращает остаток', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    await firm(page, baseURL, 100_000);
+    await page.goto('/app/ma/ops');
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="exp"]').click();
+    const win = await dialogOf(page, 'Расход');
+    await win.locator('[data-ma-ok]').click();
+    await expect(win).toContainText('Введите сумму');
+    await field(win, 'sum').fill('35 000');
+    await field(win, 'cat').selectOption({ label: 'Аренда' });
+    await field(win, 'acc').selectOption('cash');
+    await field(win, 'note').fill('Офис за месяц');
+    await win.locator('[data-ma-ok]').click();
+    await expect(win).toBeHidden();
+    const row = opRow(page, isMobile, 'Офис за месяц');
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText('35 000,00');
+    expect(await mainOf(page.request)).toMatchObject({ money: som(65_000) });
+
+    await page.goto('/app/ma/main');
+    await expect(page.locator('[data-ma-acc="cash"]')).toContainText('65 000,00');
+    await page.locator('[data-bar-month]').last().click();
+    await expect(page).toHaveURL(/\/app\/ma\/ops/);
+    await row.click();
+    const card = await dialogOf(page, /^Аренда/);
+    await expect(card).toContainText('Оплачен');
+    await card.locator('[data-ma-del]').click();
+    const why = page.getByRole('dialog').filter({ has: page.locator('[data-ma-field="why"]') });
+    await field(why, 'why').fill('Записан дважды');
+    await why.locator('[data-ma-ok]').click();
+    await expect(why).toBeHidden();
+    await expect(row).toHaveCount(0);
+    expect(await mainOf(page.request)).toMatchObject({ money: som(100_000) });
+  });
+
+  test('(П3) счёт поставщика «ещё не оплачен» просрочен и стоит долгом; оплата части — «Оплачен частично», в следующем окне — остаток', async ({
+    page,
+    baseURL,
+  }) => {
+    await firm(page, baseURL, 50_000);
+    await page.goto('/app/ma/ops');
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="exp"]').click();
+    const win = await dialogOf(page, 'Расход');
+    await win.locator('[data-ma-unpaid] input').check();
+    await field(win, 'sum').fill('12 000');
+    await field(win, 'cat').selectOption({ label: 'Прочее' });
+    await field(win, 'sup').selectOption({ label: '+ Новый поставщик' });
+    await field(win, 'supname').fill('ИП Ремонтов');
+    await field(win, 'due').fill(yesterday());
+    await win.locator('[data-ma-ok]').click();
+    await expect(win).toBeHidden();
+
+    await page.goto('/app/ma/dict');
+    const supplier = page.locator('[data-grid] [data-id]').filter({ hasText: 'ИП Ремонтов' });
+    await expect(supplier).toContainText('12 000,00');
+    await supplier.click();
+    const card = await dialogOf(page, 'ИП Ремонтов');
+    const bill = card.getByRole('row').filter({ hasText: 'Прочее' });
+    await expect(bill).toContainText('Просрочен');
+    await bill.click();
+    const expense = await dialogOf(page, /^Прочее/);
+    await expense.locator('[data-ma-pay]').click();
+    const pay = page.getByRole('dialog').filter({ has: page.locator('[data-ma-ok]') });
+    await expect(field(pay, 'sum')).toHaveValue(/12\s000/);
+    await field(pay, 'sum').fill('5 000');
+    await field(pay, 'acc').selectOption('cash');
+    await pay.locator('[data-ma-ok]').click();
+    await expect(pay).toBeHidden();
+    await expect(expense).toContainText('Оплачен частично');
+    await expense.locator('[data-ma-pay]').click();
+    await expect(field(pay, 'sum')).toHaveValue(/^7\s000/);
+    expect(await mainOf(page.request)).toMatchObject({ money: som(45_000) });
+  });
+
+  test('(П2, П4) перевод с комиссией — одна строка «откуда → куда», «Сверить»: сошлось и разница', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    await firm(page, baseURL, 10_000);
+    await page.goto('/app/ma/ops');
+    await add(page, 'Перевод');
+    const win = await dialogOf(page, /Перевод/);
+    await field(win, 'acc').selectOption('cash');
+    await field(win, 'to').selectOption('owner');
+    await field(win, 'sum').fill('3 000');
+    await field(win, 'fee').fill('20');
+    await field(win, 'note').fill('На закупку');
+    await win.locator('[data-ma-ok]').click();
+    await expect(win).toBeHidden();
+    await expect(opRow(page, isMobile, 'На закупку')).toHaveCount(1);
+    const main = await mainOf(page.request);
+    expect(main.money).toBe(som(9980));
+    expect(main.accounts.find((a) => a.key === 'owner')!.balance).toBe(som(3000));
+
+    await page.goto('/app/ma/main');
+    await page.locator('[data-ma-acc="owner"]').click();
+    const acc = await dialogOf(page, 'У владельца');
+    await expect(acc).toContainText('Наличные → У владельца');
+    const check = async (bank: string) => {
+      await acc.locator('[data-ma-rec]').click();
+      const rec = page.getByRole('dialog').filter({ has: page.locator('[data-ma-field="bank"]') });
+      await field(rec, 'bank').fill(bank);
+      await rec.locator('[data-ma-ok]').click();
+      await expect(rec).toBeHidden();
+    };
+    await check('3 000');
+    await expect(acc).toContainText('всё сошлось');
+    await check('2 900');
+    await expect(acc).toContainText(/разница −100\s/);
+  });
+
+  test('(П2, 7) «Куда поступили» в оплате услуги и «С какого счёта выдали» у бонуса: деньги на выбранном счёте, расход «Бонусы сотрудникам»', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await firm(page, baseURL, 20_000);
+    const api = page.request;
+    const staff = await read<{ items: { id: string }[] }>(api, '/api/staff?size=all');
+    const employeeId = staff.items[0]!.id;
+    const cp = await newContractor(api, origin, {
+      name: 'ОсОО «Оплата на счёт»',
+      tariff: false,
+      responsible: employeeId,
+    });
+    const service = await post(api, origin, '/api/one-off-services', {
+      contractorId: cp.id,
+      name: 'Восстановление учёта',
+      date: today(),
+      amount: som(9000),
+      performerId: null,
+      bonuses: [{ employeeId, amount: som(5000) }],
+    });
+    await page.goto('/app/ma/ops');
+    await add(page, 'Приход');
+    await (await dialogOf(page, 'Приход: что это?')).locator('[data-ma-go="svc"]').click();
+    await page.locator(`[data-ma-pick="svc"] [data-ma-go="${service.id}"]`).click();
+    const pay = page.getByRole('dialog').filter({ has: page.locator('[data-svc-pay]') });
+    await pay.locator('[data-pay-account]').selectOption('owner');
+    await pay.locator('[data-svc-ok]').click();
+    await expect(pay).toBeHidden();
+    await expect(opRow(page, isMobile, 'Восстановление учёта')).toContainText('9 000,00');
+    expect((await mainOf(api)).accounts.find((a) => a.key === 'owner')!.balance).toBe(som(9000));
+
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="bon"]').click();
+    await page.locator(`[data-ma-pick="bon"] [data-ma-go="${employeeId}"]`).click();
+    const out = page.getByRole('dialog').filter({ has: page.locator('[data-bonus-out-dialog]') });
+    await out.locator('[data-pay-account]').selectOption('cash');
+    await out.getByLabel(/Основание/).fill('Выдано с зарплатой');
+    await out.locator('[data-bonus-out-ok]').click();
+    await expect(out).toBeHidden();
+    await expect(opRow(page, isMobile, 'Бонусы сотрудникам')).toContainText('5 000,00');
+    expect((await mainOf(api)).accounts.find((a) => a.key === 'cash')!.balance).toBe(som(15_000));
+  });
+});
