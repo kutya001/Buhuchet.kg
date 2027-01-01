@@ -110,23 +110,43 @@ export function payHold(
   rates: PayRates,
   o: PayHoldOptions = {},
 ): PayHold {
-  const sick = o.sick ?? 0;
-  if (payFree(kind))
-    return { avg: null, base: 0, soc: 0, tax: 0, net: gross, firm: 0, top: 0, cost: gross };
-  const pay = gross - sick;
+  const none = {
+    wage: 0,
+    wageForTax: false,
+    deduction: 0,
+    base: 0,
+    soc: 0,
+    tax: 0,
+    firm: 0,
+    top: 0,
+  };
+  if (payFree(kind)) return { ...none, net: gross, cost: gross };
+  const pay = gross - (o.sick ?? 0);
+  const deduction = payDeduction(kind, o);
+  if (pay <= 0) return { ...none, deduction, net: gross, cost: gross };
   const capped = (n: Tyiyn) => (rates.cap === null ? n : Math.min(n, rates.cap));
-  const wage = payRound(rates.avgWage * Math.min(1, o.rate || 1) * Math.min(1, o.share ?? 1));
+  const wage = payRound(rates.avgWage * (o.rate || 1) * Math.min(1, o.share ?? 1));
   const soc = payRound(capped(pay) * rates.emp);
-  const firm = pay > 0 ? payRound(capped(Math.max(pay, wage)) * rates.firm) : 0;
-  const base = Math.max(0, pay - soc - payDeduction(kind, o));
+  const firm = payRound(capped(Math.max(pay, wage)) * rates.firm);
+  const base = Math.max(0, pay - soc - deduction);
   const tax = payRound(base * PAY_INCOME_TAX);
-  const avg = kind === 'sov' || o.noAvg ? null : wage;
+  const wageForTax = kind !== 'sov' && !o.noAvg && wage > 0;
   const was = o.before ?? { avg: 0, base: 0, top: 0 };
-  const top =
-    avg === null || pay <= 0
-      ? 0
-      : Math.max(0, payRound((was.avg + avg - was.base - base) * PAY_INCOME_TAX) - was.top);
-  return { avg, base, soc, tax, net: gross - soc - tax, firm, top, cost: gross + firm + top };
+  const top = wageForTax
+    ? Math.max(0, payRound((was.avg + wage - was.base - base) * PAY_INCOME_TAX) - was.top)
+    : 0;
+  return {
+    wage,
+    wageForTax,
+    deduction,
+    base,
+    soc,
+    tax,
+    net: gross - soc - tax,
+    firm,
+    top,
+    cost: gross + firm + top,
+  };
 }
 
 /** Оклад «на руки» → начисленный (прототип `maGrossUp`). */

@@ -19,7 +19,9 @@ describe('взносы, налог и доплата («Правила v229, ч�
   it('стажёр и ИП: без удержаний и взносов', () => {
     for (const kind of ['st', 'ip'] as const)
       expect(payHold(21_000_00, kind, R)).toEqual({
-        avg: null,
+        wage: 0,
+        wageForTax: false,
+        deduction: 0,
         base: 0,
         soc: 0,
         tax: 0,
@@ -32,7 +34,7 @@ describe('взносы, налог и доплата («Правила v229, ч�
 
   it('совместитель: вычета 1 000 и доплаты нет, взнос фирмы — со средней по доле ставки', () => {
     expect(payHold(12_000_00, 'sov', R, { rate: 0.5 })).toMatchObject({
-      avg: null,
+      wageForTax: false,
       base: 10_800_00,
       tax: 1_080_00,
       firm: 611_48,
@@ -42,7 +44,7 @@ describe('взносы, налог и доплата («Правила v229, ч�
 
   it('«средняя не применяется» убирает доплату, но не границу взноса фирмы', () => {
     expect(payHold(30_000_00, 'td', R, { noAvg: true })).toMatchObject({
-      avg: null,
+      wageForTax: false,
       top: 0,
       firm: 1_222_97,
     });
@@ -59,7 +61,7 @@ describe('взносы, налог и доплата («Правила v229, ч�
   it('больничный — вне налога и взносов, но в сумме на руки и в стоимости', () => {
     const h = payHold(32_000_00, 'td', R, { sick: 2_000_00, share: 0.5 });
     expect(h).toMatchObject({ soc: 3_000_00, base: 26_000_00, tax: 2_600_00, net: 26_400_00 });
-    expect(h.avg).toBe(27_177_00);
+    expect(h.wage).toBe(27_177_00);
     expect(h.top).toBe(117_70);
     expect(h.cost).toBe(32_000_00 + h.firm + h.top);
   });
@@ -75,7 +77,7 @@ describe('взносы, налог и доплата («Правила v229, ч�
 
   it('доплата — нарастающим итогом с начала года; меньше нуля не бывает', () => {
     const jan = payHold(50_000_00, 'td', R);
-    const before = { avg: jan.avg!, base: jan.base, top: jan.top };
+    const before = { avg: jan.wage, base: jan.base, top: jan.top };
     // Февраль 70 000: база 62 000 выше средней, итог года меньше уже доплаченного — 0, не минус.
     const feb = payHold(70_000_00, 'td', R, { before });
     expect(feb.top).toBe(0);
@@ -92,10 +94,6 @@ describe('взносы, налог и доплата («Правила v229, ч�
     const h = payHold(1_000_000_00, 'td', R);
     expect(h.soc).toBe(84_986_00);
     expect(h.firm).toBe(19_121_85);
-  });
-
-  it('ставка больше полной среднюю не увеличивает', () => {
-    expect(payHold(50_000_00, 'td', R, { rate: 1.5 }).avg).toBe(R.avgWage);
   });
 });
 

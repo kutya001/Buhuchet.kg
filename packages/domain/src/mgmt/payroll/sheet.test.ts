@@ -24,7 +24,9 @@ const row = (net: number, extra: Partial<PayRow> = {}): PayRow => ({
   lines: [],
   gross: net,
   sick: 0,
-  avg: null,
+  wage: 0,
+  wageForTax: false,
+  deduction: 0,
   base: 0,
   soc: 0,
   tax: 0,
@@ -33,7 +35,6 @@ const row = (net: number, extra: Partial<PayRow> = {}): PayRow => ({
   top: 0,
   cost: net,
   reports: [],
-  extraDeduction: 0,
   noContract: false,
   ...extra,
 });

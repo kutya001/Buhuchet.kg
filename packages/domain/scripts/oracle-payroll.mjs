@@ -1,4 +1,4 @@
-// Эталон зарплаты фирмы (прототип modules/mgmt-core.js: maCalc, maHold, maCarry, maLeft, maPayTax, maEmpBal,
+// Эталон зарплаты фирмы (прототип modules/mgmt-core.js: maCalc, maHold, maTopPrev, maLeft, maOver, maPayTax, maEmpBal,
 // mgmt-time.js: maTabSum). Функции прототипа зависят от всего приложения, поэтому считает сама страница
 // (скилл prototype-oracle, способ 2). «Входы» каждого случая пишутся полями продукта, суммы — тыйынами.
 // Запуск: node packages/domain/scripts/oracle-payroll.mjs [путь к HTML прототипа]; без пути — собирает
@@ -40,7 +40,7 @@ try {
           k === 'fee' ? { v: x.v } : { v: t(x.v), ...(x.net ? { net: true } : {}) },
         ]),
       );
-    const person = (p) => {
+    const person = (p, m) => {
       const hours = {};
       for (const [m, E] of Object.entries(MA.tabs))
         for (const [d, h] of Object.entries(E[p.id] || {})) hours[`${m}-${d.padStart(2, '0')}`] = h;
@@ -58,6 +58,7 @@ try {
           methods: met(x.met),
           trialUntil: x.till || null,
           hasContract: !!x.ctr,
+          noAvg: !!x.noAvg,
         })),
         absences: MA.abs
           .filter((a) => a.emp === p.id && !a.del)
@@ -83,8 +84,9 @@ try {
         approvedGross: Object.fromEntries(
           MA.sheets
             .filter((s) => s.st === 'ok' && s.rows.some((r) => r.emp === p.id))
-            .map((s) => [s.m, t(s.rows.find((r) => r.emp === p.id).gross)]),
+            .map((s) => [s.m, ((r) => t(r.gross) - t(r.sick))(s.rows.find((r) => r.emp === p.id))]),
         ),
+        yearBefore: ((x) => ({ avg: t(x.ta), base: t(x.tb), top: t(x.top) }))(maTopPrev(p.id, m)),
       };
     };
     const row = (r) => ({
@@ -94,6 +96,9 @@ try {
       ...Object.fromEntries(
         ['gross', 'soc', 'tax', 'net', 'firm', 'top', 'cost'].map((k) => [k, t(r[k])]),
       ),
+      wage: t(r.av),
+      deduction: t(r.dd),
+      sick: t(r.sick),
       reports: r.reps.map((x) => ({ reportId: x.r, value: t(x.v), back: !!x.back })),
       noContract: !!r.bad,
     });
@@ -110,7 +115,7 @@ try {
         },
         people: maPeople()
           .filter((p) => maTermsOf(p.id).length)
-          .map(person),
+          .map((p) => person(p, m)),
         config: { off: maCfg(m).off || [], met: maCfg(m).met || {} },
         responsible: CPS.map((c) => [
           String(c.id),
@@ -184,21 +189,20 @@ try {
     MA.met.rep.by = { [REPORTS.find((r) => r.status === 'Сдан' && maSubDay(r) >= N).t]: 777 };
     add('Оклад на руки, половина ставки, вычет, ИП, своя сумма за вид отчёта', M);
     Object.assign(term('e2'), { met: { salary: { v: 900000 } } });
-    add('Предельная база', M);
+    Object.assign(term('e3'), { noAvg: 1 });
+    add('Предельная база, средняя не применяется', M);
     add('Предельная база, предел прошлого месяца', N);
 
     reset();
     const cps = CPS.filter((c) => !noSvc(c) && inService(c, M));
-    cps
-      .slice(0, 6)
-      .forEach((c, i) =>
-        MA.resp.push({
-          cp: c.id,
-          from: `2026-12-${10 + i}`,
-          emp: ['e5', 'e3'][i % 2],
-          was: c.resp,
-        }),
-      );
+    cps.slice(0, 6).forEach((c, i) =>
+      MA.resp.push({
+        cp: c.id,
+        from: `2026-12-${10 + i}`,
+        emp: ['e5', 'e3'][i % 2],
+        was: c.resp,
+      }),
+    );
     MA.fired.e5 = { date: '2026-12-18', days: 7 };
     Object.assign(term('e3'), { hired: '2026-12-03' });
     MA.prems.push(
@@ -226,6 +230,21 @@ try {
     maSheet(M).cfg = { off: ['e5'], met: { e3: ['fee'], e4: ['prem'] } };
     add('Настройка документа', M);
 
+    reset();
+    maSheet(N).rows = maBuild(N);
+    Object.assign(term('e3'), { hired: '2026-12-21' });
+    MA.fired.e4 = { date: '2026-12-10', days: 0 };
+    MA.abs.push({
+      id: 'ab9',
+      emp: 'e2',
+      kind: 'sick',
+      from: '2026-12-01',
+      to: '2026-12-31',
+      sum: 5000,
+    });
+    MA.vac.e2 = { left: 0, avg: 0 };
+    add('Доплата с начала года, договор меньше 15 дней, весь месяц на больничном', M);
+
     // Остатки, налог и взносы — на двух утверждённых документах с лишним авансом.
     reset();
     maCalcSave(M);
@@ -249,6 +268,14 @@ try {
     });
     const DAYS = ['2026-11-15', '2026-11-30', '2026-12-17', '2026-12-30', '2026-12-31'];
     const ids = maPeople().map((p) => p.id);
+    const tax = maPayTax().map((x) => ({
+      kind: x.k,
+      month: x.m,
+      sum: t(x.sum),
+      left: t(x.left),
+      due: x.due,
+    }));
+    MA.holds.push({ id: 'h1', emp: 'e4', m: N, to: M, why: 'advance', sum: 500 });
     const balances = {
       sheets: MA.sheets.map((s) => ({
         month: s.m,
@@ -269,6 +296,12 @@ try {
             sum: t(sum),
           })),
         ),
+      withheld: MA.holds.map((h) => ({
+        personId: h.emp,
+        fromMonth: h.m,
+        month: h.to,
+        sum: t(h.sum),
+      })),
       payments: MA.taxp
         .filter((x) => !x.del)
         .map((x) => ({ month: x.m, kind: x.kind, sum: t(x.sum) })),
@@ -277,7 +310,8 @@ try {
           month: s.m,
           personId: r.emp,
           left: t(maLeft(r, s.m)),
-          carry: t(maCarry(r.emp, s.m)),
+          over: t(maOver(r.emp, s.m)),
+          max: t(maHoldMax(r, s.m)),
           advance: t(maAdvOf(r, s.m)),
         })),
       ),
@@ -286,13 +320,7 @@ try {
         day: d,
         people: ids.map((id) => [id, t(maEmpBal(id, d))]),
       })),
-      tax: maPayTax().map((x) => ({
-        kind: x.k,
-        month: x.m,
-        sum: t(x.sum),
-        left: t(x.left),
-        due: x.due,
-      })),
+      tax,
     };
     reset();
     return {

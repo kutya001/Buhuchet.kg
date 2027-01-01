@@ -271,7 +271,6 @@ export function payRow(f: PayFacts, p: PayPerson): PayRow {
       before: p.yearBefore,
     }),
     reports,
-    extraDeduction: t.extraDeduction,
     noContract: t.kind === 'st' && !t.hasContract,
   };
 }

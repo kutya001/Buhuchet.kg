@@ -3,9 +3,16 @@ import { formatText, UI_TEXTS, type Translate } from '../../l10n/texts';
 import { productionCalendar } from '../../platform-dicts/calendar';
 import { payBuild, type PayFacts, type PayResponsible } from './calc';
 import { payInMonth, payTimesheetRow, type PayTimesheetCell } from './days';
-import { PayBalances, payTaxDue, type PayOutFact, type PaySheetFact } from './sheet';
+import {
+  PayBalances,
+  payTaxDue,
+  payWithholdMax,
+  type PayOutFact,
+  type PaySheetFact,
+  type PayWithholdFact,
+} from './sheet';
 import { payLineHow, payLineTitle, payNumber } from './texts';
-import type { PayPerson, PayRow } from './types';
+import type { PayRow } from './types';
 import payroll from './__fixtures__/payroll.json';
 
 /* Сверка с прототипом: эталон пишет packages/domain/scripts/oracle-payroll.mjs. */
@@ -15,7 +22,7 @@ interface Golden {
   cases: {
     name: string;
     facts: Omit<PayFacts, 'calendar' | 'responsible'> & { responsible: [string, PayResponsible][] };
-    rows: (Pick<PayRow, 'personId' | 'kind' | 'gross' | 'reports' | 'noContract'> & {
+    rows: (Omit<PayRow, 'name' | 'post' | 'lines' | 'base' | 'wageForTax'> & {
       lines: { title: string; how: string; sum: number }[];
     })[];
     timesheet: { personId: string; cells: string[]; days: number; hours: number }[];
@@ -24,6 +31,15 @@ interface Golden {
     sheets: PaySheetFact<Pick<PayRow, 'personId' | 'net' | 'soc' | 'tax' | 'firm' | 'top'>>[];
     outs: PayOutFact[];
     payments: { month: string; kind: 'soc' | 'tax'; sum: number }[];
+    withheld: PayWithholdFact[];
+    rows: {
+      month: string;
+      personId: string;
+      left: number;
+      over: number;
+      max: number;
+      advance: number;
+    }[];
     balance: { day: string; people: [string, number][] }[];
     tax: unknown[];
   };
@@ -44,43 +60,24 @@ const cellText = (c: PayTimesheetCell): string => {
 };
 
 describe.each(golden.cases)('$name', (c) => {
-  const people = c.facts.people.map((p): PayPerson => ({
-    ...p,
-    terms: p.terms.map((x) => ({ ...x, noAvg: false })),
-    yearBefore: { avg: 0, base: 0, top: 0 },
-  }));
+  const people = c.facts.people;
   const facts: PayFacts = {
     ...c.facts,
-    people,
     calendar,
     responsible: new Map(c.facts.responsible),
   };
 
-  it('начислено, строки «Как посчитано» и отчёты — как в прототипе', () => {
-    const rows = payBuild(facts);
+  it('начислено, строки «Как посчитано», взносы, налог и отчёты — как в прототипе', () => {
     expect(
-      rows.map((r) => ({
-        personId: r.personId,
-        kind: r.kind,
-        lines: r.lines.map((l) => ({
+      payBuild(facts).map(({ name: _n, post: _p, base: _b, wageForTax: _w, lines, ...r }) => ({
+        ...r,
+        lines: lines.map((l) => ({
           title: payLineTitle(l, t),
           how: payLineHow(l, t),
           sum: l.sum,
         })),
-        gross: r.gross,
-        reports: r.reports,
-        noContract: r.noContract,
       })),
-    ).toEqual(
-      c.rows.map(({ personId, kind, lines, gross, reports, noContract }) => ({
-        personId,
-        kind,
-        lines,
-        gross,
-        reports,
-        noContract,
-      })),
-    );
+    ).toEqual(c.rows);
   });
 
   it('табель — как в прототипе', () => {
@@ -97,7 +94,27 @@ describe.each(golden.cases)('$name', (c) => {
 
 describe('остатки, налог и взносы', () => {
   const b = golden.balances;
-  const balances = new PayBalances(b.sheets, b.outs);
+  const balances = new PayBalances(b.sheets, b.outs, b.withheld);
+
+  it('осталось, выдано лишнего, можно удержать, аванс — как в прототипе', () => {
+    expect(
+      b.rows.map(({ month, personId }) => {
+        const row = b.sheets
+          .find((s) => s.month === month)!
+          .rows.find((r) => r.personId === personId)!;
+        const left = balances.left(row, month);
+        const withheld = balances.withheld(personId, month);
+        return {
+          month,
+          personId,
+          left,
+          over: balances.excess(personId, month),
+          max: payWithholdMax({ net: row.net, withheld, left, excess: Infinity }),
+          advance: balances.paid(personId, month, 'adv') + withheld,
+        };
+      }),
+    ).toEqual(b.rows);
+  });
 
   it('долг перед сотрудником на дату — как в прототипе', () => {
     for (const { day, people } of b.balance)
