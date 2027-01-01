@@ -60,7 +60,7 @@
 | `app.admin_site_writes` | admin | 0208_site_stage2 | definer | да | нет |
 | `app.admin_sites` | admin | 0208_site_stage2 | definer | да | `packages/db/src/site/site-functions.test.ts` |
 | `app.admin_storage_extra_delete` | admin | 0168_file_trash_erase | definer | да | нет |
-| `app.admin_storage_file_key` | admin | 0168_file_trash_erase | definer | да | нет |
+| `app.admin_storage_file_key` | admin | 0225_admin_mgmt_files_hidden | definer | да | нет |
 | `app.admin_telegram_broadcast` | admin | 0158_bell_lock_broadcast | definer | нет | нет |
 | `app.admin_telegram_broadcast_count` | admin | 0140_telegram_cast | definer | да | нет |
 | `app.admin_telegram_retry` | admin | 0149_lead_telegram_functions | definer | да | `packages/db/src/telegram/lead-telegram.test.ts` |

@@ -1,6 +1,6 @@
 'use client';
 
-import { bishkekDate, formatDateRu, formatMomentRu } from '@buhuchet/domain';
+import { ADMIN_FILE_HIDDEN_SRC, bishkekDate, formatDateRu, formatMomentRu } from '@buhuchet/domain';
 import type { AdminStorageFile } from '@buhuchet/shared';
 import {
   Box,
@@ -59,6 +59,9 @@ const viewerRow = (r: AdminStorageFile): ViewerRow => ({
   ...(r.contentType ? { contentType: r.contentType } : {}),
   row: r,
 });
+
+/** Файл «Учёта» фирмы: имени и содержимого администратору платформы нет (О-254). */
+const hidden = (r: AdminStorageFile) => r.src === ADMIN_FILE_HIDDEN_SRC;
 
 export const backTargetOf = (r: AdminStorageFile): BackTarget => ({
   id: r.id,
@@ -127,6 +130,7 @@ export function useStorageFileActions({
   onSub?: (orgId: string) => void;
 }) {
   const t = useT();
+  const toast = useToast();
   const back = useBackDialog();
   const [viewer, setViewer] = useState<DialogSlot<{
     files: readonly ViewerRow[];
@@ -143,18 +147,36 @@ export function useStorageFileActions({
     },
     [askDownload],
   );
-  const open = useCallback((r: AdminStorageFile, rows: readonly AdminStorageFile[]) => {
-    const w = windowFiles(rows.map(viewerRow), viewerRow(r));
-    setViewer(openSlot(w));
-  }, []);
+  const open = useCallback(
+    (r: AdminStorageFile, rows: readonly AdminStorageFile[]) => {
+      if (hidden(r)) return toast(t('afiles.hidden_open'), { icon: 'lock' });
+      const w = windowFiles(rows.filter((x) => !hidden(x)).map(viewerRow), viewerRow(r));
+      setViewer(openSlot(w));
+    },
+    [t, toast],
+  );
   const closeViewer = useCallback(() => setViewer(closeSlot), []);
   const toOrg = !inCard && onOrg ? onOrg : null;
   const subOf = (r: AdminStorageFile): string | null =>
     r.cat === 'rcpt' && r.orgId && onSub ? r.orgId : null;
 
   const actions = (r: AdminStorageFile, rows: readonly AdminStorageFile[]): ActionEntry[] => [
-    { id: 'open', label: t('afiles.act.open'), icon: 'eye', run: () => open(r, rows) },
-    { id: 'download', label: t('afiles.act.download'), icon: 'download', run: () => download(r) },
+    ...(hidden(r)
+      ? []
+      : [
+          {
+            id: 'open',
+            label: t('afiles.act.open'),
+            icon: 'eye' as const,
+            run: () => open(r, rows),
+          },
+          {
+            id: 'download',
+            label: t('afiles.act.download'),
+            icon: 'download' as const,
+            run: () => download(r),
+          },
+        ]),
     ...(r.orgId && toOrg
       ? [
           {

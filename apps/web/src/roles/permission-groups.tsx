@@ -10,7 +10,7 @@ import {
   Tag,
   useMediaQuery,
 } from '@buhuchet/ui';
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { useShell } from '../shell/context';
@@ -50,6 +50,7 @@ export function PermissionGroups({
   onChange,
   ai,
   aiOnly = false,
+  below,
 }: {
   catalog: readonly CatalogPermission[];
   state: PermissionState;
@@ -67,6 +68,8 @@ export function PermissionGroups({
   ai?: RoleAi | undefined;
   /** Только доступы ИИ, без прав и поиска — окно роли владельца. */
   aiOnly?: boolean;
+  /** Что показать под отмеченным правом, которое можно менять (предупреждение формы роли). */
+  below?: (id: PermissionId) => ReactNode;
 }) {
   const t = useT();
   const { access } = useShell();
@@ -193,15 +196,17 @@ export function PermissionGroups({
                 <div className="border-t border-line px-3.5 pt-0.5 pb-1.5">
                   {g.shown.map((p) =>
                     onChange ? (
-                      <PermissionRow
-                        key={p.id}
-                        t={t}
-                        p={p}
-                        isView={g.view === p.id}
-                        on={state.selected.has(p.id)}
-                        why={lock(p.id)}
-                        onCheck={(on) => check(p.id, on)}
-                      />
+                      <Fragment key={p.id}>
+                        <PermissionRow
+                          t={t}
+                          p={p}
+                          isView={g.view === p.id}
+                          on={state.selected.has(p.id)}
+                          why={lock(p.id)}
+                          onCheck={(on) => check(p.id, on)}
+                        />
+                        {state.selected.has(p.id) && lock(p.id) === null ? below?.(p.id) : null}
+                      </Fragment>
                     ) : (
                       <PermissionView
                         key={p.id}

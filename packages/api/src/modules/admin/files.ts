@@ -31,6 +31,7 @@ import {
   type StorageExtraDeleteOutcome,
 } from '@buhuchet/db';
 import {
+  ADMIN_FILE_HIDDEN_SRC,
   ageHours,
   bishkekDate,
   FILE_LINK_SECONDS,
@@ -406,6 +407,10 @@ export function storageFileDownloadHandler(
 
 // ───── «Ждут удаления» и «Вернуть» ─────
 
+/** Имя файла; у файла «Учёта» фирмы база его не отдаёт — «Файл учёта фирмы, скрыто» (О-254). */
+const shownName = <T extends string | null>(t: Texts, src: string | null, name: T) =>
+  src === ADMIN_FILE_HIDDEN_SRC ? t('afiles.hidden') : name;
+
 function trashOut(t: Texts, r: AdminFileTrashRow, now: Date) {
   return {
     id: r.id,
@@ -413,7 +418,7 @@ function trashOut(t: Texts, r: AdminFileTrashRow, now: Date) {
     orgName: r.orgName,
     why: r.why,
     cpName: r.cpName,
-    name: r.name,
+    name: shownName(t, r.source, r.name),
     sizeBytes: Number(r.sizeBytes),
     src: r.source,
     byText: r.deletedBy ? (r.deletedByName ?? PLATFORM_ADMIN_NAME) : t('afiles.by.system'),
@@ -509,6 +514,7 @@ export function trashRestoreHandler(deps: ApiDeps): RouteHandler<typeof trashRes
   return async (c) => {
     const { id } = c.req.valid('param');
     const userId = adminOf(c);
+    const t = await serverTexts(deps);
     const row = await withUserContext(deps.db, userId, (tx) => adminFileTrashRow(tx, id));
     // В «Ждут удаления» только живые строки: нет строки — её стёрли или вернули (окно было открыто).
     if (!row) back('file_back_gone');
@@ -584,7 +590,7 @@ export function trashRestoreHandler(deps: ApiDeps): RouteHandler<typeof trashRes
         entityId: id,
         action: 'file_restore',
         changes: [
-          { field: 'file', to: file!.name },
+          { field: 'file', to: shownName(t, row!.source, file!.name) },
           { field: 'org', to: row!.orgName ?? null },
         ],
       });
@@ -604,7 +610,7 @@ function checkOut(t: Texts, r: AdminStorageCheckRow, now: Date) {
     path: extra ? r.path : null,
     orgId: r.orgId,
     orgName: r.orgName,
-    name: r.name,
+    name: shownName(t, r.src, r.name),
     cpName: r.cpName,
     src: r.src,
     byText: extra ? null : byText(t, r),

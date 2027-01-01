@@ -14,6 +14,7 @@ import {
   PayPersonView,
   PaySheetView,
   PaySlips,
+  PaySoloView,
   PaySummaryReport,
   PayTaxes,
   PayTimesheetView,
@@ -607,5 +608,18 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     const list = await bells('ma_intern');
     expect(list.length).toBe(2);
     expect(list[0]!.text).toContain('Стажировка заканчивается 22.10.2026');
+  });
+
+  it('один получатель: только тому, кто выдаёт право на деньги фирмы; имя — с «Видеть зарплату всех» (О-256)', async () => {
+    // В штате двое, стажёр один (условия — из теста выше).
+    const solo = { kind: 'st', name: 'Курьер Адилет' };
+    expect((await get('/solo', PaySoloView)).items).toEqual([solo]);
+    // Кадровик выдаёт права, но зарплату не видит: предупреждаем без имени.
+    expect((await get('/solo', PaySoloView, none)).items).toEqual([{ kind: 'st', name: null }]);
+    expect((await call('GET', '/solo')).status).toBe(401);
+    // Видит зарплату, но права не выдаёт; обычный сотрудник; чужая организация.
+    expect((await call('GET', '/solo', viewer)).status).toBe(403);
+    expect((await call('GET', '/solo', own)).status).toBe(403);
+    expect((await get('/solo', PaySoloView, ownerB)).items).toEqual([]);
   });
 });
