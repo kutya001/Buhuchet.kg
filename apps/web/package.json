@@ -10,7 +10,7 @@
     "dev": "node ../../scripts/build-demo.mjs --dev && node ../../scripts/build-techdocs.mjs && next dev",
     "build": "node ../../scripts/build-demo.mjs && node ../../scripts/build-techdocs.mjs && next build && node ../../scripts/check-bundle-size.mjs",
     "start": "next start",
-    "typecheck": "next typegen && tsc -p tsconfig.json",
+    "typecheck": "next typegen && node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.json",
     "test": "vitest run"
   },
   "dependencies": {

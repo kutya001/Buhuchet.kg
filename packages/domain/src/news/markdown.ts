@@ -237,7 +237,7 @@ export function newsMdTrim(source: string): string {
         section
           .split('\n')
           .slice(1)
-          .some((l) => !/^\s*([-*]|\d+[.)])?\s*$/.test(l)),
+          .some((l) => !/^([-*]|\d+[.)])?$/.test(l.trim())),
     )
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
