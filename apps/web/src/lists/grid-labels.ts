@@ -9,6 +9,9 @@ import type { Translate } from '../l10n/translate';
 /** Ключи числа записей в трёх формах: `grid.count` — «записей», `staff.count` — «сотрудников». */
 export type CountKey =
   | 'grid.count'
+  | 'mar.pf.count'
+  | 'mar.debt.count'
+  | 'mar.cp.count'
   | 'cp.count'
   | 'report.count'
   | 'staff.count'

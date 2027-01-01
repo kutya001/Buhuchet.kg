@@ -13,7 +13,7 @@ import {
   saveFirmPlan,
   type Tx,
 } from '@buhuchet/db';
-import { monthText, sumOf, type ListColumnType, type UiTextKey } from '@buhuchet/domain';
+import { monthLabel, sumOf, type ListColumnType, type UiTextKey } from '@buhuchet/domain';
 import {
   ListExportParams,
   ListQueryParams,
@@ -342,7 +342,7 @@ async function reportTable(
 ): Promise<Table> {
   const { t } = v;
   const byMonth = (months: readonly string[], rows: [string, readonly number[]][]): Table => ({
-    columns: [text(t('mar.state.line')), ...months.map((m) => money(monthText(m)))],
+    columns: [text(t('mar.state.line')), ...months.map((m) => money(monthLabel(m)))],
     rows: rows.map(([name, values]) => [name, ...values]),
   });
   if (q.report === 'profit') {

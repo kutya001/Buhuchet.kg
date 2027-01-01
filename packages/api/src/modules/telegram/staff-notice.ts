@@ -5,13 +5,13 @@ import {
   telegramFeatureOn,
   type Tx,
 } from '@buhuchet/db';
-import { withOrganization, type TelegramTemplateKey } from '@buhuchet/domain';
+import { withOrganization, type PermissionId, type TelegramTemplateKey } from '@buhuchet/domain';
 import type { JobContext } from '../../deps';
 import { putBell, type BellPut } from './bell';
 import { botText } from './bot';
 
-/** Виды сообщений сотруднику из версии 223 — «Вид» в журнале отправок. */
-type StaffNoticeKind = 'handover' | 'stand_in' | 'info_change' | 'contract_end';
+/** Виды сообщений сотруднику из версий 223 и 229 («Учёт») — «Вид» в журнале отправок. */
+type StaffNoticeKind = 'handover' | 'stand_in' | 'info_change' | 'contract_end' | 'ma_due';
 
 export interface StaffNotice {
   userId: string;
@@ -22,6 +22,8 @@ export interface StaffNotice {
   eventKey: string;
   target?: BellPut['target'];
   contractorId?: string | null;
+  /** Право, без которого строку колокольчика не видно. */
+  need?: PermissionId | null;
 }
 
 /**
@@ -51,6 +53,7 @@ export async function noticeStaff(
           text,
           eventKey: n.eventKey,
           target: n.target ?? null,
+          need: n.need ?? null,
           contractorId: n.contractorId ?? null,
         },
       ],
