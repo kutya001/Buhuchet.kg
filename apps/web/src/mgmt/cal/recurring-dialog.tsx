@@ -43,7 +43,7 @@ import { monthTitle, QueryGate } from '../look';
 import { mgmtApi, recurringFormQuery } from './data';
 
 /** С чем открыть новый плановый платёж; `linkId` — операция, которая станет первым разом. */
-export interface RecurringPre {
+export interface RecurringPreset {
   dir?: 'in' | 'out';
   amount?: number | null;
   categoryId?: string | null;
@@ -85,7 +85,7 @@ const MOVE_TEXT: Record<RecurMove, UiTextKey> = {
 const sumText = (v: number | null | undefined) =>
   v ? formatSom(v, 'auto').replace(/\s/g, '') : '';
 
-function draftOf(form: MgmtRecurringForm, pre: RecurringPre | undefined): Draft {
+function draftOf(form: MgmtRecurringForm, pre: RecurringPreset | undefined): Draft {
   const { card, today, since } = form;
   if (card)
     return {
@@ -144,7 +144,7 @@ export function RecurringDialog({
   open: boolean;
   onClose: () => void;
   id?: string;
-  pre?: RecurringPre;
+  pre?: RecurringPreset;
 }) {
   const t = useT();
   const query = useQuery({ ...recurringFormQuery(id ?? null), enabled: open });
@@ -174,7 +174,7 @@ function RecurringForm({
 }: {
   open: boolean;
   onClose: () => void;
-  pre: RecurringPre | undefined;
+  pre: RecurringPreset | undefined;
   title: string;
   sub: string;
   link: boolean;

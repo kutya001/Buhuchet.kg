@@ -155,7 +155,14 @@ export function TextField({
   disabled?: boolean;
 }) {
   return (
-    <Field id={`${id}-${name}`} label={label} required={required} hint={hint} error={error} full={full}>
+    <Field
+      id={`${id}-${name}`}
+      label={label}
+      required={required}
+      hint={hint}
+      error={error}
+      full={full}
+    >
       {(control) => (
         <input
           {...control}
@@ -200,7 +207,14 @@ export function SelectField({
   full?: boolean;
 }) {
   return (
-    <Field id={`${id}-${name}`} label={label} required={required} hint={hint} error={error} full={full}>
+    <Field
+      id={`${id}-${name}`}
+      label={label}
+      required={required}
+      hint={hint}
+      error={error}
+      full={full}
+    >
       {(control) => (
         <select
           {...control}

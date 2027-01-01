@@ -14,12 +14,12 @@ import { useShell } from '../../shell/context';
 import { tabHref } from '../../shell/modules';
 import { useMoneyWindows } from '../ops/windows';
 import { usePayWindows } from '../pay/windows';
-import { RecurringDialog, type RecurringPre } from './recurring-dialog';
+import { RecurringDialog, type RecurringPreset } from './recurring-dialog';
 
 type PayRow = Pick<MgmtPlanRow, 'title' | 'note' | 'left' | 'pay'>;
 type Slot =
   | { kind: 'service' | 'project'; id: string; contractorId: string; row: PayRow }
-  | { kind: 'recurring'; id?: string; pre?: RecurringPre };
+  | { kind: 'recurring'; id?: string; pre?: RecurringPreset };
 
 /**
  * Что открывает строка календаря, долга и отчёта (прототип `maPlOpen`, `maPlPay`, `maOpenRow`): карточка
@@ -32,7 +32,7 @@ export function useMgmtOpen(): {
   /** Есть ли право записать оплату этой строки (сервер проверяет его в своём методе). */
   canPay: (pay: MgmtPay | null) => boolean;
   pay: (row: PayRow) => void;
-  recurring: (o: { id?: string; pre?: RecurringPre }) => void;
+  recurring: (o: { id?: string; pre?: RecurringPreset }) => void;
   /** «+ Добавить» календаря и долгов; чужой способ — false. */
   add: (actionId: string) => boolean;
   dialogs: ReactNode;

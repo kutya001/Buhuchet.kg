@@ -269,10 +269,7 @@ export function useMoneyWindows(): MoneyWindows & { dialogs: ReactNode } {
         const { row } = e;
         if (row.kind === 'bon')
           return (
-            <BonusOutDialog
-              employee={{ id: row.id, fullName: row.title, bal: row.sum }}
-              {...p}
-            />
+            <BonusOutDialog employee={{ id: row.id, fullName: row.title, bal: row.sum }} {...p} />
           );
         const target = {
           id: row.id,

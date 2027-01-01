@@ -2,14 +2,7 @@
 
 import { formatDateRu, formatSomWithUnit, type FirmMoveKind } from '@buhuchet/domain';
 import type { FirmOp, FirmPick } from '@buhuchet/shared';
-import {
-  Box,
-  buttonClass,
-  Icon,
-  inputClass,
-  Modal,
-  type IconName,
-} from '@buhuchet/ui';
+import { Box, buttonClass, Icon, inputClass, Modal, type IconName } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useT } from '../../l10n/provider';
@@ -20,13 +13,7 @@ import { GoRow, TotalLine, WindowState } from './parts';
 /* «Приход» и «Расход»: сначала что именно, потом короткая форма (прототип v229 maOpDlg, maPick, maListDlg). */
 
 /** Что произошло: выбор контрагента, услуги, счёта, бонуса, окна зарплаты или движение денег. */
-export type OpChoice =
-  | FirmPickWhat
-  | 'exp'
-  | 'pay'
-  | 'adv'
-  | 'tax'
-  | Exclude<FirmMoveKind, 'tr'>;
+export type OpChoice = FirmPickWhat | 'exp' | 'pay' | 'adv' | 'tax' | Exclude<FirmMoveKind, 'tr'>;
 
 function CloseFooter({ onClose }: { onClose: () => void }) {
   const t = useT();

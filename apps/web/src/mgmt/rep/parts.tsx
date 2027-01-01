@@ -278,12 +278,3 @@ export function TwoColumns({ left, right }: { left: ReactNode; right: ReactNode 
     </div>
   );
 }
-
-export function IconText({ icon, children }: { icon: IconName; children: ReactNode }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <Icon name={icon} size="sm" />
-      {children}
-    </span>
-  );
-}

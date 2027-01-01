@@ -152,7 +152,7 @@ export function MgmtRep() {
               {report === 'prof' ? (
                 <ProfitReport period={p} title={title} onEntries={show} />
               ) : report === 'cash' ? (
-                <CashReport period={p} title={title} onEntries={show} onMonth={pick} />
+                <CashReport period={p} onEntries={show} onMonth={pick} />
               ) : report === 'state' ? (
                 <StateReport win={win} />
               ) : report === 'cp' ? (

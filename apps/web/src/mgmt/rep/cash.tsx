@@ -1,11 +1,13 @@
 'use client';
 
-import { sumOf } from '@buhuchet/domain';
-import { Box, Note } from '@buhuchet/ui';
+import { lastDayOf, monthLabel, sumOf, type YearMonth } from '@buhuchet/domain';
+import { Box, Note, PHONE_QUERY, useMediaQuery } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '../../l10n/provider';
 import { MonthBars } from '../bars';
 import { QueryGate, som } from '../look';
+import { OpsTable } from '../ops/ops-table';
+import { useMoneyWindows } from '../ops/windows';
 import { cashQuery, periodQuery, type Period } from './data';
 import type { ShowEntries } from './index';
 import { Formula, MonthTable, Shares, TwoColumns } from './parts';
@@ -18,7 +20,6 @@ export function CashReport({
   onMonth,
 }: {
   period: Period;
-  title: string;
   onEntries: ShowEntries;
   onMonth: (p: { year: string; month: string }) => void;
 }) {
@@ -126,9 +127,37 @@ export function CashReport({
                 },
               ]}
             />
+            <CashEntries key={period.months.join()} period={period} />
           </>
         );
       }}
     </QueryGate>
+  );
+}
+
+/** «Все записи за …» — на компьютере; на телефоне они во вкладке «Операции» (прототип `maRepCash`). */
+function CashEntries({ period }: { period: Period }) {
+  const t = useT();
+  const phone = useMediaQuery(PHONE_QUERY);
+  const windows = useMoneyWindows();
+  if (phone) return null;
+  const first = period.months[0]!;
+  const last = period.months.at(-1)!;
+  return (
+    <section data-cash-entries="">
+      <h3 className="mb-2 text-base font-semibold">
+        {first === last
+          ? t('mar.rep.ops_month', { month: monthLabel(first) })
+          : t('mar.rep.ops_year', { year: period.year })}
+      </h3>
+      <OpsTable
+        windows={windows}
+        from={`${first}-01`}
+        to={lastDayOf(last as YearMonth)}
+        flowOnly
+        plates={false}
+      />
+      {windows.dialogs}
+    </section>
   );
 }
