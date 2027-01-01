@@ -296,13 +296,17 @@ const keyFrom = (key: string, from: IsoDate) => (key.length > 7 ? key : `${key}-
  * Оплаченные разы после дня правки — уже разы нового платежа. Меняется только связь, не деньги и не дата,
  * поэтому закрытый месяц её не останавливает (docs/deviations.md п. У4-2); смена записана в историю операции.
  */
-async function moveLinks(tx: Tx, old: string, next: string, from: IsoDate): Promise<void> {
+async function moveLinks(
+  tx: Tx,
+  old: string,
+  patch: { recurringId: string } | { recurringKey: string },
+  from: IsoDate,
+): Promise<void> {
   const later = (table: typeof firmExpenses | typeof firmMoves) =>
     and(
       eq(table.recurringId, old),
       sql`(case when length(${table.recurringKey}) > 7 then ${table.recurringKey} else ${table.recurringKey} || '-01' end) >= ${from}`,
     );
-  const patch = { recurringId: next };
   for (const e of await tx
     .select({ id: firmExpenses.id, version: firmExpenses.version })
     .from(firmExpenses)
@@ -356,18 +360,14 @@ export async function updateRecurring(
         skipped: old.skipped.filter((k) => !keyFrom(k, from)),
       },
     });
-    await moveLinks(tx, id, next, from);
+    await moveLinks(tx, id, { recurringId: next }, from);
     return { id: next };
   }
 
   // Разовый перенесли на другой день — его оплата остаётся его оплатой.
   // ОТКЛОНЕНИЕ: docs/deviations.md#У4-1
   if (old.frequency === 'once' && fields.startDate && fields.startDate !== old.startDate)
-    for (const table of [firmExpenses, firmMoves])
-      await tx
-        .update(table)
-        .set({ recurringKey: fields.startDate })
-        .where(eq(table.recurringId, id));
+    await moveLinks(tx, id, { recurringKey: fields.startDate }, since);
   await updateWithHistory(tx, {
     table: firmRecurring,
     entity: 'firm_recurring',
