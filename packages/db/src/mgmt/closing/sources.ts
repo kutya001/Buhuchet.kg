@@ -12,13 +12,14 @@ import {
   sumOf,
   type ClosingSheetState,
   type IsoDate,
+  type LedgerRow,
   type YearMonth,
 } from '@buhuchet/domain';
 import type { Tx } from '../../client';
 import type { ListTexts } from '../../list';
 import { firmAccounts } from '../money/accounts';
 import { ensureFirmBooks, firmOpenings } from '../money/books';
-import { firmReconciledThrough, ledgerRows, type LedgerRow } from '../money/ledger';
+import { firmReconciledThrough, ledgerRows } from '../money/ledger';
 import { payMonthState } from '../payroll/facts';
 import { loadFirmBook, type FirmBookData } from '../reports/book';
 

@@ -2,6 +2,7 @@ import {
   lastDayOf,
   type FillStatus,
   type IsoDate,
+  type LedgerRow,
   type ReportStatus,
   type TaskStatus,
   type YearMonth,
@@ -13,7 +14,6 @@ import type { ListTexts } from '../../list';
 import { reportPeriodText, reportTitleText } from '../../reports/report-list';
 import { contractors, employees, indicatorMonths, reports, reportTypes, tasks } from '../../schema';
 import { firmOpOut, type FirmOpRow } from '../money/views';
-import type { LedgerRow } from '../money/ledger';
 import { responsibleAt } from '../responsible';
 import type { MonthFeatures, MonthKpi, MonthStats } from './month-stats';
 

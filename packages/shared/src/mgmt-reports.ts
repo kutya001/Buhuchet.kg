@@ -38,6 +38,8 @@ export const MgmtTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('recurring'), id: Uuid }),
   z.object({ kind: z.literal('sheet'), month: Month }),
   z.object({ kind: z.literal('person'), id: Uuid }),
+  /** «Выдано лишнего» сотруднику за месяц. */
+  z.object({ kind: z.literal('over'), id: Uuid, month: Month }),
   z.object({ kind: z.literal('bonus'), id: Uuid }),
   z.object({ kind: z.literal('paytax'), tax: z.enum(['soc', 'tax']), month: Month }),
   z.object({ kind: z.literal('loans') }),

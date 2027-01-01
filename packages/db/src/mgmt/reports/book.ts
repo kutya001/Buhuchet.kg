@@ -20,6 +20,7 @@ import {
   type RecurMove,
   type Translate,
   type YearMonth,
+  type LedgerKind,
 } from '@buhuchet/domain';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { Tx } from '../../client';
@@ -41,10 +42,9 @@ import {
   projectPayments,
   projects,
 } from '../../schema';
-import { ledger as ledgerRowsOf, type LedgerKind } from '../money/ledger';
+import { ledger as ledgerRowsOf } from '../money/ledger';
 import { loadPayBook } from './pay-book';
 import { listTexts } from './texts';
-import { withPayAccess } from '../access';
 import { ensureFirmBooks } from '../money/books';
 
 /*
@@ -181,7 +181,6 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
     moves,
     recurring,
     ledger,
-    pay,
     bonuses,
   ] = await Promise.all([
     closedFor(tx),
@@ -266,16 +265,15 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       .where(isNull(firmRecurring.deletedAt))
       .orderBy(asc(firmRecurring.createdAt), asc(firmRecurring.id)),
     ledgerRowsOf(tx, { from: books.startsOn, payView: o.payView, t: listTexts(o.t) }),
-    withPayAccess(tx, () =>
-      loadPayBook(tx, {
-        since: books.startsOn,
-        today: o.today,
-        names: o.payView,
-        nextWorkingDay: shift,
-      }),
-    ),
     bonusBalanceRows(tx),
   ]);
+  // После журнала, не вместе с ним: доступ к строкам зарплаты — настройка транзакции, одна на все запросы.
+  const pay = await loadPayBook(tx, {
+    from: monthOf(books.startsOn),
+    to: cur,
+    today: o.today,
+    names: o.payView,
+  });
 
   const servicePaysOf = byOwner(servicePays, (p) => p.owner);
   const projectPaysOf = byOwner(projectPays, (p) => p.owner);
