@@ -646,6 +646,8 @@ export const ServiceRequest = z.strictObject({
   contractorId: Uuid,
   ...ServiceFields,
   paidNow: z.boolean().default(false),
+  /** «Куда поступили» у «Оплачено сразу»: счёт фирмы — при включённом «Управленческом учёте». */
+  account: FirmAccountKey.optional(),
   files: z.number().int().nonnegative().max(50).default(0),
 });
 export type ServiceRequest = z.input<typeof ServiceRequest>;
@@ -754,7 +756,10 @@ export const ServicePaymentRequest = z.strictObject({
 export type ServicePaymentRequest = z.input<typeof ServicePaymentRequest>;
 
 /** «Возврат по услуге» (версия 223, П8): причина обязательна — сервер откажет у поля. */
-export const ServiceRefundRequest = ServicePaymentRequest.omit({ note: true, account: true }).extend({
+export const ServiceRefundRequest = ServicePaymentRequest.omit({
+  note: true,
+  account: true,
+}).extend({
   reason: Note,
 });
 export type ServiceRefundRequest = z.input<typeof ServiceRefundRequest>;

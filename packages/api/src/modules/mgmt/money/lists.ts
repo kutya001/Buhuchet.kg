@@ -183,7 +183,7 @@ export function suppliersHandler(deps: ApiDeps): RouteHandler<typeof suppliersRo
   return async (c) => {
     const query = listQueryOf(c.req.valid('query'));
     const body = await inFirm(deps, c, async (tx, ctx) => {
-      const { list, extra } = await firmSupplierList(tx, ctx.today, ctx.t);
+      const { list, extra } = await firmSupplierList(tx, ctx.today, ctx.t, ctx.clients);
       return pageOut(await list.page(tx, query), (s) => ({
         id: s.id,
         version: s.version,
@@ -218,7 +218,7 @@ export function supplierValuesHandler(
     const { col, q } = c.req.valid('query');
     return c.json(
       await inFirm(deps, c, async (tx, ctx) =>
-        (await firmSupplierList(tx, ctx.today, ctx.t)).list.values(tx, col, q),
+        (await firmSupplierList(tx, ctx.today, ctx.t, ctx.clients)).list.values(tx, col, q),
       ),
       200,
     );
@@ -242,7 +242,7 @@ export function supplierExportHandler(
       c,
       'ma.dict.sup',
       c.req.valid('query'),
-      async (tx, ctx) => (await firmSupplierList(tx, ctx.today, ctx.t)).list,
+      async (tx, ctx) => (await firmSupplierList(tx, ctx.today, ctx.t, ctx.clients)).list,
     );
 }
 

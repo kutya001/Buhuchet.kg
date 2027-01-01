@@ -23,6 +23,7 @@ import {
   supplierExtras,
   type ExtraCells,
 } from '../extra-columns';
+import { visibleClients } from '../money/views';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
 import { loadFirmBook, type FirmBookOptions } from './book';
 import type { EntryView, MgmtTargetView } from './calendar';
@@ -168,7 +169,11 @@ async function debtList(tx: Tx, o: DebtListOptions) {
   const keys = groups.map((g) => g.items[0]!.whoKey);
   const contractors = await contractorExtras(
     tx,
-    keys.map((k) => idOf(k, 'c')),
+    await visibleClients(
+      tx,
+      keys.map((k) => idOf(k, 'c')),
+      o.clients,
+    ),
     o.t,
   );
   const suppliers = await supplierExtras(

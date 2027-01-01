@@ -168,6 +168,11 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
       ['senior-a', 90_000],
     ] as const) {
       const p = f.people[login]!;
+      // Краткое имя — кириллицей: логин «acc-a» случайно встречается в номерах записей.
+      await db
+        .update(schema.employees)
+        .set({ shortName: `Тайный ${login.length}` })
+        .where(eq(schema.employees.id, p.employeeId));
       const [e] = await db
         .select({ name: schema.employees.fullName, short: schema.employees.shortName })
         .from(schema.employees)
@@ -299,7 +304,7 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     }
     const paid = await Promise.all(entries.map((path) => get(path, MgmtEntries)));
     const own = JSON.stringify(paid);
-    for (const name of ['acc-a', 'senior-a']) expect(own).toContain(name);
+    for (const name of ['Тайный 5', 'Тайный 8']) expect(own).toContain(name);
     for (const path of [...READ, ...entries]) {
       const text = await (await call('GET', path, viewer)).text();
       for (const trace of traces) expect(text, path).not.toContain(trace);
@@ -448,6 +453,54 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     const octRow = (await month('2026-10')).filter((r) => r.title === 'Хостинг');
     // План — тот, что был при оплате: правка прошлую сумму не меняет.
     expect(octRow.map((r) => [r.sum, r.fact])).toEqual([[som(5_000), som(5_000)]]);
+  });
+
+  it('устаревшая версия, удаление без причины и движение первым разом', async () => {
+    const id = await add({ name: 'Реклама' });
+    const stale = (await cardOf(id)).version;
+    await ok(await edit(id, { name: 'Реклама в сети' }), MgmtRecurringSaved);
+    const put = { ...plan(), active: true, version: stale };
+    expect(await refused(await call('PUT', `/recurring/${id}`, owner, put), 409)).toBe(
+      'record_changed',
+    );
+    const remove = (body: unknown) => call('POST', `/recurring/${id}/delete`, owner, body);
+    expect(await refused(await remove({ version: stale, reason: 'x' }), 409)).toBe(
+      'record_changed',
+    );
+    const { version } = await cardOf(id);
+    expect((await remove({ version, reason: ' ' })).status).toBe(400);
+
+    const move = await ok(
+      await call('POST', '/money/moves', owner, {
+        kind: 'own-',
+        account: 'cash',
+        amount: som(1_000),
+        date: '2026-10-06',
+        note: 'Владелец',
+      }),
+      MgmtRecurringSaved,
+      201,
+    );
+    const link = { kind: 'move', id: move.id };
+    const own = { categoryId: null, name: 'Владельцу', day: 6, link };
+    expect(
+      await refused(await call('POST', '/recurring', owner, plan({ ...own, move: 'loan-' })), 409),
+    ).toBe('mgmt_plan_link');
+    const linked = await add({ ...own, move: 'own-' });
+    expect((await month('2026-10')).find((r) => r.recurring?.id === linked)).toMatchObject({
+      status: 'paid',
+      target: { kind: 'move', id: move.id },
+    });
+  });
+
+  it('«План расходов»: чужая статья, повтор статьи и месяц вне учёта — отказ', async () => {
+    const save = (m: string, rows: { categoryId: string; amount: number }[]) =>
+      call('PUT', '/reports/plan', owner, { month: m, stamp: '0.0', rows });
+    const one = { categoryId: cat, amount: 100 };
+    expect(await refused(await save('2026-08', [one]), 400)).toBe('mgmt_plan_past');
+    expect(await refused(await save('2026-11', [one]), 400)).toBe('mgmt_plan_past');
+    expect((await save('2026-10', [{ ...one, categoryId: catB }])).status).toBe(400);
+    expect((await save('2026-10', [one, one])).status).toBe(400);
   });
 
   // docs/deviations.md п. У4-1

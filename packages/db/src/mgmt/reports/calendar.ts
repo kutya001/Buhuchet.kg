@@ -35,6 +35,7 @@ import type { Tx } from '../../client';
 import { productionCalendarEntries } from '../../platform-dicts/platform-dicts';
 import { firmCategories, firmRecurring, firmSuppliers } from '../../schema';
 import { contractorExtras, supplierExtras, type ExtraCells, type ExtraKey } from '../extra-columns';
+import { visibleClients } from '../money/views';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
 import { extraColumns } from './columns';
 import { loadFirmMoney } from './accounts';
@@ -334,7 +335,11 @@ async function planFactRows(tx: Tx, o: PlanFactOptions) {
   });
   const contractors = await contractorExtras(
     tx,
-    refs.map((r) => r.contractorId),
+    await visibleClients(
+      tx,
+      refs.map((r) => r.contractorId),
+      o.clients,
+    ),
     o.t,
   );
   const suppliers = await supplierExtras(

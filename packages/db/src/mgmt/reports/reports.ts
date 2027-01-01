@@ -43,6 +43,7 @@ import {
 import { CONTRACTOR_EXTRA_KEYS, contractorExtras, type ExtraCells } from '../extra-columns';
 import { ensureFirmBooks } from '../money/books';
 import { lockFirmBooks } from '../money/common';
+import { visibleClients } from '../money/views';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
 import { assertMonthOpen, readClosedMonths } from '../closing';
 import { sectionClosed } from '@buhuchet/domain';
@@ -327,7 +328,7 @@ async function contractorList(tx: Tx, o: PeriodOptions) {
       e.name,
     ]),
   );
-  const extras = await contractorExtras(tx, ids, o.t);
+  const extras = await contractorExtras(tx, await visibleClients(tx, ids, o.clients), o.t);
   const done = ids.length
     ? await tx
         .select({ id: reports.contractorId, n: count() })

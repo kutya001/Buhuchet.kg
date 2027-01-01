@@ -250,6 +250,20 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
       sum: som(20_000),
       extra: { s_ph: '+996555112233' },
     });
+    // Реквизиты контрагента — только тому, кто видит его карточку; имя и долг видят все с «Учётом».
+    const romashka = async (cookie: string) =>
+      (await get(cookie, '/debts?side=in&size=25', MgmtDebtList)).items.find((x) =>
+        x.who.includes('Ромашка'),
+      )!.extra;
+    expect((await romashka(owner)).c_inn).toBe('01234567890123');
+    const role = and(
+      eq(schema.rolePermissions.roleId, f.roleIds.senior),
+      eq(schema.rolePermissions.permissionId, 'cpView'),
+    );
+    const had = await f.t.admin.db.delete(schema.rolePermissions).where(role).returning();
+    expect((await romashka(viewer)).c_inn).toBeFalsy();
+    if (had.length) await f.t.admin.db.insert(schema.rolePermissions).values(had);
+
     const kinds = await get(viewer, '/debts/values?side=in&col=kind', ListValues);
     expect(JSON.stringify(kinds)).toContain('Разовые услуги');
     expect(await refused(await call('GET', '/debts?sort=secret.asc', viewer), 400)).toBeTruthy();

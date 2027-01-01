@@ -555,6 +555,13 @@ async function payoutRows(tx: Tx, within: SQL, payView: boolean): Promise<Payout
 
 /* ───────────── Итоги по счетам ───────────── */
 
+/**
+ * Оплата услуги или проекта, у которой не указан счёт: то, что исправляет окно «Указать счета». Оплата
+ * обслуживания «на счёт организации» встаёт на основной счёт сама, как только он есть в реквизитах.
+ */
+export const needsAccount = (x: LedgerRow): boolean =>
+  x.account === FIRM_NO_ACCOUNT && (x.ref.kind === 'svc' || x.ref.kind === 'proj');
+
 /** Деньги фирмы за месяц для закрытия: пришло, ушло, остатки на начало и конец, оплаты без счёта. */
 export async function firmMonthMoney(tx: Tx, month: YearMonth, t: ListTexts) {
   const end = lastDayOf(month);
@@ -564,7 +571,7 @@ export async function firmMonthMoney(tx: Tx, month: YearMonth, t: ListTexts) {
     accounts.reduce((a, x) => a + firmBalance(openings.get(x.key) ?? 0, rows, x.key, till), 0);
   const inMonth = rows.filter((x) => monthOf(x.date) === month);
   const sums = firmOpTotals(firmOpRows(inMonth));
-  const free = inMonth.filter((x) => x.account === FIRM_NO_ACCOUNT);
+  const free = inMonth.filter(needsAccount);
   return {
     in: sums.in,
     out: sums.out,

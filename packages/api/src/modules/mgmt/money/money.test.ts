@@ -23,7 +23,7 @@ import {
   FirmSupplierList,
   ListValues,
 } from '@buhuchet/shared';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   apiRequest,
@@ -154,6 +154,23 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     for (const [path, body] of write) {
       expect((await call('POST', path, undefined, body)).status, path).toBe(401);
       expect((await call('POST', path, viewer, body)).status, path).toBe(403);
+    }
+    const put: [string, unknown][] = [
+      [
+        `/expenses/${MISSING}`,
+        { version: 1, amount: 1, categoryId: MISSING, month: '2026-10', note: '', spread: 1 },
+      ],
+      [`/suppliers/${MISSING}`, { version: 1, name: 'x' }],
+      [`/categories/${MISSING}`, { version: 1, hidden: true }],
+      ['/settings', { version: 1, month: '2026-08' }],
+    ];
+    for (const [path, body] of put) {
+      expect((await call('PUT', path, undefined, body)).status, path).toBe(401);
+      expect((await call('PUT', path, viewer, body)).status, path).toBe(403);
+    }
+    for (const path of ['expenses', 'suppliers', 'moves'].map((x) => `/${x}/${MISSING}`)) {
+      expect((await call('GET', path, undefined)).status, path).toBe(401);
+      expect((await call('GET', path, none)).status, path).toBe(403);
     }
     // Окна записи, «Без счёта» и «Сверить» нужны только тому, кто пишет.
     expect(
@@ -382,7 +399,7 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     );
   });
 
-  it('закрытый месяц: записать, оплатить, изменить и удалить нельзя — 409', async () => {
+  it('закрытый месяц: записать и удалить нельзя — 409 с текстом, почему', async () => {
     const id = await add({
       note: 'До закрытия',
       pay: { account: 'cash', date: '2026-09-05' },
@@ -432,6 +449,58 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
       (await call('POST', `/expenses/${id}/delete`, ownerB, { version: c.version, reason: 'x' }))
         .status,
     ).toBe(404);
+    // Чужие записи не меняются ни одним методом.
+    const move = await ok(
+      await call('POST', '/moves', owner, {
+        kind: 'inc',
+        account: 'cash',
+        amount: som(1),
+        date: '2026-10-17',
+        note: 'Кэшбэк',
+      }),
+      (x) => FirmSaved.parse(x).id,
+      201,
+    );
+    const foreign: ['GET' | 'POST' | 'PUT', string, unknown?][] = [
+      ['GET', `/moves/${move}`],
+      ['POST', `/moves/${move}/delete`, { version: 1, reason: 'x' }],
+      [
+        'PUT',
+        `/expenses/${id}`,
+        {
+          version: c.version,
+          amount: c.amount,
+          categoryId: c.category.id,
+          month: '2026-10',
+          note: 'Чужое',
+          spread: 1,
+        },
+      ],
+      [
+        'POST',
+        `/expenses/${id}/payments`,
+        { version: c.version, amount: 1, date: '2026-10-17', account: 'cash' },
+      ],
+      ['PUT', `/suppliers/${c.supplier!.id}`, { version: 1, name: 'Чужой' }],
+      ['POST', `/suppliers/${c.supplier!.id}/delete`, { version: 1 }],
+      ['PUT', `/categories/${c.category.id}`, { version: 1, hidden: true }],
+      ['POST', `/categories/${c.category.id}/delete`, { version: 1 }],
+    ];
+    for (const [method, path, body] of foreign)
+      expect((await call(method, path, ownerB, body)).status, `${method} ${path}`).toBe(404);
+    // Устаревшая версия: удаление расхода и перевода, правка поставщика и статьи.
+    const stale: ['POST' | 'PUT', string, unknown][] = [
+      ['POST', `/expenses/${id}/delete`, { version: 99, reason: 'x' }],
+      ['POST', `/moves/${move}/delete`, { version: 99, reason: 'x' }],
+      ['PUT', `/suppliers/${c.supplier!.id}`, { version: 99, name: 'Другой' }],
+      ['POST', `/suppliers/${c.supplier!.id}/delete`, { version: 99 }],
+      ['PUT', `/categories/${c.category.id}`, { version: 99, hidden: true }],
+    ];
+    for (const [method, path, body] of stale)
+      expect((await refusal(await call(method, path, owner, body))).slice(0, 2), path).toEqual([
+        409,
+        'record_changed',
+      ]);
     const b = await ok(await call('GET', '/ops?size=all', ownerB), (x) => FirmOpList.parse(x));
     expect(b.items).toEqual([]);
     expect(
@@ -600,6 +669,119 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     expect((await opsOf('svc')).find((o) => o.title.includes('«Без учёта»'))?.accountKey).toBe('');
   });
 
+  it('«Оплачено сразу» — счёт у первой оплаты; тот же ключ с другим счётом — не повтор', async () => {
+    const first = await newService('ОсОО «Ключ»', '03744097401893');
+    const requestKey = '0a000000-0000-4000-8000-000000000091';
+    expect(
+      (await payService(first, { account: 'cash', requestKey, amount: som(400) })).status,
+    ).toBe(201);
+    // Частью: полностью оплаченную услугу окно оплаты не открывает и без ключа.
+    const again = await payService(first, { account: 'cash', requestKey, amount: som(400) });
+    expect(again.status, await again.clone().text()).toBe(201);
+    expect(
+      (await payService(first, { account: 'owner', requestKey, amount: som(400) })).status,
+    ).toBe(409);
+    const [cp] = await f.t.admin.db
+      .select({ id: schema.contractors.id })
+      .from(schema.contractors)
+      .where(eq(schema.contractors.inn, '03744097401893'));
+    const create = (body: Record<string, unknown>) =>
+      apiRequest(f.app, 'POST', '/api/one-off-services', owner, {
+        contractorId: cp!.id,
+        name: 'Сразу',
+        date: '2026-10-10',
+        amount: som(70),
+        performerId: null,
+        paidNow: true,
+        ...body,
+      });
+    expect(await refusal(await create({ account: MISSING }))).toEqual([
+      400,
+      'firm_account_invalid',
+      'account',
+    ]);
+    expect((await create({ account: 'owner' })).status).toBe(201);
+    expect((await opsOf('svc')).filter((o) => o.title.includes('«Ключ»'))).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ accountKey: 'owner', sum: som(70) }),
+        expect.objectContaining({ accountKey: 'cash', sum: som(400) }),
+      ]),
+    );
+  });
+
+  it('оплата проекта пишет счёт, возврат уходит с него; чужой счёт — 400', async () => {
+    await newService('ОсОО «Проект»', '03744097401907');
+    const [cp] = await f.t.admin.db
+      .select({ id: schema.contractors.id })
+      .from(schema.contractors)
+      .where(eq(schema.contractors.inn, '03744097401907'));
+    await f.t.admin.db
+      .update(schema.orgSettings)
+      .set({ features: sql`${schema.orgSettings.features} || '{"projects": true}'::jsonb` })
+      .where(eq(schema.orgSettings.orgId, f.a.orgId));
+    const [project] = await f.t.admin.db
+      .insert(schema.projects)
+      .values({
+        orgId: f.a.orgId,
+        contractorId: cp!.id,
+        name: 'Перенос базы',
+        plan: BigInt(som(1000)) as never,
+        status: 'in_progress',
+        leadEmployeeId: f.people['acc-a']!.employeeId,
+        startsOn: '2026-10-01',
+        endsOn: '2026-12-31',
+      } as never)
+      .returning({ id: schema.projects.id });
+    const post = (path: string, body: Record<string, unknown>) =>
+      apiRequest(f.app, 'POST', `/api/projects/${project!.id}/${path}`, owner, {
+        date: '2026-10-17',
+        ...body,
+      });
+    expect(await refusal(await post('payments', { amount: som(10), account: MISSING }))).toEqual([
+      400,
+      'firm_account_invalid',
+      'account',
+    ]);
+    const res = await post('payments', { amount: som(400), account: 'owner' });
+    expect(res.status, await res.clone().text()).toBe(201);
+    const back = await post('refund', { amount: som(100), reason: 'Сделали не всё' });
+    expect(back.status, await back.clone().text()).toBe(201);
+    expect((await opsOf('proj')).map((o) => [o.accountKey, o.sum]).sort()).toEqual(
+      [
+        ['owner', som(-100)],
+        ['owner', som(400)],
+      ].sort(),
+    );
+  });
+
+  it('выплата зарплаты: владелец видит имя, «Учёт: видеть» без «Видеть зарплату» — только сумму, в списке и в Excel', async () => {
+    await f.t.admin.db.insert(schema.payOuts).values({
+      orgId: f.a.orgId,
+      employeeId: f.people['hr-a']!.employeeId,
+      month: '2026-09-01',
+      kind: 'pay',
+      paidOn: '2026-10-05',
+      accountKind: 'cash',
+      amount: som(777),
+    });
+    await f.t.admin.db
+      .insert(schema.rolePermissions)
+      .values({ orgId: f.a.orgId, roleId: f.roleIds.senior, permissionId: 'export' })
+      .onConflictDoNothing();
+    const seen = async (cookie: string) => {
+      const list = JSON.stringify(
+        (
+          await ok(await call('GET', '/ops?size=all', cookie), (x) => FirmOpList.parse(x))
+        ).items.filter((x) => x.sum === som(-777)),
+      );
+      const file = await call('GET', '/ops/export?cols=d,t', cookie);
+      expect(file.status).toBe(200);
+      return [list, JSON.stringify(unzipTexts(new Uint8Array(await file.arrayBuffer())))];
+    };
+    for (const text of await seen(owner)) expect(text).toContain('hr-a');
+    for (const text of await seen(viewer)) expect(text).not.toContain('hr-a');
+  });
+
   it('бонус со счёта — расход «Бонусы сотрудникам», без счёта — только остаток сотрудника; выбор «кому» и «за что»', async () => {
     const employeeId = f.people['hr-a']!.employeeId;
     const pick = async (what: string, cookie = owner) =>
@@ -642,6 +824,19 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
       sum: som(-100),
       kind: 'out',
     });
+
+    // «Какой счёт оплатили?» — неоплаченные счета с остатком.
+    const bill = await add({
+      pay: undefined,
+      dueOn: '2026-10-25',
+      supplierName: 'ОсОО «Выбор»',
+      amount: som(440),
+    });
+    expect((await pick('bill')).find((x) => x.id === bill)).toMatchObject({
+      kind: 'bill',
+      sum: som(440),
+    });
+    expect((await pick('fee')).every((x) => x.kind === 'fee')).toBe(true);
 
     // Выбор — по праву самой записи: «видеть» мало, чтобы списывать бонусы и проводить оплаты.
     for (const what of ['fee', 'bill', 'bon'])

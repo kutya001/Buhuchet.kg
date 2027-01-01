@@ -608,8 +608,8 @@ export function ExpenseCardDialog({
                 type="button"
                 data-ma-edit=""
                 className={buttonClass()}
-                disabled={!!e.lock}
-                title={e.lock ?? undefined}
+                disabled={!!e.editLock}
+                title={e.editLock ?? undefined}
                 onClick={() => windows.editExpense(e)}
               >
                 {t('ma.edit')}
