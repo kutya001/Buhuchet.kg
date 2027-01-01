@@ -35,6 +35,15 @@ export async function firmNoticeUsers(tx: Tx, permission: PermissionId): Promise
   return rows.map((r) => r.userId);
 }
 
+/** Красное число у «Платёжного календаря»: сколько к оплате уже просрочено (прототип `maTabs`, `maDue`). */
+export async function firmLateCount(
+  tx: Tx,
+  o: Omit<FirmBookOptions, 'payView' | 'until'>,
+): Promise<number> {
+  const book = await loadFirmBook(tx, { ...o, payView: false });
+  return firmDue(book, o.t).filter((x) => x.due < o.today).length;
+}
+
 /**
  * Что напоминать «оплатить до»: счета поставщиков и повторяющиеся расходы со сроком через `days` дней и раньше
  * (прототип `maBell`). Взносы и налог с зарплаты сюда не входят: они видны в календаре.

@@ -56,6 +56,10 @@ export interface MovePreset {
   note?: string;
   date?: IsoDate;
   recurring?: { id: string; key: string };
+  title?: string;
+  sub?: string;
+  /** Подсказка под суммой. */
+  hint?: string;
 }
 
 type MoveField = 'sum' | 'date' | 'acc' | 'to' | 'fee' | 'note';
@@ -114,7 +118,8 @@ function MoveForm({
   const first = form.accounts[0]?.key ?? '';
   const [st, setSt] = useState(() => ({
     kind: kind as string,
-    acc: preset.account ?? first,
+    // Плановый платёж «по факту»: счёт выбирают сами, как в окне «Расход».
+    acc: preset.account ?? (preset.recurring ? '' : first),
     to: form.accounts.find((a) => a.key !== first && a.key === 'cash')?.key ?? '',
     sum: preset.amount ? formatSom(preset.amount, 'auto') : '',
     fee: '',
@@ -161,15 +166,21 @@ function MoveForm({
     if (!res.ok) return fail(res.error);
     refresh();
     onClose();
-    toast(t('ma.move.done', { kind: t(firmMoveTextKey(k)), amount: formatSomWithUnit(n) }), {
-      icon: tr ? 'repeat' : 'wallet',
-    });
+    toast(
+      t('ma.move.done', {
+        kind: preset.title ?? t(firmMoveTextKey(k)),
+        amount: formatSomWithUnit(n),
+      }),
+      {
+        icon: tr ? 'repeat' : 'wallet',
+      },
+    );
   };
 
   return (
     <FirmFormModal
-      title={t(tr ? 'ma.mv.tr' : inc ? 'ma.mv.inc' : 'ma.move.title')}
-      sub={t(tr ? 'ma.move.sub_tr' : inc ? 'ma.move.sub_inc' : 'ma.move.sub')}
+      title={preset.title ?? t(tr ? 'ma.mv.tr' : inc ? 'ma.mv.inc' : 'ma.move.title')}
+      sub={preset.sub ?? t(tr ? 'ma.move.sub_tr' : inc ? 'ma.move.sub_inc' : 'ma.move.sub')}
       open={open}
       onClose={onClose}
       ok={t('ma.record')}
@@ -196,7 +207,7 @@ function MoveForm({
           label={t(tr ? 'ma.move.from' : 'ma.f.account')}
           value={st.acc}
           required
-          options={accounts}
+          options={[...(st.acc ? [] : [['', t('ma.f.pick_account')] as const]), ...accounts]}
           error={errors.acc}
           onChange={(acc) => set({ acc }, 'acc', 'to')}
         />
@@ -219,6 +230,7 @@ function MoveForm({
           value={st.sum}
           money
           required
+          hint={preset.hint}
           error={errors.sum}
           onChange={(sum) => set({ sum }, 'sum')}
         />

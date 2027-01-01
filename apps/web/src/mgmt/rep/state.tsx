@@ -76,7 +76,7 @@ export function StateReport({ win }: { win: MgmtOpen }) {
               sub={t('mar.rep.accounts_sub')}
             >
               <SumLines
-                win={win}
+                onOpen={(x) => win.account(x.id)}
                 rows={data.accounts.map((a) => ({
                   id: a.key,
                   title: a.name,

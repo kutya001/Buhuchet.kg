@@ -1,25 +1,38 @@
 'use client';
 
+import {
+  addMonths,
+  formatDateRu,
+  formatSomWithUnit,
+  monthOf,
+  type IsoDate,
+} from '@buhuchet/domain';
 import type { MgmtPay, MgmtPlanRow, MgmtTarget } from '@buhuchet/shared';
 import { useToast } from '@buhuchet/ui';
 import { useRouter } from 'next/navigation';
 import { useState, type ReactNode } from 'react';
 import { openContractorCard, useContractorCardOn } from '../../contractors/card-store';
 import { closeSlot, openSlot, type DialogSlot } from '../../dialog-slot';
+import { BonusEmployeeDialog } from '../../finance/staff-bonuses';
 import { useFeeDialogs } from '../../fees/fee-dialogs';
 import { ServicePayDialog } from '../../finance/service-dialogs';
 import { useT } from '../../l10n/provider';
+import { todayBishkek } from '../../money/payment-dialog';
 import { ProjectPayDialog } from '../../projects/project-payments';
 import { useShell } from '../../shell/context';
 import { tabHref } from '../../shell/modules';
 import { useMoneyWindows } from '../ops/windows';
+import { LoansDialog, TaxOverDialog } from '../debt/windows';
 import { usePayWindows } from '../pay/windows';
 import { RecurringDialog, type RecurringPreset } from './recurring-dialog';
 
-type PayRow = Pick<MgmtPlanRow, 'title' | 'note' | 'left' | 'pay'>;
+type PayRow = Pick<MgmtPlanRow, 'title' | 'note' | 'left' | 'pay' | 'date'>;
 type Slot =
   | { kind: 'service' | 'project'; id: string; contractorId: string; row: PayRow }
-  | { kind: 'recurring'; id?: string; pre?: RecurringPreset };
+  | { kind: 'recurring'; id?: string; pre?: RecurringPreset }
+  | { kind: 'taxover'; target: Extract<MgmtTarget, { kind: 'taxover' }> }
+  | { kind: 'loans' }
+  | { kind: 'bonus'; id: string };
 
 /**
  * Что открывает строка календаря, долга и отчёта (прототип `maPlOpen`, `maPlPay`, `maOpenRow`): карточка
@@ -33,6 +46,8 @@ export function useMgmtOpen(): {
   canPay: (pay: MgmtPay | null) => boolean;
   pay: (row: PayRow) => void;
   recurring: (o: { id?: string; pre?: RecurringPreset }) => void;
+  /** Карточка счёта фирмы. */
+  account: (key: string) => void;
   /** «+ Добавить» календаря и долгов; чужой способ — false. */
   add: (actionId: string) => boolean;
   dialogs: ReactNode;
@@ -61,8 +76,11 @@ export function useMgmtOpen(): {
         return money.supplierCard(target.id);
       case 'recurring':
         return setSlot(openSlot<Slot>({ kind: 'recurring', id: target.id }));
-      case 'sheet':
       case 'paytax':
+        if (canPay({ ...target }))
+          return payroll.payTax({ tax: target.tax, month: target.month, left: target.left });
+        return void toast(t('mar.cal.sheet_closed'), { icon: 'lock' });
+      case 'sheet':
         if (!access.can('payView')) return void toast(t('mar.cal.sheet_closed'), { icon: 'lock' });
         return payroll.sheet(target.month);
       case 'over':
@@ -72,9 +90,11 @@ export function useMgmtOpen(): {
       case 'person':
         return router.push(tabHref('ma', 'pay'));
       case 'bonus':
-        return router.push(tabHref('staff', 'bonus'));
+        return setSlot(openSlot<Slot>({ kind: 'bonus', id: target.id }));
       case 'loans':
-        return router.push(tabHref('ma', 'ops'));
+        return setSlot(openSlot<Slot>({ kind: 'loans' }));
+      case 'taxover':
+        return setSlot(openSlot<Slot>({ kind: 'taxover', target }));
     }
   };
   const canOpen = (target: MgmtTarget | null) =>
@@ -88,8 +108,16 @@ export function useMgmtOpen(): {
     if (p.kind === 'paytax') return access.can('maEdit') || access.can('payRun');
     return access.can('maEdit');
   };
-  const payRecurring = (p: Extract<MgmtPay, { kind: 'recurring' }>) => {
+  // «Оплачено» у планового платежа (прототип `maRecPay`): месяц расхода — месяц срока, а не сегодняшний.
+  const payRecurring = (p: Extract<MgmtPay, { kind: 'recurring' }>, due: IsoDate) => {
+    const now = monthOf(todayBishkek());
     const pre = {
+      title: t(p.move && !p.move.endsWith('-') ? 'mar.rec.got_title' : 'mar.rec.paid_title'),
+      sub: t('mar.rec.pay_sub', { name: p.name, date: formatDateRu(due) }),
+      hint:
+        p.estimated && p.amount
+          ? t('mar.rec.pay_hint', { amount: formatSomWithUnit(p.amount) })
+          : undefined,
       amount: p.estimated ? undefined : p.amount,
       account: p.account ?? undefined,
       note: p.note,
@@ -98,6 +126,7 @@ export function useMgmtOpen(): {
     if (p.move) return money.move(p.move, pre);
     money.expense({
       ...pre,
+      month: monthOf(due) > addMonths(now, 2) ? now : monthOf(due),
       categoryId: p.categoryId ?? undefined,
       supplierId: p.supplierId ?? undefined,
     });
@@ -123,7 +152,7 @@ export function useMgmtOpen(): {
       case 'expense':
         return money.payExpense(p.id);
       case 'recurring':
-        return payRecurring(p);
+        return payRecurring(p, row.date);
     }
   };
 
@@ -137,7 +166,7 @@ export function useMgmtOpen(): {
 
   const d = slot?.data;
   const record =
-    d && d.kind !== 'recurring'
+    d?.kind === 'service' || d?.kind === 'project'
       ? {
           id: d.id,
           name: d.row.note,
@@ -152,6 +181,7 @@ export function useMgmtOpen(): {
     canPay,
     pay,
     add,
+    account: money.account,
     recurring: (o) => setSlot(openSlot<Slot>({ kind: 'recurring', ...o })),
     dialogs: (
       <>
@@ -178,6 +208,15 @@ export function useMgmtOpen(): {
         ) : null}
         {slot && d?.kind === 'recurring' ? (
           <RecurringDialog key={slot.n} open={slot.open} onClose={close} id={d.id} pre={d.pre} />
+        ) : null}
+        {slot && d?.kind === 'bonus' ? (
+          <BonusEmployeeDialog key={slot.n} employeeId={d.id} open={slot.open} onClose={close} />
+        ) : null}
+        {slot && d?.kind === 'loans' ? (
+          <LoansDialog key={slot.n} open={slot.open} onClose={close} onMove={money.moveCard} />
+        ) : null}
+        {slot && d?.kind === 'taxover' ? (
+          <TaxOverDialog key={slot.n} target={d.target} open={slot.open} onClose={close} />
         ) : null}
       </>
     ),

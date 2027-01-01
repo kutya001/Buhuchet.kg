@@ -14,12 +14,13 @@ import {
   type Translate,
 } from '@buhuchet/domain';
 import { ApiError } from '@buhuchet/shared';
+import type { SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
 import type { ApiDeps } from '../../../deps';
 import type { AppEnv } from '../../../env';
 import { apiFail } from '../../../errors';
 import { orgContextOf } from '../../../middleware/access';
-import { subjectOf, todayOf } from '../../contractors/common';
+import { scopeSqlOf, subjectOf, todayOf } from '../../contractors/common';
 import { serverTexts } from '../../l10n/texts';
 
 /*
@@ -54,6 +55,8 @@ export interface MgmtView {
   raw: (key: string) => string;
   payView: boolean;
   canEdit: boolean;
+  /** Чьи карточки контрагентов видит: право «Видеть контрагентов» и область «Свои» или «Все». */
+  clients: SQL | null | undefined;
 }
 
 async function withMgmtErrors<T>(run: () => Promise<T>): Promise<T> {
@@ -93,6 +96,7 @@ export async function inMgmt<T>(
     raw,
     payView: hasPermission(subject, 'payView'),
     canEdit: hasPermission(subject, 'maEdit'),
+    clients: hasPermission(subject, 'cpView') ? scopeSqlOf(subject) : null,
   };
   c.header('Cache-Control', 'no-store');
   return withOrgContext(deps.db, kind ? { ...ctx, kind } : ctx, async (tx) => {

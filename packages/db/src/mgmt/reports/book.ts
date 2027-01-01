@@ -22,7 +22,7 @@ import {
   type YearMonth,
   type LedgerKind,
 } from '@buhuchet/domain';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { feeSubjectsWithPayments } from '../../fees/fees';
 import { bonusBalanceRows } from '../../finance/bonuses';
@@ -60,6 +60,11 @@ export interface FirmBookOptions {
   payView: boolean;
   /** До какого месяца нужны начисления за обслуживание (календарь); по умолчанию — текущий. */
   until?: YearMonth;
+  /**
+   * Чьи карточки контрагентов видит сотрудник: условие «Свои», `null` — ничьи, пусто — все. Реквизиты
+   * остальных в дополнительных столбцах пустые (как в «Операциях»).
+   */
+  clients?: SQL | null;
 }
 
 const LEDGER_REF = {
@@ -332,7 +337,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       title: x.title,
       ref: {
         kind: LEDGER_REF[x.ref.kind],
-        id: ownerOf.get(x.ref.id ?? '') ?? x.ref.id ?? '',
+        id: x.ref.personId ?? ownerOf.get(x.ref.id ?? '') ?? x.ref.id ?? '',
         contractorId: x.ref.contractorId,
       },
     })),

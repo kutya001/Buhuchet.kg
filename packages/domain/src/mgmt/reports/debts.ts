@@ -34,7 +34,9 @@ export type DebtRef =
   | { kind: 'expense'; id: string }
   | { kind: 'supplier'; id: string }
   | { kind: 'sheet'; month: YearMonth }
-  | { kind: 'paytax'; tax: 'soc' | 'tax'; month: YearMonth; over: boolean }
+  | { kind: 'paytax'; tax: 'soc' | 'tax'; month: YearMonth; left: Tyiyn }
+  /** «Уплачено больше, чем начислено»: начислено после исправления и уплачено. */
+  | { kind: 'taxover'; tax: 'soc' | 'tax'; month: YearMonth; sum: Tyiyn; paid: Tyiyn }
   | { kind: 'over'; id: string; month: YearMonth }
   | { kind: 'bonus'; id: string }
   | { kind: 'loans' };
@@ -168,14 +170,28 @@ export function firmDebts(book: FirmBook, t: Translate): DebtRow[] {
       who: t(x.kind === 'soc' ? 'mar.debt.socfund' : 'mar.debt.tax_office'),
       note: payTaxName(t, x.kind, x.month),
     };
-    const ref = (over: boolean): DebtRef => ({ kind: 'paytax', tax: x.kind, month: x.month, over });
-    add({ side: 'in', kind: 'tax_over', ...who, due: null, sum: -x.left, ref: ref(true) });
-    add({ side: 'out', kind: 'paytax', ...who, due: x.due, sum: x.left, ref: ref(false) });
+    const tax = { tax: x.kind, month: x.month };
+    add({
+      side: 'in',
+      kind: 'tax_over',
+      ...who,
+      due: null,
+      sum: -x.left,
+      ref: { kind: 'taxover', ...tax, sum: x.sum, paid: x.sum - x.left },
+    });
+    add({
+      side: 'out',
+      kind: 'paytax',
+      ...who,
+      due: x.due,
+      sum: x.left,
+      ref: { kind: 'paytax', ...tax, left: x.left },
+    });
   }
 
   // Выдано больше, чем вышло по закону: само из зарплаты не вычитается, удержать можно отдельным действием (Т6).
   for (const p of approved) {
-    const note = t('mar.for_month', { month: monthLabel(p.month) });
+    const note = t('mar.debt.pay_over_note', { month: monthLabel(p.month) });
     if (book.payView && p.rows)
       for (const r of p.rows)
         add({

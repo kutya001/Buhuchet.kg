@@ -102,10 +102,14 @@ describe('расписание повторов', () => {
     [{ freq: 'w' as const }, ['date_required']],
     [{ freq: 'once' as const, startDate: '2026-10-31' }, ['before_start']],
     [{ until: '2026-12-30' }, ['until_before']],
+    [{ fromMonth: '2031-12' }, []],
+    [{ fromMonth: '9999-12' }, ['too_far']],
+    [{ freq: 'd' as const, startDate: '9999-12-31' }, ['too_far']],
+    [{ until: '9999-12-31' }, ['too_far']],
   ])('проверка окна %j', (patch, problems) => {
-    expect(recurProblems({ ...good, ...patch }, '2026-11-01').map((x) => x.problem)).toEqual(
-      problems,
-    );
+    expect(
+      recurProblems({ ...good, ...patch }, '2026-11-01', '2026-12-10').map((x) => x.problem),
+    ).toEqual(problems);
   });
 });
 
@@ -132,11 +136,9 @@ describe('платёжный календарь', () => {
         },
       ]),
     );
-    // «за что» у повтора без примечания экран дописывает расписанием — сверяется отдельно
     for (const w of want.plan) {
       const m = mine.get(w.key);
-      expect({ ...m, note: '' }, w.key).toEqual({ ...w, note: '' });
-      if (!w.key.startsWith('r')) expect(m!.note).toBe(w.note);
+      expect(m, w.key).toEqual(w);
     }
     expect(mine.size).toBe(want.plan.length);
   });

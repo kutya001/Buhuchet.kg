@@ -61,7 +61,7 @@ export function RecurringLists({ win }: { win: MgmtOpen }) {
   );
 }
 
-function RecurringRow({ row: r, onOpen }: { row: MgmtRecurringRow; onOpen?: () => void }) {
+export function RecurringRow({ row: r, onOpen }: { row: MgmtRecurringRow; onOpen?: () => void }) {
   const t = useT();
   const tone = !r.active
     ? 'bg-label-bg text-label'

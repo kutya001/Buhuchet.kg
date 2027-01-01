@@ -4,6 +4,7 @@ import type { YearMonth } from '@buhuchet/domain';
 import {
   ListValues,
   MgmtCalendar,
+  MgmtLateCount,
   MgmtMainPlan,
   MgmtPlanFact,
   MgmtPlanFactList,
@@ -52,6 +53,13 @@ export const calendarQuery = (month: YearMonth | null) =>
     queryFn: () => mgmtJson(mgmtApi.calendar.$get({ query: month ? { month } : {} }), MgmtCalendar),
     staleTime: 0,
   });
+
+/** Красное число у вкладки: сколько к оплате уже просрочено. */
+export const mgmtLateQuery = queryOptions({
+  queryKey: [...KEY, 'calendar', 'late'],
+  queryFn: () => mgmtJson(mgmtApi.calendar.late.$get(), MgmtLateCount),
+  staleTime: 60_000,
+});
 
 export const planFactQuery = (month: YearMonth) =>
   queryOptions({
