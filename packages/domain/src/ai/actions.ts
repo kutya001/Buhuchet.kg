@@ -5,7 +5,8 @@ import { aiSectionStop, type AiSection, type AiSectionState, type AiSectionStop 
 /*
  * «Что ИИ может менять» (доработки 25.12.2026, П13, П14, П16): каждое изменение — отдельное действие. Сначала
  * все закрыты, у роли «Владелец» тоже; открывает их ролям владелец. Нужны оба условия: действие открыто роли
- * и у сотрудника есть обычное право. Чего нет в списке (деньги, удаление, архив, права), включить нельзя.
+ * и у сотрудника есть обычное право. Чего нет в списке (деньги клиентов, удаление, архив, права), включить
+ * нельзя; учёт самой фирмы (П14, 01.01.2027) открыт, но каждая запись ждёт кнопку.
  * Стоимость обслуживания (версия 222, П3) меняет только владелец организации: другой роли действие не открыть.
  */
 
@@ -28,6 +29,14 @@ export const AI_ACTIONS = [
   'tasks',
   'comments',
   'message',
+  // Учёт самой фирмы (доработки 01.01.2027, П14).
+  'ma_exp',
+  'ma_pay',
+  'ma_move',
+  'ma_calc',
+  'ma_prem',
+  'ma_ok',
+  'ma_out',
 ] as const;
 export type AiAction = (typeof AI_ACTIONS)[number];
 
@@ -71,6 +80,14 @@ export const AI_ACTION_RULES: Readonly<Record<AiAction, AiActionRule>> = {
   tasks: { section: 'tasks', permissions: ['tasksCreate'], confirm: 'mode', undo: null },
   comments: { section: 'tasks', permissions: [], confirm: 'mode', undo: null },
   message: { section: 'msg', permissions: ['cpPage'], confirm: 'steps', undo: null },
+  ma_exp: { section: 'ma_m', permissions: ['maEdit'], confirm: 'accept', undo: 'value' },
+  ma_pay: { section: 'ma_m', permissions: ['maEdit'], confirm: 'accept', undo: null },
+  ma_move: { section: 'ma_m', permissions: ['maEdit'], confirm: 'accept', undo: 'value' },
+  // Расчёт — только черновик ведомости: денег не трогает, сотрудники его не видят.
+  ma_calc: { section: 'ma_p', permissions: ['payRun'], confirm: 'mode', undo: null },
+  ma_prem: { section: 'ma_p', permissions: ['payRun'], confirm: 'accept', undo: 'value' },
+  ma_ok: { section: 'ma_p', permissions: ['payRun'], confirm: 'accept', undo: null },
+  ma_out: { section: 'ma_p', permissions: ['payRun'], confirm: 'accept', undo: null },
 };
 
 /** Какие роли что получили: действие → номера ролей; нет записи — «Никому». */

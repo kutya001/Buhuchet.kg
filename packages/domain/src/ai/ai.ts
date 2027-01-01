@@ -27,7 +27,20 @@ export const AI_ACCESS_MINUTES = 60;
 export const AI_REFRESH_GRACE_SECONDS = 60;
 
 /** Разделы таблицы доступов (П1; прототип `AI_SECS`), в порядке таблицы. */
-export const AI_SECTIONS = ['rep', 'cps', 'pay', 'tasks', 'fin', 'fee', 'kpi', 'msg'] as const;
+export const AI_SECTIONS = [
+  'rep',
+  'cps',
+  'pay',
+  'tasks',
+  'fin',
+  'fee',
+  'kpi',
+  'msg',
+  // Учёт самой фирмы (доработки 01.01.2027, П14): сначала закрыты.
+  'ma_m',
+  'ma_p',
+  'ma_r',
+] as const;
 export type AiSection = (typeof AI_SECTIONS)[number];
 export const isAiSection = (v: string): v is AiSection =>
   (AI_SECTIONS as readonly string[]).includes(v);
@@ -37,6 +50,8 @@ interface AiSectionRule {
   read?: PermissionId;
   /** Модуль учётной политики; выключен — раздела нет. */
   feature?: Feature;
+  /** Закрыт, пока владелец сам не откроет: учёт фирмы и зарплата. */
+  off?: true;
 }
 
 export const AI_SECTION_RULES: Readonly<Record<AiSection, AiSectionRule>> = {
@@ -48,10 +63,14 @@ export const AI_SECTION_RULES: Readonly<Record<AiSection, AiSectionRule>> = {
   fee: { read: 'fee', feature: 'fee' },
   kpi: { read: 'kpiView', feature: 'indicators' },
   msg: { read: 'cpPage', feature: 'cppage' },
+  ma_m: { read: 'maView', feature: 'mgmt', off: true },
+  ma_p: { read: 'payView', feature: 'mgmt', off: true },
+  ma_r: { read: 'maView', feature: 'mgmt', off: true },
 };
 
 /**
- * «Читать» по разделам: `all` — все роли, иначе номер роли; нет записи — открыто (прототип `ORG.aiAcc`). В
+ * «Читать» по разделам: `all` — все роли, иначе номер роли; нет записи — открыто, а у разделов `off` — закрыто
+ * (прототип `ORG.aiAcc`). В
  * сохранённом до П13 бывает и `w` — прежнее «Предлагать изменения»: оно больше ничего не значит, изменения
  * открываются по действиям (`actions.ts`).
  */
@@ -61,7 +80,8 @@ export const AI_ACCESS_ALL = 'all';
 
 /** Открыт ли раздел роли: своя настройка роли важнее общей. */
 export const aiReadOpen = (access: AiAccess, roleId: string, section: AiSection): boolean =>
-  (Object.hasOwn(access, roleId) ? access[roleId] : access[AI_ACCESS_ALL])?.[section]?.r !== false;
+  (Object.hasOwn(access, roleId) ? access[roleId] : access[AI_ACCESS_ALL])?.[section]?.r ??
+  !AI_SECTION_RULES[section].off;
 
 /** Переключатель «Читать»: первая правка для роли начинается с копии общей настройки (прототип `aiAccSet`). */
 export function withAiAccess(
@@ -86,7 +106,7 @@ export function aiAccessChanges(from: AiAccess, to: AiAccess): AiAccessChange[] 
       continue;
     }
     for (const section of AI_SECTIONS) {
-      const on = to[key]?.[section]?.r !== false;
+      const on = aiReadOpen(to, key, section);
       if (on !== aiReadOpen(from, key, section)) out.push({ key, section, what: 'r', on });
     }
   }

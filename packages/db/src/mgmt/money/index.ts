@@ -4,6 +4,7 @@ export {
   FIRM_ENTITIES,
   firmExpenseFacts,
   lockFirmBooks,
+  openExpenses,
   type FirmAudit,
   type FirmExpenseFacts,
 } from './common';

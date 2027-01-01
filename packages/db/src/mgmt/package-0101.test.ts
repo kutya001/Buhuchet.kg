@@ -13,7 +13,7 @@ import {
   seedAccessReference,
   seedPlatformDictionaries,
 } from '../testing';
-import { assertMonthOpen, lockMonthForClosing } from './closing';
+import { assertMonthOpen, lockClosing } from './closing';
 import { withPayAccess } from './payroll';
 import { responsibleAt } from './responsible';
 
@@ -376,13 +376,15 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
       await expect(write('ops', '2026-09-30')).resolves.toBeUndefined();
     });
 
-    it('прежнее «Закрыть месяц» держит деньги клиентов и не трогает остальное', async () => {
+    it('прежнее «Закрыть месяц» проверяют сами списания: документу закрытия оно не родня', async () => {
+      await feature(true);
       await raw()`insert into closed_months (org_id, month, closed_by) values (${a.orgId}, '2026-08-01', ${a.ownerUserId})`;
-      await expect(write('fin', '2026-08-15')).rejects.toBeInstanceOf(MonthClosedError);
+      await expect(write('fin', '2026-08-15')).resolves.toBeUndefined();
       await expect(write('ops', '2026-08-15')).resolves.toBeUndefined();
     });
 
     it('запись держит месяц общей блокировкой, закрытие — исключительной с тем же ключом', async () => {
+      await feature(true);
       // Без параллельных соединений: пул тестов бывает из одного, а журнал блокировок читает администратор.
       const held = (o: CreatedOrganization, take: (tx: Tx) => Promise<unknown>) =>
         as(o, async (tx) => {
@@ -396,8 +398,8 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
       const writing = await held(a, (tx) =>
         assertMonthOpen(tx, { section: 'ops', month: '2026-07' }),
       );
-      const closing = await held(a, (tx) => lockMonthForClosing(tx, '2026-07'));
-      const other = await held(b, (tx) => lockMonthForClosing(tx, '2026-07'));
+      const closing = await held(a, (tx) => lockClosing(tx));
+      const other = await held(b, (tx) => lockClosing(tx));
       expect([writing.mode, closing.mode]).toEqual(['ShareLock', 'ExclusiveLock']);
       expect(closing.key).toBe(writing.key);
       expect(other.key).not.toBe(closing.key);

@@ -149,8 +149,8 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: кнопки
       )[0]!.status;
     const id = await give({
       text: 'Сверка',
-      keyboard: [[{ text: 'Взять в работу', data: `taskWork:${task}` }]],
-    } as BotMessage);
+      buttons: [[{ text: 'Взять в работу', action: 'taskWork', arg: task }]],
+    });
     expect(await press(id, `taskWork:${task}`)).toBe(monthClosedText('task', '2026-09'));
     expect(await status()).toBe('todo');
     await shut({

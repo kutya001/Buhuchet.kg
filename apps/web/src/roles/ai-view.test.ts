@@ -27,13 +27,10 @@ const row = (a: RoleAi, id: string, rights: PermissionId[] = []) =>
     .find((r) => r.id === id)!;
 
 describe('«Доступы ИИ» в правах роли (версия 222, П1)', () => {
-  it('сначала: читать — все разделы, менять — ничего; на ПК группы раскрыты', () => {
+  it('сначала: читать — все разделы, кроме «Учёта фирмы», менять — ничего; на ПК группы раскрыты', () => {
     const [read, acts] = view(ai());
-    expect([read!.count, read!.total, read!.full]).toEqual([
-      AI_SECTIONS.length,
-      AI_SECTIONS.length,
-      true,
-    ]);
+    const open = AI_SECTIONS.filter((s) => !s.startsWith('ma_')).length;
+    expect([read!.count, read!.total, read!.full]).toEqual([open, AI_SECTIONS.length, false]);
     expect([acts!.count, acts!.total, acts!.full, acts!.open]).toEqual([
       0,
       AI_ACTIONS.length,
