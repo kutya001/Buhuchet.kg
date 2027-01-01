@@ -361,4 +361,71 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await expect(win).toBeHidden();
     expect(await owner()).toBe(som(10_500));
   });
+
+  test('(П2, К7) аванс из «Операций»: ведомость зарплаты открылась и выплачена, операция в списке и в Excel, нажатие открывает выплату', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    test.slow();
+    const origin = await firm(page, baseURL, 100_000);
+    const api = page.request;
+    const worker = await post(api, origin, '/api/mgmt/pay/workers', {
+      name: 'Курьеров Азамат',
+      requisites: '',
+    });
+    const { stamp } = await read<{ stamp: string | null }>(
+      api,
+      `/api/mgmt/pay/people/${worker.id}`,
+    );
+    const terms = await api.put(`/api/mgmt/pay/people/${worker.id}/terms`, {
+      headers: { origin },
+      data: {
+        kind: 'td',
+        post: 'Курьер',
+        hired: `${today().slice(0, 7)}-01`,
+        from: null,
+        rate: 1,
+        extraDeduction: 0,
+        noAvg: false,
+        methods: { salary: { v: som(50_000) } },
+        trialUntil: null,
+        contractNumber: '',
+        contractDate: null,
+        hire: false,
+        seen: stamp,
+      },
+    });
+    expect(terms.ok(), await terms.text()).toBe(true);
+
+    await page.goto('/app/ma/ops');
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="adv"]').click();
+    const list = page.locator('[data-pay-list]');
+    await expect(list).toContainText('Курьеров Азамат');
+    await page.locator('[data-pay-list-pay]').click();
+    await page
+      .getByRole('dialog', { name: /^Отметить выплату/ })
+      .getByRole('button', { name: 'Выплатить' })
+      .click();
+    await expect(list).toContainText('Выплачена');
+    const { money } = await mainOf(api);
+    expect(money).toBeLessThan(som(100_000));
+
+    await page.goto('/app/ma/ops');
+    const row = opRow(page, isMobile, 'Курьеров Азамат');
+    await expect(row).toHaveCount(1);
+    // «В Excel» — на ПК: на телефоне у «Операций» простой список с поиском, как в прототипе.
+    if (!isMobile) {
+      const file = page.waitForEvent('download');
+      await page.getByRole('button', { name: 'В Excel', exact: true }).click();
+      await file;
+      await expect(
+        page.getByRole('status').filter({ hasText: 'Скачан файл Excel: 1 строка' }),
+      ).toBeVisible();
+    }
+    await row.click();
+    const card = page.getByRole('dialog').filter({ hasText: 'Курьеров Азамат' });
+    await expect(card.locator('[data-pay-out-cancel]')).toBeVisible();
+  });
 });
