@@ -17,7 +17,7 @@ if (!html) {
   html = path.join(tmpdir(), 'oracle-payroll.html');
   execFileSync('python3', [fileURLToPath(new URL('spec/prototype/build.py', root)), html]);
 }
-const browser = await chromium.launch({ executablePath: process.env.ORACLE_CHROMIUM || undefined });
+const browser = await chromium.launch({ executablePath: process.argv[3] });
 try {
   const page = await browser.newPage();
   await page.goto(pathToFileURL(path.resolve(html)).href);
