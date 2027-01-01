@@ -86,6 +86,43 @@ describe.skipIf(!databaseAvailable())('«Учёт»: напоминания об
     expect(await on('2026-10-27')).toBe(0);
   });
 
+  it('счёт поставщика — точной суммой, оплаченный — без напоминания', async () => {
+    const [cat] = await db()
+      .select({ id: schema.firmCategories.id })
+      .from(schema.firmCategories)
+      .where(eq(schema.firmCategories.orgId, f.a.orgId));
+    const bill = async (note: string, paid: boolean) => {
+      const [e] = await db()
+        .insert(schema.firmExpenses)
+        .values({
+          orgId: f.a.orgId,
+          expenseDate: '2026-11-01',
+          categoryId: cat!.id,
+          month: '2026-11-01',
+          amount: 12_345_00,
+          dueDate: '2026-11-12',
+          note,
+        })
+        .returning({ id: schema.firmExpenses.id });
+      if (paid)
+        await db().insert(schema.firmExpensePayments).values({
+          orgId: f.a.orgId,
+          expenseId: e!.id,
+          paidOn: '2026-11-02',
+          amount: 12_345_00,
+          accountKind: 'cash',
+        });
+      return e!.id;
+    };
+    const [due, paid] = [await bill('Ждёт', false), await bill('Оплачен', true)];
+    await on('2026-11-09');
+    const keys = (await rows('ma_due')).filter((r) => r.key?.includes('2026-11-12'));
+    expect(keys.length).toBeGreaterThan(0);
+    expect(keys.every((r) => r.key!.includes(due))).toBe(true);
+    expect(keys.some((r) => r.key!.includes(paid))).toBe(false);
+    expect(keys[0]!.text.replace(/\u00a0/g, ' ')).toContain('оплатить 12 345 сом до 12.11.2026');
+  });
+
   it('учёт выключен — напоминаний нет, чужая организация их не видит', async () => {
     const ids = await db()
       .select({ id: schema.bellNotifications.id })

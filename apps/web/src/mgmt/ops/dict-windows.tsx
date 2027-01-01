@@ -254,7 +254,7 @@ export function SupplierCardDialog({
               unit={t('report.plate.som')}
             />
             <Plate
-              id="adv"
+              id="advance"
               icon="wallet"
               color="blue"
               label={t('ma.sup.pl.adv')}

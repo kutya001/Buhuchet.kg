@@ -230,65 +230,69 @@ function Overview({
               />
             ))}
           </BigNumbers>
-          <Box
-            title={t('pay.w.who_what')}
-            actions={
-              <span className="text-[12px] font-normal text-muted">{t('pay.w.row_hint_how')}</span>
-            }
-          >
-            <MiniTable
-              label={t('pay.w.who_what')}
-              empty=""
-              columns={[
-                { key: 'who', label: t('pay.c.who') },
-                { key: 'what', label: t('pay.w.for_what') },
-                { key: 'gross', label: t('pay.c.gross'), numeric: true },
-                { key: 'net', label: t('pay.c.net'), numeric: true },
-                { key: 'paid', label: t('pay.c.given'), numeric: true },
-                { key: 'left', label: t('pay.c.left'), numeric: true },
-              ]}
-              rows={[
-                ...rows.map((r) => ({
-                  key: r.personId,
-                  wide: ['what'],
-                  cells: {
-                    who: (
-                      <span>
-                        {r.name}
-                        {r.kind === 'st' ? (
-                          <span className="ml-1.5 rounded-md bg-label-bg px-1.5 text-[11.5px] font-normal text-label">
-                            {t('pay.w.intern')}
-                          </span>
-                        ) : null}
-                      </span>
-                    ),
-                    what: linesText(r),
-                    gross: whole(r.gross),
-                    net: whole(r.net),
-                    paid: whole(r.paid),
-                    left: <b>{whole(r.left)}</b>,
+          <div data-pay-who="">
+            <Box
+              title={t('pay.w.who_what')}
+              actions={
+                <span className="text-[12px] font-normal text-muted">
+                  {t('pay.w.row_hint_how')}
+                </span>
+              }
+            >
+              <MiniTable
+                label={t('pay.w.who_what')}
+                empty=""
+                columns={[
+                  { key: 'who', label: t('pay.c.who') },
+                  { key: 'what', label: t('pay.w.for_what') },
+                  { key: 'gross', label: t('pay.c.gross'), numeric: true },
+                  { key: 'net', label: t('pay.c.net'), numeric: true },
+                  { key: 'paid', label: t('pay.c.given'), numeric: true },
+                  { key: 'left', label: t('pay.c.left'), numeric: true },
+                ]}
+                rows={[
+                  ...rows.map((r) => ({
+                    key: r.personId,
+                    wide: ['what'],
+                    cells: {
+                      who: (
+                        <span>
+                          {r.name}
+                          {r.kind === 'st' ? (
+                            <span className="ml-1.5 rounded-md bg-label-bg px-1.5 text-[11.5px] font-normal text-label">
+                              {t('pay.w.intern')}
+                            </span>
+                          ) : null}
+                        </span>
+                      ),
+                      what: linesText(r),
+                      gross: whole(r.gross),
+                      net: whole(r.net),
+                      paid: whole(r.paid),
+                      left: <b>{whole(r.left)}</b>,
+                    },
+                  })),
+                  {
+                    key: 'total',
+                    total: true,
+                    blank: ['what'],
+                    cells: {
+                      who: t('pay.w.total'),
+                      what: '',
+                      gross: whole(sum(rows, (r) => r.gross)),
+                      net: whole(sum(rows, (r) => r.net)),
+                      paid: whole(got),
+                      left: whole(left),
+                    },
                   },
-                })),
-                {
-                  key: 'total',
-                  total: true,
-                  blank: ['what'],
-                  cells: {
-                    who: t('pay.w.total'),
-                    what: '',
-                    gross: whole(sum(rows, (r) => r.gross)),
-                    net: whole(sum(rows, (r) => r.net)),
-                    paid: whole(got),
-                    left: whole(left),
-                  },
-                },
-              ]}
-              onOpen={(personId) => win.open({ w: 'how', personId, month })}
-            />
-            <div className="pt-2 text-[12px] text-muted">
-              {t('pay.w.over_cost', { sum: som(sum(rows, (r) => r.cost)) })}
-            </div>
-          </Box>
+                ]}
+                onOpen={(personId) => win.open({ w: 'how', personId, month })}
+              />
+              <div className="pt-2 text-[12px] text-muted">
+                {t('pay.w.over_cost', { sum: som(sum(rows, (r) => r.cost)) })}
+              </div>
+            </Box>
+          </div>
         </>
       ) : null}
     </div>

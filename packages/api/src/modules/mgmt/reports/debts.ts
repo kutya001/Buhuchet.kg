@@ -1,5 +1,11 @@
 import { createRoute, type RouteHandler } from '@hono/zod-openapi';
-import { exportFirmDebts, firmDebtSummary, firmDebtValues, listFirmDebts } from '@buhuchet/db';
+import {
+  exportFirmDebts,
+  firmDebtSummary,
+  firmDebtValues,
+  firmLoans,
+  listFirmDebts,
+} from '@buhuchet/db';
 import {
   ListExportParams,
   ListQueryParams,
@@ -8,6 +14,7 @@ import {
   MgmtDebtList,
   MgmtDebtSideParam,
   MgmtDebtSummary,
+  MgmtEntries,
 } from '@buhuchet/shared';
 import type { ApiDeps } from '../../../deps';
 import type { AppEnv } from '../../../env';
@@ -44,6 +51,19 @@ export const debtSummaryHandler =
   (deps: ApiDeps): RouteHandler<typeof debtSummaryRoute, AppEnv> =>
   async (c) =>
     c.json(await inMgmt(deps, c, (tx, v) => firmDebtSummary(tx, v)), 200);
+
+export const debtLoansRoute = createRoute({
+  method: 'get',
+  path: '/mgmt/debts/loans',
+  tags,
+  summary: 'Займы: получено и возвращено',
+  middleware: [maView] as const,
+  responses: { 200: { description: 'Займы фирмы', content: json(MgmtEntries) }, ...denied },
+});
+export const debtLoansHandler =
+  (deps: ApiDeps): RouteHandler<typeof debtLoansRoute, AppEnv> =>
+  async (c) =>
+    c.json({ items: await inMgmt(deps, c, (tx, v) => firmLoans(tx, v)) }, 200);
 
 export const debtListRoute = createRoute({
   method: 'get',

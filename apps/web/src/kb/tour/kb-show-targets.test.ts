@@ -150,12 +150,7 @@ describe('«Показать как»: элементы прототипа на 
         lost.push(`${step}: ${proto}`);
       }
     };
-    // Урок «Управленческий учёт» (v229) открывает общая сборка пакета вместе с экранами: до неё его шагов нет в
-    // KB_STEP_RULES, и показ никто не видит.
-    const shows = ref.kbShows.filter(
-      (s) => !/^ma(pol|money|ops|pay|exp|debt|dict|rep|close)$/.test(s.step),
-    );
-    for (const show of shows) {
+    for (const show of ref.kbShows) {
       const acts = show.items.flatMap((i) => [...(i.pre ?? []), ...(i.sub ?? [])]);
       for (const i of show.items) {
         seen(show.step, i.s);

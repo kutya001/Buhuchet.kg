@@ -55,6 +55,7 @@ export function Segments<T extends string>({
         <button
           key={o.value}
           type="button"
+          data-segment={o.value}
           aria-pressed={o.value === value}
           title={o.title}
           disabled={disabled || o.disabled}

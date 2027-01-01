@@ -14,6 +14,7 @@ import { leadSummaryQuery } from '../admin/leads-data';
 import { subsSummaryQuery } from '../admin/subs-data';
 import { adminRequestCountsQuery } from '../requests/requests-data';
 import { storageSummaryQuery } from '../afiles/afiles-data';
+import { mgmtLateQuery } from '../mgmt/cal/data';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { videoAdminStatusValuesQuery } from '../kb/video/video-data';
@@ -35,7 +36,11 @@ export type TabCounts = Partial<Record<MenuModuleId, Partial<Record<string, Shel
  * платформы», черновики «Новостей» и «Видео» и новые «Заявки» в Админке; у остальных их добавят их экраны. Запрос — только для
  * модулей, доступных пользователю (`appealsOn` — видна ли вкладка «Обращения с сайта»); пока ответа нет или запрос не удался — вкладки без чисел.
  */
-export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false): TabCounts {
+export function useTabCounts(
+  modules: readonly MenuModuleId[],
+  appealsOn = false,
+  mgmtOn = false,
+): TabCounts {
   const t = useT();
   const cps = useQuery({ ...contractorTabCountsQuery, enabled: modules.includes('cps') });
   // «Обращения с сайта» — новых обращений (прототип v212: `count: sapNew()`).
@@ -67,8 +72,11 @@ export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false
   });
   // «Подключения» ИИ — сколько действует (прототип v221 `aiAdmTabs`).
   const ai = useQuery({ ...aiAdminSummaryQuery, enabled: modules.includes('ai') });
+  // «Платёжный календарь» «Учёта» — сколько просрочено к оплате; считается, пока «Учёт» открыт.
+  const mgmt = useQuery({ ...mgmtLateQuery, enabled: mgmtOn });
   return useMemo(
     () => ({
+      ...(mgmt.data?.late ? { ma: { cal: { value: mgmt.data.late, tone: 'red' as const } } } : {}),
       ...(cps.data || appeals.data
         ? {
             cps: {
@@ -149,6 +157,7 @@ export function useTabCounts(modules: readonly MenuModuleId[], appealsOn = false
       ai.data,
       sent.data,
       reqs.data,
+      mgmt.data,
       t,
     ],
   );

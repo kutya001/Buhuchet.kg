@@ -19,7 +19,7 @@ import {
   type FirmBook,
 } from './book';
 import type { FirmMoveKind } from '../constants';
-import { recurTimeOf, recurTimes, dayInMonth } from './schedule';
+import { recurTimeOf, recurTimes, recurringWhen, dayInMonth } from './schedule';
 
 /*
  * «Платёжный календарь»: всё, что должно прийти и уйти, «Оплачено», «Без плана», «План и факт» (доработки
@@ -330,7 +330,8 @@ export function firmPlan(book: FirmBook, from: IsoDate, to: IsoDate, t: Translat
         group: r.move ? `mv:${r.move}` : `cat:${r.categoryId}`,
         groupName: kind,
         title: recurringName(book, r, t),
-        note: joinParts(r.name || r.supplierId ? kind : '', r.note),
+        // Ни названия, ни поставщика, ни примечания: «за что» — расписание (прототип `maRecTxt`).
+        note: joinParts(r.name || r.supplierId ? kind : '', r.note) || recurringWhen(r, t),
         sum: plan,
         fact: expense ? expensePaid(expense) : (move?.sum ?? 0),
         left: skip || move ? 0 : expense ? expenseLeft(expense) : plan,

@@ -287,8 +287,10 @@ export const FirmExpenseCard = z.object({
   ),
   deleted: z.boolean(),
   canEdit: z.boolean(),
-  /** Почему нельзя изменить и удалить (закрытый месяц); null — можно. */
+  /** Почему нельзя удалить (закрыт месяц расхода или оплаты); null — можно. */
   lock: z.string().nullable(),
+  /** Почему нельзя изменить (закрыт месяц расхода); null — можно. */
+  editLock: z.string().nullable(),
   audit: RecordAudit,
   history: FirmHistory,
 });

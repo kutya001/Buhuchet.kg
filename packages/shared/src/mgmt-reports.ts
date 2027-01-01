@@ -41,7 +41,20 @@ export const MgmtTarget = z.discriminatedUnion('kind', [
   /** «Выдано лишнего» сотруднику за месяц. */
   z.object({ kind: z.literal('over'), id: Uuid, month: Month }),
   z.object({ kind: z.literal('bonus'), id: Uuid }),
-  z.object({ kind: z.literal('paytax'), tax: z.enum(['soc', 'tax']), month: Month }),
+  z.object({
+    kind: z.literal('paytax'),
+    tax: z.enum(['soc', 'tax']),
+    month: Month,
+    left: Tyiyn,
+  }),
+  /** «Уплачено больше, чем начислено»: начислено после исправления и уплачено. */
+  z.object({
+    kind: z.literal('taxover'),
+    tax: z.enum(['soc', 'tax']),
+    month: Month,
+    sum: Tyiyn,
+    paid: Tyiyn,
+  }),
   z.object({ kind: z.literal('loans') }),
 ]);
 export type MgmtTarget = z.infer<typeof MgmtTarget>;
@@ -113,6 +126,10 @@ export const MgmtEntry = z.object({
 export type MgmtEntry = z.infer<typeof MgmtEntry>;
 export const MgmtEntries = z.object({ items: z.array(MgmtEntry) });
 export type MgmtEntries = z.infer<typeof MgmtEntries>;
+
+/** Красное число у вкладки «Платёжный календарь»: просрочено к оплате. */
+export const MgmtLateCount = z.object({ late: Count });
+export type MgmtLateCount = z.infer<typeof MgmtLateCount>;
 
 export const MgmtCalendarQuery = z.object({ month: Month.optional() });
 export const MgmtCalendar = z.object({

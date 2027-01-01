@@ -2,6 +2,7 @@ import {
   addDays,
   monthOf,
   RECUR_MAX,
+  RECUR_OFTEN_MAX,
   recurByMonth,
   RecordChangedError,
   RecordNotFoundError,
@@ -15,7 +16,7 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, count, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { updateWithHistory, writeHistory } from '../../history';
 import { createdByMe, replayed, requestBody } from '../../request-key';
@@ -88,10 +89,10 @@ async function fieldsOf(
   tx: Tx,
   f: RecurringInput,
   since: IsoDate,
-  t: Translate,
+  { today, t }: RecurringContext,
   current?: RecurringRecord,
 ) {
-  const problem = recurProblems(f, since)[0];
+  const problem = recurProblems(f, since, today)[0];
   if (problem) throw new MgmtPlanRefusedError(problem.problem, 400, problem.field);
   const categoryId = f.move ? null : f.categoryId;
   if (categoryId) {
@@ -153,16 +154,24 @@ const createdChanges = (f: RecurringFields) =>
     to: f[k],
   }));
 
+const often = (freq: RecurFreq) => freq === 'd' || freq === 'w';
+/** Плановых платежей не больше предела: от их числа зависит, как быстро считается календарь. */
+async function checkLimits(tx: Tx, freq: RecurFreq, own?: string): Promise<void> {
+  const rows = await tx
+    .select({ freq: firmRecurring.frequency })
+    .from(firmRecurring)
+    .where(and(isNull(firmRecurring.deletedAt), own ? ne(firmRecurring.id, own) : undefined));
+  if (rows.length >= RECUR_MAX) throw new MgmtPlanRefusedError('limit', 409);
+  if (often(freq) && rows.filter((r) => often(r.freq)).length >= RECUR_OFTEN_MAX)
+    throw new MgmtPlanRefusedError('often', 409);
+}
+
 async function insertRecurring(
   tx: Tx,
   fields: RecurringFields,
   o: { active?: boolean; skipped?: string[]; requestKey?: string | null } = {},
 ): Promise<string> {
-  const [{ n } = { n: 0 }] = await tx
-    .select({ n: count() })
-    .from(firmRecurring)
-    .where(isNull(firmRecurring.deletedAt));
-  if (n >= RECUR_MAX) throw new MgmtPlanRefusedError('limit', 409);
+  await checkLimits(tx, fields.frequency);
   const [row] = await tx
     .insert(firmRecurring)
     .values({
@@ -236,7 +245,7 @@ export async function addRecurring(
   ctx: RecurringContext,
 ): Promise<{ id: string }> {
   const { startsOn: since } = await lockFirmBooks(tx, ctx.today);
-  const fields = await fieldsOf(tx, input, since, ctx.t);
+  const fields = await fieldsOf(tx, input, since, ctx);
   if (input.requestKey) {
     const body = (f: RecurringFields) => requestBody(HISTORY_FIELDS.map((k) => f[k]));
     const [found] = await tx
@@ -284,6 +293,40 @@ const SPLIT_FIELDS = [
 const keyFrom = (key: string, from: IsoDate) => (key.length > 7 ? key : `${key}-01`) >= from;
 
 /**
+ * Оплаченные разы после дня правки — уже разы нового платежа. Меняется только связь, не деньги и не дата,
+ * поэтому закрытый месяц её не останавливает (docs/deviations.md п. У4-2); смена записана в историю операции.
+ */
+async function moveLinks(
+  tx: Tx,
+  old: string,
+  patch: { recurringId: string } | { recurringKey: string },
+  from: IsoDate,
+): Promise<void> {
+  const later = (table: typeof firmExpenses | typeof firmMoves) =>
+    and(
+      eq(table.recurringId, old),
+      sql`(case when length(${table.recurringKey}) > 7 then ${table.recurringKey} else ${table.recurringKey} || '-01' end) >= ${from}`,
+    );
+  for (const e of await tx
+    .select({ id: firmExpenses.id, version: firmExpenses.version })
+    .from(firmExpenses)
+    .where(later(firmExpenses))
+    .for('update'))
+    await updateWithHistory(tx, {
+      table: firmExpenses,
+      entity: FIRM_ENTITIES.expense,
+      ...e,
+      patch,
+    });
+  for (const v of await tx
+    .select({ id: firmMoves.id, version: firmMoves.version })
+    .from(firmMoves)
+    .where(later(firmMoves))
+    .for('update'))
+    await updateWithHistory(tx, { table: firmMoves, entity: FIRM_ENTITIES.move, ...v, patch });
+}
+
+/**
  * Правка действует с выбранного месяца или дня, прошлые разы остаются как были: прежний платёж
  * заканчивается накануне, дальше идёт новый, и пропуски с оплатами после этого дня переходят к нему.
  */
@@ -295,11 +338,14 @@ export async function updateRecurring(
 ): Promise<{ id: string }> {
   const { startsOn: since } = await lockFirmBooks(tx, ctx.today);
   const old = await lockRecurring(tx, id, input.version);
-  let fields = await fieldsOf(tx, input, since, ctx.t, old);
+  let fields = await fieldsOf(tx, input, since, ctx, old);
   const changed = SPLIT_FIELDS.some((k) => fields[k] !== old[k]);
   const from = fields.fromMonth ?? fields.startDate!;
   if (!changed && old.frequency !== 'once')
     fields = { ...fields, fromMonth: old.fromMonth, startDate: old.startDate };
+
+  // Редкий платёж стал частым — тот же предел, что у нового.
+  if (often(fields.frequency) && !often(old.frequency)) await checkLimits(tx, fields.frequency, id);
 
   const was = recurringOf(old);
   if (changed && old.frequency !== 'once' && recurTimes(was, since, addDays(from, -1)).length) {
@@ -317,28 +363,14 @@ export async function updateRecurring(
         skipped: old.skipped.filter((k) => !keyFrom(k, from)),
       },
     });
-    // Оплаченные разы после этого дня — уже разы нового платежа. Меняется только связь, не деньги.
-    for (const table of [firmExpenses, firmMoves])
-      await tx
-        .update(table)
-        .set({ recurringId: next })
-        .where(
-          and(
-            eq(table.recurringId, id),
-            sql`(case when length(${table.recurringKey}) > 7 then ${table.recurringKey} else ${table.recurringKey} || '-01' end) >= ${from}`,
-          ),
-        );
+    await moveLinks(tx, id, { recurringId: next }, from);
     return { id: next };
   }
 
   // Разовый перенесли на другой день — его оплата остаётся его оплатой.
   // ОТКЛОНЕНИЕ: docs/deviations.md#У4-1
   if (old.frequency === 'once' && fields.startDate && fields.startDate !== old.startDate)
-    for (const table of [firmExpenses, firmMoves])
-      await tx
-        .update(table)
-        .set({ recurringKey: fields.startDate })
-        .where(eq(table.recurringId, id));
+    await moveLinks(tx, id, { recurringKey: fields.startDate }, since);
   await updateWithHistory(tx, {
     table: firmRecurring,
     entity: 'firm_recurring',

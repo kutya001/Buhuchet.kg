@@ -190,6 +190,7 @@ function ServiceModal({
   );
   const [description, setDescription] = useState(edit?.description ?? '');
   const [paidNow, setPaidNow] = useState(false);
+  const account = usePayAccount();
   // Прототип serviceDlg: блок «Бонусы сотрудникам» — только с правом «Списывать остаток в бонус».
   const canBonus = !!form?.canBonus;
   const [bonusRows, setBonusRows] = useState<BonusDraftRow[]>(() =>
@@ -252,6 +253,7 @@ function ServiceModal({
           contractorId: preset?.id ?? cp,
           ...fields,
           paidNow,
+          ...(paidNow ? account.body : {}),
           files: picked.length,
         });
     const target = edit
@@ -317,7 +319,7 @@ function ServiceModal({
           cancel={t('btn.cancel')}
           okAttr="data-svc-ok"
           label={t(edit ? 'btn.save' : 'fin.svc.add')}
-          busy={busy || !form}
+          busy={busy || !form || (paidNow && account.pending)}
           onClose={onClose}
           onOk={save}
         />
@@ -492,6 +494,7 @@ function ServiceModal({
                 </CheckRow>
               </div>
             )}
+            {!edit && paidNow ? <PayAccountField account={account} /> : null}
             {canUpload ? (
               <Field id={`${id}-files`} label={t('fin.svc.files')} full error={errors.files}>
                 {(control) => (
@@ -620,7 +623,7 @@ export function ServicePayDialog({
           cancel={t('btn.cancel')}
           okAttr="data-svc-ok"
           label={t('fin.svc.pay')}
-          busy={busy}
+          busy={busy || account.pending}
           onClose={onClose}
           onOk={save}
         />

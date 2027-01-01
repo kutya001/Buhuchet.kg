@@ -390,7 +390,8 @@ export function serviceCreateHandler(
   return async (c) => {
     const input = c.req.valid('json');
     const subject = subjectOf(c);
-    const saved = await inServices(deps, c, (tx, features) => {
+    const texts = await serverTexts(deps);
+    const saved = await inServices(deps, c, async (tx, features) => {
       checkUpload(subject, features, input.files);
       checkBonusRight(subject, input.bonuses);
       return createOneOffService(
@@ -403,6 +404,9 @@ export function serviceCreateHandler(
           performerEmployeeId: input.performerId,
           description: input.description ?? '',
           paidNow: input.paidNow ?? false,
+          account: input.paidNow
+            ? await paymentAccount(tx, features, input.account, texts)
+            : undefined,
           bonuses: input.bonuses,
         },
         { today: todayOf(deps), scope: projScopeOf(subject) },

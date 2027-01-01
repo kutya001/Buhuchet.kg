@@ -354,6 +354,11 @@ export async function updateFirmExpense(
     throw new FirmRefusedError('firm_less_paid', 409, 'amount', {
       amount: formatSomWithUnit(paid),
     });
+  // Сумма выросла — переплата этого расхода меньше: зачтённый из неё аванс не может остаться без денег.
+  const less =
+    firmSupplierAdvance([facts]) - firmSupplierAdvance([{ ...facts, amount: input.amount }]);
+  if (less > 0 && (await supplierAdvance(tx, facts.supplierId)) - less < 0)
+    throw new FirmRefusedError('firm_advance_used', 409, 'amount');
   // Был счётом поставщика — срок и поставщик остаются обязательными.
   if (row!.dueDate && !input.dueOn) input = { ...input, dueOn: row!.dueDate };
   const supplier = await supplierOf(tx, input);
@@ -525,8 +530,9 @@ const touchExpense = (tx: Tx, id: string) =>
     .where(eq(firmExpenses.id, id));
 
 /** Даты, которые расход занимает: месяц расхода и дни оплат. */
+const monthDates = (e: FirmExpenseFacts): IsoDate[] => (e.beforeStart ? [] : [`${e.month}-01`]);
 const expenseDates = (e: FirmExpenseFacts): IsoDate[] => [
-  ...(e.beforeStart ? [] : [`${e.month}-01`]),
+  ...monthDates(e),
   ...e.payments.map((p) => p.date),
 ];
 
@@ -593,7 +599,10 @@ export interface FirmExpenseCardData {
     accountKey: string | null;
   }[];
   deleted: boolean;
+  /** Почему нельзя удалить: закрыт месяц расхода или одной из оплат. */
   lock: string | null;
+  /** Почему нельзя изменить: закрыт месяц расхода. */
+  editLock: string | null;
   audit: FirmAudit;
   history: FirmHistoryRow[];
 }
@@ -658,6 +667,7 @@ export async function firmExpenseCard(
     }),
     deleted: row.deleted,
     lock: row.deleted ? null : await opsLock(tx, expenseDates(e)),
+    editLock: row.deleted ? null : await opsLock(tx, monthDates(e)),
     audit: auditOut(row),
     history: await firmHistory(tx, FIRM_ENTITIES.expense, id),
   };

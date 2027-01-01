@@ -351,6 +351,7 @@ function ShellPage({
   const counts = useTabCounts(
     menu,
     visibleTabs('cps', access).some((x) => x.id === 'appeals'),
+    moduleId === 'ma' && visibleTabs('ma', access).some((x) => x.id === 'cal'),
   );
   // «Начните с Базы знаний»: точка у модуля, пока уровень 0 % (прототип kbDot).
   const kbProgress = useQuery(kbStateQuery).data?.progress;

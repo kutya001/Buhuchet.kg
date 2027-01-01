@@ -84,7 +84,7 @@ export function OpChoiceDialog({
           ...(edit || run
             ? [['tax', 'landmark', t('ma.op.m.tax'), t('ma.op.m.tax_x')] as Row]
             : []),
-          ...(access.can('bonus')
+          ...(access.can('bonus') && access.can('staffView')
             ? [['bon', 'gift', t('ma.op.m.bon'), t('ma.op.m.bon_x')] as Row]
             : []),
           ...(edit
