@@ -156,6 +156,7 @@ export * from './finance/services';
 export * from './finance/bonus';
 export * from './finance/op-move';
 export * from './projects/projects';
+export * from './mgmt/payroll';
 export * from './mgmt/constants';
 export * from './mgmt/money/expenses';
 export * from './mgmt/money/ledger';

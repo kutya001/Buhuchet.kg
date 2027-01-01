@@ -44,6 +44,7 @@ import { DATAMART_TEXTS } from './datamart-texts';
 import { DICTS_TEXTS } from './dicts-texts';
 import { REQUESTS_TEXTS } from './requests-texts';
 import { FEE_TEXTS } from './fees-texts';
+import { MGMT_PAYROLL_TEXTS } from './mgmt-payroll-texts';
 import { FINANCE_TEXTS } from './finance-texts';
 import { FILES_TEXTS } from './files-texts';
 import { GRID_TEXTS } from './grid-texts';
@@ -179,6 +180,7 @@ export const UI_TEXTS = {
   ...FINANCE_TEXTS,
   ...STAFF_BONUS_TEXTS,
   ...PROJECTS_TEXTS,
+  ...MGMT_PAYROLL_TEXTS,
   ...KPI_TEXTS,
   ...IP_SELF_TEXTS,
   ...FILES_TEXTS,
