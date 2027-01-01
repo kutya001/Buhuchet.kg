@@ -195,6 +195,14 @@ const SYSTEM_TEXTS = {
     ru: 'Telegram: новому владельцу о смене владельца',
     section: S,
   },
+  'pdicts.tpl.label.tg_ma_slip': {
+    ru: 'Telegram: расчётный листок готов: сотруднику',
+    section: S,
+  },
+  'pdicts.tpl.label.tg_ma_due': {
+    ru: 'Telegram: срок оплаты поставщику: кто видит деньги фирмы',
+    section: S,
+  },
   'pdicts.tpl.label.tg_contr_end': {
     ru: 'Telegram: договор заканчивается: ответственному',
     section: S,

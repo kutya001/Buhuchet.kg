@@ -53,6 +53,8 @@ const BASE: Partial<Record<Feature, boolean>> = {
   cppage: false,
   // «Сайт организации» (доработки 20.12.2026): сначала выключен, вопросов опросника о нём нет.
   site: false,
+  // «Управленческий учёт» (доработки 01.01.2027, v229): так же — включает владелец.
+  mgmt: false,
 };
 
 const flags = (x: Partial<Record<string, boolean>>) => x as Record<Feature, boolean>;

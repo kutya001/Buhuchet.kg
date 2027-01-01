@@ -27,6 +27,7 @@ import {
   recalcSheet,
   saveSheetRows,
   sheetOpen,
+  sheetRates,
   type PayCtx,
 } from './common';
 import { PayrollError } from './errors';
@@ -93,6 +94,7 @@ export async function createPaySheet(
       month: dateOfMonth(m),
       accruedOn: ctx.today,
       calculatedAt: sql`now()`,
+      rates: sheetRates(book, m),
       createdBy: me,
       updatedBy: me,
     })
@@ -239,6 +241,7 @@ export async function approvePaySheet(
       status: 'ok',
       approvedAt: sql`now()`,
       approvedBy: me,
+      rates: sheetRates(book, s.month),
       fixAt: null,
       fixBy: null,
       fixReason: null,

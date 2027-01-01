@@ -7,3 +7,6 @@ export * from './common';
 export * from './people';
 export * from './sheets';
 export * from './outs';
+export * from './views';
+export * from './lists';
+export * from './service';
