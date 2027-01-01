@@ -55,7 +55,7 @@ function PayScreen() {
   const subs = tabSubs('ma', 'pay') as readonly Sub[];
   return (
     <div data-pay-sub={sub} className="flex min-w-0 flex-col gap-3.5">
-      <div className="max-w-full overflow-x-auto">
+      <div className="max-w-full overflow-x-auto [&_button]:whitespace-nowrap">
         <Segments
           label={t('pay.w.sections')}
           value={sub}
