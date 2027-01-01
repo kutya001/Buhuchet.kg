@@ -20,13 +20,16 @@ import { contractorsModule } from './modules/contractors';
 import { homeModule } from './modules/home';
 import { VIDEO_COVER_UPLOAD_PATH, kbModule } from './modules/kb';
 import { kpiModule } from './modules/kpi';
+import { mgmtMoneyModule } from './modules/mgmt/money';
+import { mgmtPayrollModule } from './modules/mgmt/payroll';
+import { mgmtClosingModule } from './modules/mgmt/closing';
+import { mgmtReportsModule } from './modules/mgmt/reports';
 import { leadsModule } from './modules/leads';
 import { KPI_IMPORT_UPLOAD_PATHS } from './modules/kpi/import';
 import { l10nModule } from './modules/l10n';
 import { moneyModule } from './modules/money';
 import { feesModule } from './modules/fees';
 import { financeModule } from './modules/finance';
-import { mgmtMoneyModule } from './modules/mgmt/money';
 import { NEWS_IMAGE_UPLOAD_PATH, newsModule } from './modules/news';
 import { onboardingModule } from './modules/onboarding';
 import { orgModule } from './modules/org';
@@ -142,8 +145,11 @@ export function createApp(deps: ApiDeps) {
     .route('/', moneyModule(deps))
     .route('/', feesModule(deps))
     .route('/', financeModule(deps))
-    .route('/', mgmtMoneyModule(deps))
     .route('/', projectsModule(deps))
+    .route('/', mgmtMoneyModule(deps))
+    .route('/', mgmtPayrollModule(deps))
+    .route('/', mgmtClosingModule(deps))
+    .route('/', mgmtReportsModule(deps))
     .route('/', kpiModule(deps))
     .route('/', filesModule(deps))
     .route('/', datamartModule(deps))

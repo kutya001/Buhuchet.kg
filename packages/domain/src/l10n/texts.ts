@@ -58,6 +58,10 @@ import { IP_SELF_TEXTS } from './ip-self-texts';
 import { KPI_TEXTS } from './kpi-texts';
 import { LANDING_PRODUCT_TEXTS, LANDING_TEXTS } from './landing-texts';
 import { LEADS_TEXTS } from './leads-texts';
+import { MGMT_CLOSING_TEXTS } from './mgmt-closing-texts';
+import { MGMT_MONEY_TEXTS } from './mgmt-money-texts';
+import { MGMT_PAYROLL_TEXTS } from './mgmt-payroll-texts';
+import { MGMT_REPORTS_TEXTS } from './mgmt-reports-texts';
 import { MONEY_TEXTS, TAX_MONEY_TEXTS } from './money-texts';
 import { NEWS_TEXTS } from './news-texts';
 import { ONBOARDING_TEXTS } from './onboarding-texts';
@@ -77,8 +81,6 @@ import { SUBSCRIPTIONS_TEXTS } from './subscriptions-texts';
 import { TASKS_TEXTS } from './tasks-texts';
 import { TELEGRAM_TEXTS } from './telegram-texts';
 import { BELL_TEXTS } from './bell-texts';
-import { MGMT_MONEY_TEXTS } from './mgmt-money-texts';
-import { MGMT_REPORTS_TEXTS } from './mgmt-reports-texts';
 import { BELL_PANEL_TEXTS } from './bell-panel-texts';
 import { RUNS_TEXTS } from './runs-texts';
 import { TECHDOCS_TEXTS } from './techdocs-texts';
@@ -181,6 +183,10 @@ export const UI_TEXTS = {
   ...FINANCE_TEXTS,
   ...STAFF_BONUS_TEXTS,
   ...PROJECTS_TEXTS,
+  ...MGMT_MONEY_TEXTS,
+  ...MGMT_PAYROLL_TEXTS,
+  ...MGMT_CLOSING_TEXTS,
+  ...MGMT_REPORTS_TEXTS,
   ...KPI_TEXTS,
   ...IP_SELF_TEXTS,
   ...FILES_TEXTS,
@@ -202,8 +208,6 @@ export const UI_TEXTS = {
   ...TELEGRAM_TEXTS,
   ...BELL_TEXTS,
   ...BELL_PANEL_TEXTS,
-  ...MGMT_MONEY_TEXTS,
-  ...MGMT_REPORTS_TEXTS,
   ...PLATFORM_DICTS_TEXTS,
   ...KB_ADMIN_TEXTS,
   ...RUNS_TEXTS,

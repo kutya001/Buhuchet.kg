@@ -6,7 +6,7 @@ const opMoveCan=d=>MOVE_K.includes(opKind(d))&&!d.ref.back&&!opDelOf(d);
 // Почему перенести нельзя: {txt, html} — html со ссылками на операции, которые мешают
 function opMoveWhy(d){const k=opKind(d),x=d.ref,c=CPM[opCpId(d)],p=opPerm(d);
   if(!can(p))return {txt:`Нужно право «${permTitle(p)}»`};
-  if(CLOSED.has(ym(x.date)))return {txt:'Месяц операции закрыт: переносить её нельзя'};
+  if(monShut(ym(x.date),mcOpK(k)))return {txt:'Месяц операции закрыт: переносить её нельзя'};
   if(k==='fee'&&x.op)return {txt:'Это часть общего поступления: оно переносится только целиком',html:`<table class="mini"><tbody><tr class="clk" data-opw="op:${x.op}"><td>Открыть общее поступление</td></tr></tbody></table>`};
   if(k==='in'){if(OPS.some(y=>y.kind==='corr'&&y.ref===x.id))return {txt:'По поступлению есть обратная запись: сначала удалите её'};
     if(x.amount>c.avail+0.001){const L=OPS.filter(y=>y.cp===c.id&&['pay','bonus','refund'].includes(y.kind)&&!y.self).sort((a,b)=>a.date<b.date?1:-1).slice(0,8);

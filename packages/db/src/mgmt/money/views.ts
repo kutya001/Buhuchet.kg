@@ -20,6 +20,8 @@ import {
   type ListQuery,
   type Tyiyn,
   type YearMonth,
+  type LedgerKind,
+  type LedgerRow,
 } from '@buhuchet/domain';
 import { and, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
@@ -57,7 +59,7 @@ import {
 } from '../extra-columns';
 import { computedList, extraOf, type ComputedColumn } from './computed-list';
 import { FirmRefusedError } from './errors';
-import { lastReconciliations, ledger, type LedgerKind, type LedgerRow } from './ledger';
+import { lastReconciliations, ledger } from './ledger';
 import { assertOpsOpen } from './lock';
 
 /*

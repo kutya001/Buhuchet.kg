@@ -2,6 +2,7 @@ import {
   addDays,
   firmAccountKey,
   firmBalance,
+  firmMoveTextKey,
   firmOpRows,
   firmOpTotals,
   FIRM_BANK_CATEGORY,
@@ -11,7 +12,9 @@ import {
   monthLabel,
   monthOf,
   type FirmAccountRef,
-  type FirmMoney,
+  type LedgerKind,
+  type LedgerRef,
+  type LedgerRow,
   type IsoDate,
   type Tyiyn,
   type YearMonth,
@@ -38,7 +41,7 @@ import {
   projectPayments,
   projects,
 } from '../../schema';
-import { withPayAccess } from '../access';
+import { withPayAccess } from '../payroll/access';
 import { firmAccountName, firmAccounts, type FirmAccountInfo } from './accounts';
 import { ensureFirmBooks, firmOpenings } from './books';
 
@@ -51,50 +54,6 @@ import { ensureFirmBooks, firmOpenings } from './books';
  * Кто не видит зарплату (`payView: false`), получает выплаты одной суммой на ведомость, дату и счёт, без
  * имён; стажёрские — отдельной строкой.
  */
-
-export const LEDGER_KINDS = [
-  'fee',
-  'svc',
-  'proj',
-  'expense',
-  'move',
-  'out',
-  'tax',
-  'bonus',
-] as const;
-export type LedgerKind = (typeof LEDGER_KINDS)[number];
-
-/** Запись, из которой получилась строка. */
-export interface LedgerRef {
-  kind: LedgerKind;
-  /** Оплата услуги или проекта, расход, движение, выплата, налог, бонус; у выплат без имён — null. */
-  id: string | null;
-  contractorId: string | null;
-  supplierId: string | null;
-  /** Кому выплачено — только с `payView`. */
-  personId: string | null;
-}
-
-export interface LedgerRow extends FirmMoney {
-  /** Ключ строки: у перевода и стажёрских своя строка на ту же запись. */
-  id: string;
-  accountName: string;
-  /** «За что»: обслуживание, статья, вид движения — словами. */
-  groupName: string;
-  /** Служебный код статьи (`pay`, `paytax`, `intern`, `bonus`, `bank`) — у расходов; иначе null. */
-  categoryCode: string | null;
-  title: string;
-  /** Контрагент, поставщик или сотрудник; имя сотрудника — только с `payView`. */
-  party: string;
-  ref: LedgerRef;
-  /** За какой месяц — у расходов, выплат и налога. */
-  month: YearMonth | null;
-  /** У перевода: счёт второй стороны. */
-  otherAccount: string | null;
-  otherAccountName: string | null;
-  createdAt: string;
-  createdBy: string | null;
-}
 
 export interface LedgerOptions {
   /** По умолчанию — с начала учёта; раньше начала строк не бывает. */
@@ -389,7 +348,7 @@ export async function ledgerRows(
       createdBy: e.createdBy,
     });
   for (const v of moves) {
-    const kind = t(`ma.mv.${v.kind}`);
+    const kind = t(firmMoveTextKey(v.kind));
     const sum = Number(v.amount);
     const common = {
       date: v.date,

@@ -12,7 +12,6 @@ import {
   UI_TEXTS,
   type AccessSubject,
   type IsoDate,
-  type PermissionId,
   type UiTextKey,
 } from '@buhuchet/domain';
 import { ListExportParams, ListQueryParams, ListValues, ListValuesQuery } from '@buhuchet/shared';
@@ -31,8 +30,8 @@ import { serverTexts } from '../../l10n/texts';
  * бонусах — только с «Видеть зарплату всех»: решает сервер, а не экран.
  */
 
-export const canView = requirePermission('maView' as PermissionId);
-export const canEdit = requirePermission('maEdit' as PermissionId);
+export const canView = requirePermission('maView');
+export const canEdit = requirePermission('maEdit');
 
 export const json = <S>(schema: S) => ({ 'application/json': { schema } });
 const noAuth = { description: 'Нет входа', content: error };
@@ -87,10 +86,15 @@ export interface FirmCtx {
 
 const DEFAULTS = defaultUiTexts();
 const refuse = (e: FirmRefusedError): never =>
-  apiFail(e.status, e.code, formatText(DEFAULTS[`err.${e.code}` as UiTextKey] ?? e.code, e.params), {
-    ...(e.field ? { field: e.field } : {}),
-    ...e.params,
-  });
+  apiFail(
+    e.status,
+    e.code,
+    formatText(DEFAULTS[`err.${e.code}` as UiTextKey] ?? e.code, e.params),
+    {
+      ...(e.field ? { field: e.field } : {}),
+      ...e.params,
+    },
+  );
 
 /**
  * Транзакция «Учёта»: функция выключена в «Учётной политике» — 403 `mgmt_off`; отказы слоя данных — ответом
@@ -107,13 +111,12 @@ export async function inFirm<T>(
   const t = await serverTexts(deps);
   return withOrgContext(deps.db, kind ? { ...org, kind } : org, async (tx) => {
     const { features } = await orgMenuSettings(tx, org.orgId);
-    if (!(features as Record<string, boolean>).mgmt)
-      apiFail(403, 'mgmt_off', UI_TEXTS['err.mgmt_off'].ru);
+    if (!features.mgmt) apiFail(403, 'mgmt_off', UI_TEXTS['err.mgmt_off'].ru);
     try {
       return await fn(tx, {
         today: todayOf(deps),
         t,
-        payView: hasPermission(subject, 'payView' as PermissionId),
+        payView: hasPermission(subject, 'payView'),
         subject,
         features,
         orgId: org.orgId,
@@ -126,10 +129,7 @@ export async function inFirm<T>(
 }
 
 /** Страница общего списка ответом API. */
-export const pageOut = <T, R>(
-  page: ListPageResult<T>,
-  item: (row: T) => R,
-) => ({
+export const pageOut = <T, R>(page: ListPageResult<T>, item: (row: T) => R) => ({
   items: page.rows.map(item),
   total: page.total,
   page: page.page,
@@ -138,5 +138,4 @@ export const pageOut = <T, R>(
   ...(page.groups ? { groups: page.groups, rowGroups: page.rowGroups } : {}),
 });
 
-export const canWrite = (ctx: FirmCtx): boolean =>
-  hasPermission(ctx.subject, 'maEdit' as PermissionId);
+export const canWrite = (ctx: FirmCtx): boolean => hasPermission(ctx.subject, 'maEdit');

@@ -35,7 +35,7 @@ import {
   payWorkers,
 } from '../../schema';
 import { socfundDict } from '../../money/socfund';
-import { withPayAccess } from '../access';
+import { withPayAccess } from '../payroll/access';
 import { firmAccountColumns, type FirmAccountInfo } from './accounts';
 import { FirmRefusedError } from './errors';
 

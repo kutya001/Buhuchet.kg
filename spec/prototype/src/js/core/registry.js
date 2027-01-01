@@ -11,6 +11,7 @@ const BIZ=[
  {id:'tasks',title:'Задачи',short:'Задачи',icon:'task',desc:'Поручения сотрудникам и контроль их выполнения.',feature:'tasks',tabs:taskTabs,add:taskAdd,render:renderTasks},
  {id:'files',title:'Файловый менеджер',short:'Файлы',icon:'folder',desc:'Все файлы организации; у каждого видно, откуда он.',feature:'files',add:filesAdd,perm:'filesView',tabs:filesTabs,render:renderFiles},
  {id:'dm',title:'Витрина данных',short:'Витрина',icon:'table',desc:'Отчёты по готовым шаблонам в таблице как в Excel и выдача тех же данных внешним программам по API-токену.',perm:'dmView',tabs:dmTabs,add:dmAdd,render:renderDm},
+ {id:'ma',title:'Управленческий учёт',short:'Учёт',icon:'scale',desc:'Деньги, расходы, зарплата и прибыль вашей фирмы. Учёт ваших клиентов сюда не входит.',feature:'mgmt',tabs:maTabs,add:maAdd,render:renderMa},
  {id:'staff',title:'Сотрудники',short:'Сотрудники',icon:'users',desc:'Сотрудники организации, их роли и права, закреплённые контрагенты и виртуальные счета.',perm:'staffView',tabs:staffTabs,add:staffAdd,render:renderStaff},
  {id:'dicts',title:'Справочники',short:'Справочники',icon:'book',desc:'Какие отчёты вы ведёте и общие списки платформы.',tabs:()=>[{id:'types',label:'Виды отчётов',icon:'file'},{id:'cal',label:'Производственный календарь',icon:'calendar'},{id:'platform',label:'Справочники платформы',icon:'lock'}],add:()=>[can('dicts')?{label:'Подключить из каталога',icon:'plus',btn:S.tab!=='cal',run:txDlg}:null,{label:'Попросить добавить',icon:'send',run:reqDictPick},{label:'Мои запросы',icon:'msg',run:()=>reqMyDlg()}],render:renderDicts},
  {id:'org',title:'Моя организация',short:'Организация',icon:'landmark',desc:'Основные сведения и реквизиты организации, учётная политика и настройки. Редактирует владелец.',tabs:orgTabs,render:renderOrg},
@@ -31,7 +32,7 @@ const ADM=[
  {id:'ai',title:'ИИ',short:'ИИ',icon:'spark',desc:'Подключения Claude ко всей платформе: кто подключил, журнал обращений с ответами, доступы и режим ИИ администратора.',tabs:aiAdmTabs,render:renderAiAdm},
  {id:'tg',title:'Телеграм',short:'Телеграм',icon:'tg',desc:'Бот платформы: переписка в обе стороны с текстом сообщений, ошибки и повтор отправки, рассылка объявлений и новостей оформленным сообщением.',tabs:()=>[{id:'log',label:'Журнал',icon:'list'},{id:'bot',label:'Бот платформы',icon:'tg'},{id:'cast',label:'Рассылка',icon:'send'}],add:()=>[{label:'Объявление',icon:'send',run:()=>go('tg','cast')}],render:renderTg},
 ];
-const mods=()=>isAdmin()?ADM:subLockMods()||BIZ.filter(m=>(!m.feature||feat(m.feature))&&(!m.perm||can(m.perm))&&(m.id!=='fin'||taxVis()||moneyVis()));
+const mods=()=>isAdmin()?ADM:subLockMods()||BIZ.filter(m=>(!m.feature||feat(m.feature))&&(!m.perm||can(m.perm))&&(m.id!=='fin'||taxVis()||moneyVis())&&(m.id!=='ma'||can('maView')||can('payView')));
 const curMod=()=>{const l=mods();return l.find(m=>m.id===S.mod)||l[0]};
 function modTabs(m){return m.tabs?m.tabs().filter(Boolean):[]}
 

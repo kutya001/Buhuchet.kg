@@ -61,8 +61,8 @@ function projBack(p,after){const max=projPaid(p);if(!(max>0.001))return toast('�
   openModal({form:true,render:m=>({title:'Возврат по проекту',sub:`${esc(p.name)} · ${esc(CPM[p.cp].name)}`,body:`<div class="form">${fld('Сумма, сом',inp('pb-sum',max,'inputmode="decimal" class="inp tnum"'),{req:true,id:'pb-sum',hint:`Получено по проекту ${som(max)}`})}${fld('Дата',inp('pb-date',TODAY,`type="date" max="${TODAY}"`),{req:true,id:'pb-date'})}${fld('Комментарий',inp('pb-note','','placeholder="Например: проект отменён, вернули аванс"'),{full:true,id:'pb-note'})}</div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="pb-ok">Оформить возврат</button>',
     mount(el){$('#pb-ok',el).onclick=()=>{const n=parseNum(val(el,'pb-sum')),dt=val(el,'pb-date'),note=val(el,'pb-note').trim();
-      if(![setErr(el,'pb-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':n>max+0.001?`Не больше полученного: ${som(max)}`:''),setErr(el,'pb-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':'')].every(Boolean))return;
-      const x={id:p.pays.reduce((a,y)=>Math.max(a,+y.id||0),0)+1,back:true,amount:Math.round(n*100)/100,date:dt,note,by:S.me,_ca:nowStamp(),files:[]};p.pays.push(x);
+      if(![setErr(el,'pb-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':n>max+0.001?`Не больше полученного: ${som(max)}`:''),setErr(el,'pb-date',!dt?'Укажите дату':dt>TODAY?'Дата не может быть позже сегодняшней':mcDate(dt,'fee'))].every(Boolean))return;
+      const x={id:p.pays.reduce((a,y)=>Math.max(a,+y.id||0),0)+1,back:true,amount:Math.round(n*100)/100,date:dt,note,by:S.me,_ca:nowStamp(),files:[],...maBackAcc(p)};p.pays.push(x);
       log('p',p.id,`Возврат по проекту ${som(x.amount)}${note?': '+note:''}`,p.cp);m.close();if(after)after();refreshAll();toast('Возврат по проекту записан','refresh')}}})})}
 // «Отменить проект» у проекта с оплатами: сначала вопрос о возврате
 function projCancel(p){const got=projPaid(p);const txt=`Проект «${esc(p.name)}» станет «Отменён». Вернуть его можно откатом (право «Откат статусов»).`;

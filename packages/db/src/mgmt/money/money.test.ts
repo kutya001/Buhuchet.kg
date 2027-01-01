@@ -26,7 +26,7 @@ import {
   seedAllPlatformDictionaries,
   type TestDatabase,
 } from '../../testing';
-import { withPayAccess } from '../access';
+import { withPayAccess } from '../payroll/access';
 import {
   assignFirmAccount,
   createFirmCategory,

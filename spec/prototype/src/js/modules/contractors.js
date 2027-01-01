@@ -187,7 +187,7 @@ function assignTypes(c,ids,from,rates,fixed,quiet,cfgs,pausedOnly){ids.forEach(i
   periodList(t).filter(p=>pend(t,p)>=TODAY.slice(0,8)+'01'||t.per!=='M').filter(p=>!a.until||ym(pstart(t,p))<=a.until).forEach(p=>{if(t.per==='M'&&pstart(t,p)<TODAY.slice(0,8)+'01')return;const svc=c.kind==='oneoff'||pInService(c,t,p);
     // основное место и каждое место учёта, где вид сдаётся в этом периоде (доработки 11.12.2026): контрагент + вид + период + место = один отчёт
     [null,...plsFor(c,t,p).map(x=>x.id)].forEach(pl=>{{const ex=REPORTS.find(r=>r.cp===c.id&&r.t===id&&r.pkey===pstart(t,p)&&samePl(r,pl)&&!r.superseded);if(ex){if(ex.status==='Не требуется'&&!ex.subDate&&ex.due>=TODAY&&!c.archived&&svc&&(!pausedOnly||ex._paused)){ex.status='К сдаче';delete ex._paused;log('r',ex.id,'Статус: Не требуется → К сдаче (назначение восстановлено)',c.id)}return}}
-    if(t.per!=='M'&&dueOf(t,p).due<TODAY)return;if(!svc)return;REPORTS.push(makeReport(c,t,p,a.resp||c.resp,pl))})});
+    if(t.per!=='M'&&dueOf(t,p).due<TODAY)return;if(!svc||mcDate(dueOf(t,p).due,'rep'))return;REPORTS.push(makeReport(c,t,p,a.resp||c.resp,pl))})});
   if(!quiet)log('cp',c.id,`Назначен отчёт: ${t.name}${perOwn(t)?', '+PER_LABEL[t.per].toLowerCase()+', '+ruleText(t):''}`,c.id)})}
 // Настройка периода из окна «Ставки и сроки отчётов»: по сроку в днях — per 'D' и days; календарная — per, day, mo только у видов с периодом в назначении
 function cfgApply(a,g){if(g.per==='D'){a.per='D';a.days=g.days;delete a.day;delete a.mo;return}delete a.days;if(perOwn(T[a.t]))Object.assign(a,{per:g.per,day:g.day,mo:g.mo});else delete a.per}
@@ -227,7 +227,7 @@ function asgDlg(c,a){const t=T[a.t];const st={from:(a.from||TODAY).slice(0,7),un
         a.from=st.from+'-01';a.until=st.until||null;a.resp=st.resp||null;a.dueDay=st.dd?+st.dd:null;a.note=st.note;touch(c);const te=tEff(t,a,c);
         REPORTS.filter(r=>r.cp===c.id&&r.t===t.id&&OPEN.has(r.status)).forEach(r=>{r.resp=a.resp||c.resp;if(!dueFixed(r)){const d=dueOf(te,r.p);r.dueBase=d.base;r.due=d.due}});
         if(a.until)REPORTS.filter(r=>r.cp===c.id&&r.t===t.id&&OPEN.has(r.status)&&ym(r.pkey)>a.until).forEach(r=>{r.status='Не требуется';log('r',r.id,`Статус: ${'К сдаче'} → Не требуется (назначение до ${ymLabel(a.until)})`,c.id)});
-        miss.forEach(p=>{const r=born(makeReport(c,te,p,a.resp||c.resp));if(st.mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}REPORTS.push(r);log('r',r.id,st.mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при назначении`:'Создан за прошлый период при назначении',c.id)});
+        miss.forEach(p=>{if(mcDate(dueOf(te,p).due,'rep'))return;const r=born(makeReport(c,te,p,a.resp||c.resp));if(st.mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}REPORTS.push(r);log('r',r.id,st.mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при назначении`:'Создан за прошлый период при назначении',c.id)});
         if(miss.length)ch.push(`отчётов за прошлые периоды: ${miss.length}${st.mark?' (отмечены сданными)':''}`);
         if(ch.length)log('cp',c.id,`${t.short}: назначение изменено — ${ch.join(', ')}`,c.id);m.close();derive();refreshAll();toast(ch.length?'Назначение сохранено':'Без изменений')}}}}})}
 /* Отметка в «Кто что сдаёт» (доработки 03.12.2026): окно «С какого периода создавать отчёты?» — с текущего или с одного из прошлых периодов вида.
@@ -259,17 +259,17 @@ function mxAsgDlg(c,t,done){const past=mxPast(c,t);const st={k:'cur',from:past.l
         el.onkeydown=e=>{if(e.key==='Enter'&&!e.target.closest('textarea,button')){e.preventDefault();$('#mx-ok',el).click()}};
         $('#mx-ok',el).onclick=()=>{const old=chosen(),w=mxWill(c,t,old);const from=st.k==='old'&&old.length?st.from:TODAY;
           assignTypes(c,[t.id],from,null,null,true);const a=c.assign.find(x=>x.t===t.id&&!x.to),te=tEff(t,a,c);let n=0;
-          w.old.forEach(p=>{if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.pl&&!r.superseded))return;const r=born(makeReport(c,te,p,a.resp||c.resp));
+          w.old.forEach(p=>{if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.pl&&!r.superseded)||mcDate(dueOf(te,p).due,'rep'))return;const r=born(makeReport(c,te,p,a.resp||c.resp));
             if(st.mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}
             REPORTS.push(r);n++;log('r',r.id,st.mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при назначении`:'Создан за прошлый период при назначении',c.id)});
           const since=st.k==='old'&&old.length?(t.per==='M'?ymG(ym(st.from)):`периода «${phuman(t,old[old.length-1])}»`):'';
           log('cp',c.id,`Назначен отчёт: ${t.name}${since?` с ${since}; отчётов за прошлые периоды: ${n}${st.mark&&n?' (отмечены сданными)':''}`:''}`,c.id);touch(c);
           ok=true;m.close();derive();refreshAll();toast(`${t.short} назначен: ${c.name}${n?`; за прошлые периоды — ${n} ${plural(n,'отчёт','отчёта','отчётов')}`:''}`)}}}}})}
 function repDueDo(r,d,why){log('r',r.id,`Срок сдачи: ${fmtD(r.due)} → ${fmtD(d)} (${why})`,r.cp);r.due=d;r.dueManual=true;touch(r)}
-function dueEditDlg(r){const t=tR(r);const rs=DICT.reasons.items.filter(x=>x.active).map(x=>x.name);
+function dueEditDlg(r){if(mcNo(mcRep(r)))return;const t=tR(r);const rs=DICT.reasons.items.filter(x=>x.active).map(x=>x.name);
   openModal({form:true,render:()=>({title:'Изменить срок сдачи',sub:`${esc(CPM[r.cp].name)} · ${esc(t.short)} ${esc(r.plabel)}`,body:`<div class="form">${fld('Новый срок',inp('de-d',r.due,'type="date"'),{req:true,id:'de-d',hint:'Сейчас: '+fmtD(r.due)+(r.dueBase!==r.due?' · по закону '+fmtD(r.dueBase):'')})}${fld('Причина',sel('de-r',rs,rs[0]),{req:true,id:'de-r'})}${fld('Комментарий',inp('de-c',''),{id:'de-c',full:true})}</div>`,
     foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="de-ok">Сохранить</button>',
-    mount(el,m){$('#de-ok',el).onclick=()=>{const d=val(el,'de-d');if(!setErr(el,'de-d',d?'':'Укажите дату'))return;if(d===r.due){m.close();return}const why=val(el,'de-r'),cm=val(el,'de-c');repDueDo(r,d,why+(cm?', '+cm:''));m.close();derive();refreshAll();toast('Срок сдачи изменён')}}})})}
+    mount(el,m){$('#de-ok',el).onclick=()=>{const d=val(el,'de-d');if(!setErr(el,'de-d',d?mcDate(d,'rep'):'Укажите дату'))return;if(d===r.due){m.close();return}const why=val(el,'de-r'),cm=val(el,'de-c');repDueDo(r,d,why+(cm?', '+cm:''));m.close();derive();refreshAll();toast('Срок сдачи изменён')}}})})}
 // «Снять назначение» (доработки 05.12.2026): те же две галочки и правило, что в «Подборе отчётов» (pkDropBox, src/js/modules/report-pick.js) — отчёты без движения удаляются, а не получают «Не требуется»
 function unassignDlg(c,ids,done){
   const names=ids.map(id=>T[id].short).join(', ');const st={cur:true,past:false};
@@ -319,7 +319,7 @@ function maRow(c,t,st){const a=c.assign.find(a=>a.t===t.id&&!a.to),why=compatibl
   return {k:'chg',since,a,old:w.old,w:{te:w.te,old:w.old,now:[]}}}
 // Создать отчёты за прошлые периоды (как в окне сетки); mark — сразу «Сдан» и подтверждён
 function maMake(c,t,a,ps,mark){const te=tEff(t,a,c);let n=0;
-  ps.forEach(p=>{if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.pl&&!r.superseded))return;const r=born(makeReport(c,te,p,a.resp||c.resp));
+  ps.forEach(p=>{if(REPORTS.some(r=>r.cp===c.id&&r.t===t.id&&r.pkey===pstart(te,p)&&!r.pl&&!r.superseded)||mcDate(dueOf(te,p).due,'rep'))return;const r=born(makeReport(c,te,p,a.resp||c.resp));
     if(mark){Object.assign(r,{status:'Сдан',subDate:r.dueBase,subAt:nowStamp(),subBy:S.me,confAt:nowStamp(),confBy:S.me,confNote:'Прошлый период отмечен при назначении'});r.sum=r.sum??0;r.paid=r.sum||0}
     REPORTS.push(r);n++;log('r',r.id,mark?`Создан за прошлый период и отмечен сданным${repConfOn()?' и подтверждённым':''} при массовом назначении`:'Создан за прошлый период при массовом назначении',c.id)});return n}
 function massAssignDlg(){
@@ -398,7 +398,7 @@ function cpFeeDefs(cs){if(!feat('fee'))return [];const cur=ym(TODAY),no=c=>c.arc
     read:(el,x)=>{x.fsum=val(el,'cb-fsum');x.fper=val(el,'cb-fper')||'M';x.ffrom=val(el,'cb-ffrom');x.fonly=$('#cb-fonly',el).checked;x.fpre=!!($('#cb-fpre',el)&&$('#cb-fpre',el).checked)},
     bad:x=>{const n=parseNum(x.fsum);return isNaN(n)||n<0?['cb-fsum','Введите сумму: 0 или больше']:!x.ffrom?['cb-ffrom','Укажите месяц']:null},
     same:(c,v,x)=>{const e=c.tariffs.find(t=>t.from===x.ffrom);return !!e&&Math.abs(e.amount-parseNum(x.fsum))<0.001&&(e.per||'M')===x.fper},
-    skip:(c,v,x)=>no(c)||(x.fonly&&c.tariffs.length?'ставка уже есть':'')||(x.ffrom<feeMin(c,x.fpre)?`месяц раньше допустимого: начисления с ${ymG(feeMin(c,x.fpre))}`:''),
+    skip:(c,v,x)=>no(c)||(x.fonly&&c.tariffs.length?'ставка уже есть':'')||(x.ffrom<feeMin(c,x.fpre)?`месяц раньше допустимого: начисления с ${ymG(feeMin(c,x.fpre))}`:mcFrom(x.ffrom,'fee')),
     vTxt:x=>`${som(parseNum(x.fsum))} ${x.fper==='Y'?'в год':'в месяц'} с ${ymG(x.ffrom)}${x.ffrom<=cur?' (задним числом)':''}`,
     txt:(c,v,x)=>{const e=c.tariffs.find(t=>t.from===x.ffrom);return `${e?som(e.amount):'—'} → ${som(parseNum(x.fsum))} ${x.fper==='Y'?'в год':'в месяц'} с ${ymG(x.ffrom)}`},
     mut:(y,v,x)=>{if(x.fpre&&feeEarly(y))y.feeFromStart=true;const n=parseNum(x.fsum),e=y.tariffs.find(t=>t.from===x.ffrom);if(e){e.amount=n;e.per=x.fper}else y.tariffs.push({amount:n,per:x.fper,from:x.ffrom})},
@@ -415,7 +415,7 @@ function cpFeeDefs(cs){if(!feat('fee'))return [];const cur=ym(TODAY),no=c=>c.arc
     ex:(x,v)=>mon('cb-om',x.om||cur,'Месяц')+(v==='on'?`<label class="check-row"><input type="checkbox" id="cb-orep" ${x.orep!==false?'checked':''}><span class="grow">Не создавать отчёты за этот месяц</span></label><label class="check-row"><input type="checkbox" id="cb-odel" ${x.orep!==false&&x.odel?'checked':''} ${x.orep!==false?'':'disabled'}><span class="grow">Удалить уже созданные отчёты без движения<div class="hint">Удалённые отчёты вернуть нельзя; остальные несданные получат «Не требуется»</div></span></label>`:''),
     read:(el,x)=>{x.om=val(el,'cb-om');if($('#cb-orep',el)){x.orep=$('#cb-orep',el).checked;x.odel=x.orep&&$('#cb-odel',el).checked}},bad:x=>!x.om?['cb-om','Укажите месяц']:null,
     same:(c,v,x)=>v==='on'?feeOffM(c,x.om):!feeOffM(c,x.om),
-    skip:(c,v,x)=>no(c)||(v==='on'&&!inService(c,x.om)?(x.om<c.start.slice(0,7)?'месяц до начала обслуживания':'месяц вне обслуживания (приостановка)'):''),
+    skip:(c,v,x)=>no(c)||(v==='on'&&!inService(c,x.om)?(x.om<c.start.slice(0,7)?'месяц до начала обслуживания':'месяц вне обслуживания (приостановка)'):mcFrom(x.om,'fee')),
     vTxt:x=>ymLabel(x.om||cur)+(x.orep===false?', отчёты создаются':x.odel?', созданные отчёты без движения удаляются':''),txt:(c,v,x)=>v==='on'?`${ymLabel(x.om)}: без обслуживания${x.orep===false?', отчёты создаются':(s=>`${s.del.length?`, удалится отчётов: ${s.del.length}`:''}${s.na.length?`, «Не требуется»: ${s.na.length}`:''}`)(feeOffSplit(c,x.om,{rep:x.orep,del:x.odel}))}`:`${ymLabel(x.om)}: обслуживание возвращено`,
     mut:(y,v,x)=>{y.feeOff=y.feeOff||{};y.feeOwn=y.feeOwn||{};if(v==='on'){y.feeOff[x.om]={};delete y.feeOwn[x.om]}else delete y.feeOff[x.om]},
     run:(c,v,x)=>{const r=feeOffApply(c,x.om,v==='on',x.why,true,{rep:x.orep,del:x.odel});return `${v==='on'?`${ymLabel(x.om)} — без обслуживания`:`${ymLabel(x.om)} — обслуживание возвращено`}${feeOffRTxt(r)}${r.tasks?`; задач отменено: ${r.tasks}`:''}${r.back?`; отчётов снова к сдаче: ${r.back}`:''}`}},
@@ -525,7 +525,7 @@ function inDlg(c0,edit,pre){
       $$('[data-fm]',el).forEach(i=>i.oninput=()=>{const n=parseNum(i.value);if(isNaN(n))delete st.fee[i.dataset.fm];else st.fee[i.dataset.fm]=n;calc()});
       if($('#in-rcpt-x',el))$('#in-rcpt-x',el).onclick=()=>{st.rcpt=null;mm.draw()};if($('#in-rcpt-back',el))$('#in-rcpt-back',el).onclick=()=>{st.rcpt=pre.file;mm.draw()};
       $('#in-auto',el).onclick=()=>{let t=parseNum(st.total);if(isNaN(t)){t=reps.reduce((s,r)=>s+left(r),0)+fms.reduce((s,f)=>s+fLeft(f),0);st.total=t}st.alloc={};st.fee={};reps.forEach(r=>{const x=Math.min(t,left(r));if(x>0){st.alloc[r.id]=x;t-=x}});fms.forEach(f=>{const x=Math.min(t,fLeft(f));if(x>0){st.fee[f]=x;t-=x}});mm.draw()};
-      $('#in-ok',el).onclick=()=>{const {tot,f,d}=calc();
+      $('#in-ok',el).onclick=()=>{const {tot,f,d}=calc();if(!setErr(el,'in-date',!st.date?'Укажите дату':mcDate(st.date,'fin')))return;
         if(!setErr(el,'in-sum',!c?'Выберите контрагента':isNaN(tot)||tot<=0?'Введите сумму больше нуля':d>tot?`Сумма детализации больше общей на ${som(d-tot)}: общая сумма должна быть не меньше`:''))return;
         if(arc){const av0=edit?Math.max(0,advOf(edit)):0,mx=feeR2(reps.reduce((s,r)=>s+left(r),0)+(edit?fms.reduce((s,mm)=>s+fLeft(mm),0):0)+av0);if(!setErr(el,'in-sum',tot>mx+0.001?`Не больше неоплаченных налогов: ${som(mx)}`:tot-d>av0+0.001?'Контрагент в архиве: распределите всю сумму на отчёты':''))return}
         let bad=false;$$('[data-al],[data-fm]',el).forEach(i=>{const n=parseNum(i.value);const b=!isNaN(n)&&(n<0||n>+i.dataset.max+.001);i.style.borderColor=b?'var(--red)':'';if(b)bad=true});
@@ -555,7 +555,7 @@ function moneyOpDlg(c,kind){
   const titles={bonus:['Списать остаток в бонус','Сумма станет бонусом сотрудника.'],refund:['Вернуть остаток контрагенту','Деньги возвращены контрагенту']};
   openModal({form:true,render:()=>({title:titles[kind][0],sub:`${esc(c.name)} · свободный остаток ${som(c.free)}`,body:`<div class="form">${fld('Сумма, сом',inp('mo-sum',c.free,'inputmode="decimal" class="inp tnum"'),{req:true,id:'mo-sum'})}${fld('Дата',inp('mo-date',TODAY,'type="date"'),{req:true,id:'mo-date'})}${fld(kind==='bonus'?'Причина':'Комментарий',inp('mo-note',kind==='bonus'?'Остаток после оплаты налогов':''),{full:true,id:'mo-note'})}</div><div class="note">${ic('lock')}<span>${titles[kind][1]} Изменить потом нельзя, только отменить.</span></div>`,
     foot:`<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="mo-ok">${kind==='bonus'?'Списать':'Записать возврат'}</button>`,
-    mount(el,m){$('#mo-ok',el).onclick=()=>{const n=parseNum(val(el,'mo-sum'));if(!setErr(el,'mo-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':n>c.free?`Свободно только ${som(c.free)}`:''))return;
+    mount(el,m){$('#mo-ok',el).onclick=()=>{const n=parseNum(val(el,'mo-sum'));if(!setErr(el,'mo-sum',isNaN(n)||n<=0?'Введите сумму больше нуля':n>c.free?`Свободно только ${som(c.free)}`:'')||!setErr(el,'mo-date',mcDate(val(el,'mo-date')||TODAY,'fin')))return;
       OPS.push(Object.assign({id:OPID++,cp:c.id,kind,amount:n,date:val(el,'mo-date'),by:S.me,holder:cpPayAcc(c),note:val(el,'mo-note')},kind==='bonus'&&c.resp?{bonusTo:c.resp}:{}));log('cp',c.id,`${kind==='bonus'?'Списано в бонус':'Возврат контрагенту'} ${som(n)}`,c.id);m.close();refreshAll();toast(kind==='bonus'?'Списано в бонус':'Возврат записан')}}})});
 }
 

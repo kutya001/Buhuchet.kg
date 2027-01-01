@@ -42,10 +42,7 @@ export const FIRM_ENTITIES = {
   supplier: 'firm_supplier',
   category: 'firm_category',
   reconciliation: 'firm_reconciliation',
-} as unknown as Record<
-  'settings' | 'expense' | 'move' | 'supplier' | 'category' | 'reconciliation',
-  HistoryEntity
->;
+} as const satisfies Record<string, HistoryEntity>;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isUuid = (id: string): boolean => UUID.test(id);
