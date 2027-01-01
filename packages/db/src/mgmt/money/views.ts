@@ -23,7 +23,7 @@ import {
   type LedgerKind,
   type LedgerRow,
 } from '@buhuchet/domain';
-import { and, count, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { writeHistory } from '../../history';
 import type { ListTexts } from '../../list';
@@ -60,7 +60,7 @@ import {
 } from '../extra-columns';
 import { computedList, extraOf, type ComputedColumn } from './computed-list';
 import { FirmRefusedError } from './errors';
-import { lastReconciliations, ledger } from './ledger';
+import { lastReconciliations, ledger, needsAccount } from './ledger';
 import { assertOpsOpen } from './lock';
 
 /*
@@ -72,6 +72,8 @@ import { assertOpsOpen } from './lock';
 interface Ctx {
   today?: IsoDate;
   payView: boolean;
+  /** Чьи данные контрагентов можно показать в столбцах: null — никаких, не задано — всех. */
+  clients?: SQL | null;
   t: ListTexts;
 }
 const todayOf = (o: { today?: IsoDate }) => o.today ?? bishkekDate(new Date());
@@ -119,6 +121,23 @@ interface OpExtraRow extends LedgerRow {
 const OP_CONTRACTOR_KEYS = CONTRACTOR_EXTRA_KEYS.filter((k) => k !== 'c_cont' && k !== 'c_from');
 const OP_SUPPLIER_KEYS = SUPPLIER_EXTRA_KEYS.filter((k) => k !== 's_adv');
 
+/** Контрагенты, чьи ИНН, телефон и договор видит сотрудник: имя в операции — деньги фирмы, его видят все. */
+async function visibleClients(
+  tx: Tx,
+  ids: readonly (string | null)[],
+  where: SQL | null | undefined,
+): Promise<(string | null)[]> {
+  if (where === null) return [];
+  if (!where) return [...ids];
+  const list = [...new Set(ids.filter((id) => id !== null))];
+  if (!list.length) return [];
+  const rows = await tx
+    .select({ id: contractors.id })
+    .from(contractors)
+    .where(and(inArray(contractors.id, list), where));
+  return rows.map((r) => r.id);
+}
+
 /** Общие дополнительные столбцы: контрагент, поставщик и — только с `payView` — сотрудник. */
 async function sharedExtras(
   tx: Tx,
@@ -127,7 +146,11 @@ async function sharedExtras(
 ): Promise<ComputedColumn<LedgerRow>[]> {
   const contractorsOf = await contractorExtras(
     tx,
-    rows.map((x) => x.ref.contractorId),
+    await visibleClients(
+      tx,
+      rows.map((x) => x.ref.contractorId),
+      o.clients,
+    ),
     o.t,
   );
   const suppliersOf = await supplierExtras(
@@ -320,7 +343,7 @@ export async function firmMain(tx: Tx, o: Ctx & { months: number }) {
       startsOn: books.startsOn,
     }),
   }));
-  const free = rows.filter((x) => x.account === FIRM_NO_ACCOUNT);
+  const free = rows.filter(needsAccount);
   return {
     today,
     startsOn: books.startsOn,
@@ -466,15 +489,13 @@ export async function saveFirmReconciliation(
 /** Оплаты услуг и проектов с начала учёта, у которых не указано, куда поступили деньги. */
 export async function firmNoAccount(tx: Tx, o: Ctx) {
   const rows = await ledger(tx, o);
-  return rows
-    .filter((x) => x.account === FIRM_NO_ACCOUNT && (x.ref.kind === 'svc' || x.ref.kind === 'proj'))
-    .map((x) => ({
-      kind: x.ref.kind as 'svc' | 'proj',
-      id: x.ref.id!,
-      date: x.date,
-      title: x.title,
-      sum: x.sum,
-    }));
+  return rows.filter(needsAccount).map((x) => ({
+    kind: x.ref.kind as 'svc' | 'proj',
+    id: x.ref.id!,
+    date: x.date,
+    title: x.title,
+    sum: x.sum,
+  }));
 }
 
 /** Записать, куда поступили деньги: у многих оплат сразу или исправить у одной. */

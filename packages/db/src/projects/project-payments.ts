@@ -1,4 +1,4 @@
-import { lastProjectAccount } from '../mgmt/money/pay-account';
+import { accountRef, accountRefOf, lastProjectAccount } from '../mgmt/money/pay-account';
 import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import {
   auditActorName,
@@ -99,15 +99,28 @@ export async function addProjectPayment(
         amount: projectPayments.amount,
         date: projectPayments.paidOn,
         note: projectPayments.note,
+        account: accountRef(projectPayments),
       })
       .from(projectPayments)
       .where(eq(projectPayments.requestKey, input.requestKey));
     if (found) {
-      const body = (x: { owner: string; amount: number; date: string; note: string }) =>
-        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+      const body = (x: {
+        owner: string;
+        amount: number;
+        date: string;
+        note: string;
+        account: string;
+      }) =>
+        requestBody([x.owner, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX), x.account]);
       return replayed(
         { ...found, body: body({ ...found, amount: Number(found.amount) }) },
-        body({ owner: project.id, amount: input.amount, date: input.date, note: input.note }),
+        body({
+          owner: project.id,
+          amount: input.amount,
+          date: input.date,
+          note: input.note,
+          account: accountRefOf(input.account),
+        }),
       )!;
     }
   }
@@ -140,6 +153,9 @@ export async function addProjectPayment(
       { field: 'amount', to: input.amount },
       { field: 'paidOn', to: input.date },
       ...(note ? [{ field: 'note', to: note }] : []),
+      ...(input.account?.accountKind
+        ? [{ field: 'paymentAccount', to: input.account.accountLabel || input.account.accountKind }]
+        : []),
     ],
     contractorId: contractor.id,
   });

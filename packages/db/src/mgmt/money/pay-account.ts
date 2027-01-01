@@ -17,6 +17,12 @@ export const payAccountOf = async (
 ): Promise<FirmAccountColumns | undefined> =>
   key ? firmAccountColumns(await firmAccounts(tx, t), key) : undefined;
 
+/** Счёт записи одной строкой — для сравнения повтора запроса: тот же ключ с другим счётом — не повтор. */
+export const accountRef = (t: typeof oneOffServicePayments | typeof projectPayments) =>
+  sql<string>`coalesce(${t.accountKind}, '') || ':' || coalesce(${t.accountId}::text, '')`;
+export const accountRefOf = (a: FirmAccountColumns | undefined): string =>
+  `${a?.accountKind ?? ''}:${a?.accountId ?? ''}`;
+
 const columns = (r: {
   kind: string | null;
   id: string | null;

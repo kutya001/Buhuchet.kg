@@ -151,6 +151,19 @@ describe.skipIf(!databaseAvailable())('начальное наполнение �
     expect(result.demo).toMatchObject({ created: false, employees: 0 });
   });
 
+  it('«Учёт», деньги фирмы в демо: 14 статей, остатки, расходы с оплатами, переводы — повтор ничего не добавил', async () => {
+    const { rows } = {
+      rows: await t.admin.db.execute(sql`
+      select
+        (select count(*)::int from firm_categories where org_id = ${DEMO_ORG_ID}) as categories,
+        (select count(*)::int from firm_account_openings where org_id = ${DEMO_ORG_ID}) as openings,
+        (select count(*)::int from firm_expenses where org_id = ${DEMO_ORG_ID}) as expenses,
+        (select count(*)::int from firm_expense_payments where org_id = ${DEMO_ORG_ID}) as payments,
+        (select count(*)::int from firm_moves where org_id = ${DEMO_ORG_ID}) as moves`),
+    };
+    expect(rows[0]).toEqual({ categories: 14, openings: 4, expenses: 13, payments: 11, moves: 4 });
+  });
+
   it('изменённый раздел обновляется только с --update и повышает версию', async () => {
     const changed = { taxRates: { nds: ['12 %'] } };
     const quiet = await seedPlatformReference(t.admin.db, changed, 'test', { update: false });

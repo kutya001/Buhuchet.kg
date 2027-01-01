@@ -1,5 +1,5 @@
-import { UI_TEXTS, type IsoDate } from '@buhuchet/domain';
-import { sql } from 'drizzle-orm';
+import { UI_TEXTS, type IsoDate, type YearMonth } from '@buhuchet/domain';
+import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withOrgContext } from '../../context';
 import { createContractor, type ContractorFields } from '../../contractors/contractors';
@@ -293,6 +293,29 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
         ),
       ),
     ).rejects.toEqual(refused('firm_supplier_advance'));
+    // Сумму первого счёта не поднять: его переплата уже оплатила второй.
+    const grow = async (amount: number) => {
+      const was = await card(first.id);
+      return inA((tx) =>
+        updateFirmExpense(
+          tx,
+          first.id,
+          {
+            version: was.version,
+            amount,
+            categoryId: rent,
+            month: '2027-03',
+            supplierId: supplier.id,
+            note: was.note,
+            spread: 1,
+            dueOn: was.dueOn,
+          },
+          ctx,
+        ),
+      );
+    };
+    await expect(grow(c.amount + som(2_000))).rejects.toEqual(refused('firm_advance_used'));
+    await expect(grow(c.amount + som(2_001))).rejects.toEqual(refused('firm_advance_used'));
 
     const { rows } = await inA(async (tx) => {
       const { list, extra } = await firmSupplierList(tx, TODAY, texts);
@@ -587,7 +610,67 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
     });
   });
 
-  it('закрытый месяц: записать, оплатить и удалить нельзя; долг до начала учёта — можно', async () => {
+  it('повтор перевода и сверки по ключу не пишет второй раз; другой счёт с тем же ключом — отказ', async () => {
+    const requestKey = '0a000000-0000-4000-8000-000000000077';
+    const move = (toAccount: string) =>
+      inA((tx) =>
+        createFirmMove(
+          tx,
+          {
+            kind: 'tr',
+            account: 'cash',
+            toAccount,
+            amount: som(10),
+            fee: 0,
+            date: TODAY,
+            note: '',
+            requestKey,
+          },
+          ctx,
+        ),
+      );
+    const cash = await balance('cash');
+    const first = await move('owner');
+    expect((await move('owner')).id).toBe(first.id);
+    expect(await balance('cash')).toBe(cash - som(10));
+    const check = (bank: number) =>
+      inA((tx) =>
+        saveFirmReconciliation(
+          tx,
+          'owner',
+          { date: TODAY, bank, requestKey: '0a000000-0000-4000-8000-000000000078' },
+          view,
+        ),
+      );
+    expect((await check(som(1))).id).toBe((await check(som(1))).id);
+    await expect(check(som(2))).rejects.toMatchObject({ name: 'RequestKeyConflictError' });
+  });
+
+  it('столбцы контрагента в «Операциях»: только у тех, кого сотрудник видит; имя в операции остаётся', async () => {
+    const rows = async (clients: SQL | null | undefined) =>
+      inA(async (tx) => {
+        const ops = await firmOpList(tx, { ...view, clients });
+        const page = await ops.list.page(tx, { page: 1, size: 50, filters: {} } as never);
+        return page.rows.map(ops.out).filter((x) => x.target.kind === 'svc');
+      });
+    const all = await rows(undefined);
+    expect(JSON.stringify(all)).toContain(contractor.inn);
+    for (const clients of [null, sql`false`]) {
+      const shut = await rows(clients);
+      expect(shut.map((x) => x.title)).toEqual(all.map((x) => x.title));
+      expect(JSON.stringify(shut)).not.toContain(contractor.inn);
+      expect(JSON.stringify(shut)).not.toContain(contractor.phone);
+    }
+  });
+
+  it('закрытый месяц: записать, оплатить, изменить, перевести, сверить и удалить нельзя; долг до начала учёта — можно', async () => {
+    const january = { kind: 'inc' as const, account: 'cash', amount: som(5), fee: 0, note: 'Кэшбэк' };
+    const move = await inA((tx) =>
+      createFirmMove(tx, { ...january, date: '2027-01-16' as IsoDate }, ctx),
+    );
+    const open = await bill({ month: '2027-01', supplierName: 'Счёт января' });
+    // Расход марта, оплаченный в январе: удалить нельзя, а статью и примечание поправить можно.
+    const march = await expense({ amount: som(7), pay: { account: 'cash', date: '2027-01-17' } });
     const { id } = await expense({
       amount: som(90),
       month: '2027-01',
@@ -608,6 +691,41 @@ describe.skipIf(!databaseAvailable())('Деньги фирмы', () => {
     expect(c.lock).toBeTruthy();
     await expect(
       inA((tx) => deleteFirmExpense(tx, id, { version: c.version, reason: 'x' }, ctx)),
+    ).rejects.toEqual(closed);
+    await expect(pay(open.id, { amount: som(1), date: '2027-01-20' })).rejects.toEqual(closed);
+    const edit = async (expenseId: string, month: YearMonth) => {
+      const was = await card(expenseId);
+      return inA((tx) =>
+        updateFirmExpense(
+          tx,
+          expenseId,
+          {
+            version: was.version,
+            amount: was.amount,
+            categoryId: rent,
+            month,
+            supplierId: was.supplier?.id,
+            note: 'Правка',
+            spread: 1,
+            dueOn: was.dueOn,
+          },
+          ctx,
+        ),
+      );
+    };
+    await expect(edit(open.id, '2027-01')).rejects.toEqual(closed);
+    await expect(edit(open.id, '2027-02')).rejects.toEqual(closed);
+    await expect(edit(march.id, '2027-01')).rejects.toEqual(closed);
+    expect(await card(march.id)).toMatchObject({ editLock: null, lock: expect.any(String) });
+    await edit(march.id, '2027-03');
+    await expect(
+      inA((tx) => createFirmMove(tx, { ...january, date: '2027-01-20' }, ctx)),
+    ).rejects.toEqual(closed);
+    await expect(
+      inA((tx) => deleteFirmMove(tx, move.id, { version: 1, reason: 'x' }, ctx)),
+    ).rejects.toEqual(closed);
+    await expect(
+      inA((tx) => saveFirmReconciliation(tx, 'cash', { date: '2027-01-31', bank: 0 }, view)),
     ).rejects.toEqual(closed);
     await bill({ month: '2027-01', beforeStart: true, supplierName: 'Старый долг' });
     await expect(

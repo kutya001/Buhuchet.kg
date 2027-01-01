@@ -1,4 +1,4 @@
-import { lastServiceAccount } from '../mgmt/money/pay-account';
+import { accountRef, accountRefOf, lastServiceAccount } from '../mgmt/money/pay-account';
 import type { FirmAccountColumns } from '../mgmt/money/accounts';
 import {
   closesWithMonth,
@@ -138,6 +138,8 @@ export interface OneOffServiceInput {
   description: string;
   /** «Оплачено сразу»: оплата на всю сумму сегодняшним днём. */
   paidNow: boolean;
+  /** «Куда поступили» у «Оплачено сразу» — при включённом «Управленческом учёте». */
+  account?: FirmAccountColumns;
   /** «Бонусы сотрудникам» (прототип v84): строки «сотрудник — сумма»; нет — без бонусов. */
   bonuses?: readonly ServiceBonusLine[];
 }
@@ -179,6 +181,7 @@ export async function createOneOffService(
   const id = row!.id;
   if (input.paidNow) {
     await tx.insert(oneOffServicePayments).values({
+      ...input.account,
       serviceId: id,
       amount: input.amount,
       paidOn: ctx.today,
@@ -198,6 +201,14 @@ export async function createOneOffService(
       { field: 'amount', to: input.amount },
       { field: 'serviceDate', to: input.date },
       { field: 'paid', to: input.paidNow },
+      ...((input.paidNow ? input.account : undefined)?.accountKind
+        ? [
+            {
+              field: 'paymentAccount',
+              to: input.account!.accountLabel || input.account!.accountKind,
+            },
+          ]
+        : []),
       ...(bonuses ? [{ field: 'bonuses', to: bonusHistoryValue(bonuses.to) }] : []),
     ],
     contractorId: c.id,
@@ -686,6 +697,7 @@ export async function addServicePayment(
         amount: oneOffServicePayments.amount,
         date: oneOffServicePayments.paidOn,
         note: oneOffServicePayments.note,
+        account: accountRef(oneOffServicePayments),
       })
       .from(oneOffServicePayments)
       .where(eq(oneOffServicePayments.requestKey, input.requestKey));
@@ -696,8 +708,16 @@ export async function addServicePayment(
         amount: number;
         date: string;
         note: string;
+        account: string;
       }) =>
-        requestBody([x.owner, x.back, x.amount, x.date, x.note.trim().slice(0, MONEY_NOTE_MAX)]);
+        requestBody([
+          x.owner,
+          x.back,
+          x.amount,
+          x.date,
+          x.note.trim().slice(0, MONEY_NOTE_MAX),
+          x.account,
+        ]);
       return replayed(
         { ...found, body: body({ ...found, amount: Number(found.amount) }) },
         body({
@@ -706,6 +726,7 @@ export async function addServicePayment(
           amount: input.amount,
           date: input.date,
           note: input.note,
+          account: ctx.back ? found.account : accountRefOf(input.account),
         }),
       )!;
     }
@@ -752,6 +773,9 @@ export async function addServicePayment(
       ...(ctx.back ? [{ field: 'back', to: true }] : []),
       { field: 'amount', to: input.amount },
       { field: 'paidOn', to: input.date },
+      ...(account?.accountKind
+        ? [{ field: 'paymentAccount', to: account.accountLabel || account.accountKind }]
+        : []),
     ],
     reason: ctx.back ? input.note.trim().slice(0, MONEY_NOTE_MAX) : null,
     contractorId: contractor.id,

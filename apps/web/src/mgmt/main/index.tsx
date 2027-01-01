@@ -152,7 +152,7 @@ export function MgmtMain() {
           value={plan ? formatSom(plan.wait) : '—'}
           unit={plan ? som : undefined}
           sub={t('ma.main.wait_sub')}
-          onClick={() => openCalendar({ view: 'm', month: d.today.slice(0, 7) })}
+          onClick={() => openCalendar({ view: 'pf' })}
         />
         <Plate
           id="must"
@@ -227,17 +227,21 @@ export function MgmtMain() {
             ) : undefined
           }
         >
-          <MonthBars
-            months={d.months.map((m) => m.month)}
-            income={d.months.map((m) => m.income)}
-            expense={d.months.map((m) => m.expense)}
-            legend={{ in: t('ma.main.income'), out: t('ma.main.expense') }}
-            onPick={(m) =>
-              router.push(
-                presetHref('ma', 'ops', { d: { type: 'date', from: `${m}-01`, to: lastDayOf(m) } }),
-              )
-            }
-          />
+          <div data-main-bars="">
+            <MonthBars
+              months={d.months.map((m) => m.month)}
+              income={d.months.map((m) => m.income)}
+              expense={d.months.map((m) => m.expense)}
+              legend={{ in: t('ma.main.income'), out: t('ma.main.expense') }}
+              onPick={(m) =>
+                router.push(
+                  presetHref('ma', 'ops', {
+                    d: { type: 'date', from: `${m}-01`, to: lastDayOf(m) },
+                  }),
+                )
+              }
+            />
+          </div>
           <Hint>{t('ma.main.bars_hint')}</Hint>
         </Box>
         <MainPlanBars />

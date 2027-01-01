@@ -10,7 +10,7 @@ import {
   type IsoDate,
   type Tyiyn,
 } from '@buhuchet/domain';
-import { and, asc, eq, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { updateWithHistory, writeHistory } from '../../history';
 import type { ListTexts } from '../../list';
@@ -65,6 +65,7 @@ export async function firmSupplierRows(
   tx: Tx,
   today: IsoDate,
   id?: string,
+  clients?: SQL | null,
 ): Promise<FirmSupplierData[]> {
   await ensureFirmBooks(tx, today);
   const rows = await tx
@@ -76,7 +77,10 @@ export async function firmSupplierRows(
       phone: firmSuppliers.phone,
       requisites: firmSuppliers.requisites,
       note: firmSuppliers.note,
-      isContractor: sql<boolean>`firm_suppliers.inn <> '' and exists (select 1 from contractors c where c.inn = firm_suppliers.inn)`,
+      isContractor:
+        clients === null
+          ? sql<boolean>`false`
+          : sql<boolean>`firm_suppliers.inn <> '' and exists (select 1 from contractors where contractors.inn = firm_suppliers.inn and ${clients ?? sql`true`})`,
       recurring: sql<boolean>`exists (select 1 from ${firmRecurring} r where r.supplier_id = firm_suppliers.id and r.deleted_at is null)`,
       // Удалённый расход тоже держит поставщика: в его истории остаётся, кому платили.
       used: sql<boolean>`exists (select 1 from firm_expenses e where e.supplier_id = firm_suppliers.id)`,
@@ -162,8 +166,14 @@ const supplierExtra = (t: ListTexts): ComputedColumn<FirmSupplierData>[] => [
 ];
 
 /** «Поставщики»: по названию; дополнительные столбцы скрыты. */
-export async function firmSupplierList(tx: Tx, today: IsoDate, t: ListTexts) {
-  const rows = await firmSupplierRows(tx, today);
+export async function firmSupplierList(
+  tx: Tx,
+  today: IsoDate,
+  t: ListTexts,
+  /** Каких контрагентов видит сотрудник («Ещё и контрагент»): null — никаких. */
+  clients?: SQL | null,
+) {
+  const rows = await firmSupplierRows(tx, today, undefined, clients);
   const extra = supplierExtra(t);
   return {
     list: computedList<FirmSupplierData>(

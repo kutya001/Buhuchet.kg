@@ -11,7 +11,10 @@ export const mainPlanQuery = queryOptions({
 });
 
 /** Переход в календарь на нужном виде и месяце. */
-export function useOpenCalendar(): (state: { view?: 'y' | 'm'; month?: string | null }) => void {
+export function useOpenCalendar(): (state: {
+  view?: 'y' | 'm' | 'pf';
+  month?: string | null;
+}) => void {
   return () => undefined;
 }
 

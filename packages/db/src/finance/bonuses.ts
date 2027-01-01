@@ -813,6 +813,9 @@ export async function writeOffBonus(
       { field: 'bonusOut', to: input.amount },
       { field: 'bonusOutDate', to: input.date },
       { field: 'bonusBalance', from: balance, to: balance - input.amount },
+      ...(input.account?.accountKind
+        ? [{ field: 'paymentAccount', to: input.account.accountLabel || input.account.accountKind }]
+        : []),
     ],
     reason: note,
   });

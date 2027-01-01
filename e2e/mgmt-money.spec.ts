@@ -2,8 +2,9 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { dialogOf, post, read, som, today } from './everyday';
 import { newOrgOwner } from './helpers';
 import { newContractor } from './reports';
+import { tinyPdf } from './view-files';
 
-// «Управленческий учёт», деньги фирмы (ТЗ «Доработки 01.01.2027», П1–П4, П14, П15, И1, К2; прототип v229):
+// «Управленческий учёт», деньги фирмы (ТЗ «Доработки 01.01.2027», П1–П4, П15, И1, К2; прототип v229):
 // включение и настройка по шагам, расход, счёт поставщика частями, перевод и сверка, «Куда поступили» и
 // бонус со счёта. Остатки и итоги общие на всю организацию — у каждого теста своя организация.
 
@@ -21,7 +22,10 @@ async function firm(page: Page, baseURL: string | undefined, cash: number) {
   const policy = await read<Policy>(api, '/api/org/policy');
   const on = await api.patch('/api/org/policy', {
     headers: { origin },
-    data: { version: policy.version, features: { ...policy.features, finops: true, mgmt: true } },
+    data: {
+      version: policy.version,
+      features: { ...policy.features, finops: true, files: true, fee: true, mgmt: true },
+    },
   });
   expect(on.status(), await on.text()).toBe(200);
   const s = await read<{ version: number }>(api, '/api/mgmt/money/settings');
@@ -51,7 +55,7 @@ const opRow = (page: Page, isMobile: boolean, text: string) =>
   });
 
 test.describe('«Учёт»: деньги фирмы', () => {
-  test('(П14, П15) включение: окно выбора → семь шагов, каждый сохраняется, → модуль открыт с остатками и правами роли', async ({
+  test('(П1, П15) включение: окно выбора → семь шагов, каждый сохраняется, → модуль открыт с остатками и правами роли', async ({
     page,
     baseURL,
   }) => {
@@ -127,6 +131,9 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await field(win, 'cat').selectOption({ label: 'Аренда' });
     await field(win, 'acc').selectOption('cash');
     await field(win, 'note').fill('Офис за месяц');
+    await win
+      .locator('input[type=file]')
+      .setInputFiles({ name: 'Чек аренды.pdf', mimeType: 'application/pdf', buffer: tinyPdf() });
     await win.locator('[data-ma-ok]').click();
     await expect(win).toBeHidden();
     const row = opRow(page, isMobile, 'Офис за месяц');
@@ -136,11 +143,20 @@ test.describe('«Учёт»: деньги фирмы', () => {
 
     await page.goto('/app/ma/main');
     await expect(page.locator('[data-ma-acc="cash"]')).toContainText('65 000,00');
-    await page.locator('[data-bar-month]').last().click();
+    await page
+      .locator('[data-main-bars]')
+      .locator(`[data-bar-month="${today().slice(0, 7)}"]`)
+      .click();
     await expect(page).toHaveURL(/\/app\/ma\/ops/);
     await row.click();
     const card = await dialogOf(page, /^Аренда/);
     await expect(card).toContainText('Оплачен');
+    // Чек из окна «Расход» открывается в карточке.
+    await card.getByText('Чек аренды.pdf').click();
+    const file = await dialogOf(page, /Чек аренды/);
+    await expect(file.locator('iframe, canvas, object, embed').first()).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(file).toBeHidden();
     await card.locator('[data-ma-del]').click();
     const why = page.getByRole('dialog').filter({ has: page.locator('[data-ma-field="why"]') });
     await field(why, 'why').fill('Записан дважды');
