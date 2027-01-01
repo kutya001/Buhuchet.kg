@@ -628,6 +628,36 @@ describe.skipIf(!databaseAvailable())('Показатели контрагент
     ]);
   });
 
+  it('месяц закрыт документом «Учёта»: внесённое раньше файл не меняет', async () => {
+    const db = f.t.admin.db;
+    await features(f.a.orgId, { mgmt: true });
+    await db.insert(schema.firmSettings).values({ orgId: f.a.orgId, since: '2026-09-01' });
+    await db.insert(schema.monthClosings).values({
+      orgId: f.a.orgId,
+      month: '2026-09-01',
+      status: 'closed',
+      closedAt: new Date(Date.now() + 60_000),
+      closedBy: f.a.ownerUserId,
+      totals: {} as never,
+    });
+    try {
+      const was = (await entry(C1)).items.find((i) => i.indicator.id === revenue)!.value;
+      const file = await sheet([
+        ['ИНН', 'Контрагент', REVENUE],
+        [INN1, 'ОсОО «Укс»', 1_400_000],
+      ]);
+      const p = await preview(owner, file);
+      expect(p.changed).toBe(0);
+      expect(p.errors).toMatchObject([{ problem: 'month_closed' }]);
+      await apply(owner, file, true);
+      expect((await entry(C1)).items.find((i) => i.indicator.id === revenue)!.value).toBe(was);
+    } finally {
+      await db.delete(schema.monthClosings);
+      await db.delete(schema.firmSettings);
+      await features(f.a.orgId, { mgmt: false });
+    }
+  });
+
   it('ошибки — файлом .xlsx: ячейка, строка, столбец, контрагент, значение, причина словами', async () => {
     const file = await sheet([
       ['ИНН', 'Контрагент', REVENUE, 'Прибыль · 09.2026', 'Выручка · 11.2026'],

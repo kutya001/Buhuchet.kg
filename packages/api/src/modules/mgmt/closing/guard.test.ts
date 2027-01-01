@@ -1,7 +1,7 @@
 import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import { ApiError } from '@buhuchet/shared';
-import { eq } from 'drizzle-orm';
+import { and, asc, eq, gt } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { apiRequest, createStaffFixture, signIn, TEST_PASSWORD } from '../../../testing';
 
@@ -38,7 +38,7 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: отказ �
     await admin()
       .update(schema.orgSettings)
       .set({
-        features: { taxpay: true, indicators: true, fee: true, mgmt: true } as never,
+        features: { taxpay: true, finops: true, indicators: true, fee: true, mgmt: true } as never,
         reportConfirm: false,
       })
       .where(eq(schema.orgSettings.orgId, f.a.orgId));
@@ -194,5 +194,113 @@ describe.skipIf(!databaseAvailable())('Закрытый месяц: отказ �
     expect(await answer(terms)).toBe(200);
     expect(await answer(await call('POST', '/mgmt/pay/sheets', { month: '2026-09' }))).toBe(SHUT);
     expect(await answer(await call('POST', '/mgmt/pay/sheets', { month: '2026-10' }))).toBe(201);
+  });
+
+  describe('сдача в закрытом месяце (Н7, Н7а)', () => {
+    let month = 0;
+    /** Отчёт со сроком в закрытом сентябре; период у каждого свой. */
+    const add = async (status: 'todo' | 'submitted', amount: number | null = 100_000) => {
+      const sent = status === 'submitted';
+      const [r] = await admin()
+        .insert(schema.reports)
+        .values({
+          orgId: f.a.orgId,
+          contractorId: cp,
+          responsibleEmployeeId: f.people['acc-a']!.employeeId,
+          reportTypeCode: 'nds',
+          period: 'M',
+          periodStart: `2025-${String(++month).padStart(2, '0')}-01`,
+          act: 'both',
+          amount,
+          status,
+          submittedOn: sent ? '2026-09-10' : null,
+          dueBase: '2026-09-25',
+          dueDate: '2026-09-25',
+          payDue: '2026-09-25',
+        })
+        .returning({ id: schema.reports.id });
+      return r!.id;
+    };
+    const row = async (id: string) =>
+      (await admin().select().from(schema.reports).where(eq(schema.reports.id, id)))[0]!;
+    const step = async (id: string, path: string, body: Record<string, unknown> = {}) =>
+      answer(
+        await call('POST', `/reports/${id}/${path}`, { version: (await row(id)).version, ...body }),
+      );
+    const marks = async (id: string) =>
+      (
+        await admin()
+          .select({ to: schema.statusHistory.toStatus, reason: schema.statusHistory.reason })
+          .from(schema.statusHistory)
+          .where(eq(schema.statusHistory.entityId, id))
+          .orderBy(asc(schema.statusHistory.at))
+      ).map((x) => [x.to, x.reason]);
+
+    it('«Орган не принял» и повторная сдача той же суммой — можно, с отметкой в истории; остальное — отказ', async () => {
+      const id = await add('submitted');
+      await admin().update(schema.reports).set({ paid: 100_000 }).where(eq(schema.reports.id, id));
+      expect(await step(id, 'rollback', { to: 'todo', reason: 'Сдан по ошибке' })).toBe(SHUT);
+      expect(await step(id, 'not-required')).toBe(SHUT);
+      expect(await step(id, 'reject')).toBe(200);
+      expect(await step(id, 'submit', { date: '2026-10-18', amount: 90_000 })).toBe(SHUT);
+      expect(await step(id, 'submit', { date: '2026-10-18', amount: 100_000 })).toBe(200);
+      expect(await marks(id)).toEqual([
+        ['needs_fix', 'месяц закрыт'],
+        ['submitted', 'месяц закрыт'],
+      ]);
+      expect(Number((await row(id)).amount)).toBe(100_000);
+    });
+
+    it('не сданный отчёт закрытого месяца не сдаётся, но налог по нему платят сегодняшней датой', async () => {
+      const id = await add('todo');
+      expect(await step(id, 'submit', { date: '2026-10-18', amount: 100_000 })).toBe(SHUT);
+      const pay = (date: string) => step(id, 'payments', { amount: 100_000, date, self: true });
+      expect(await pay('2026-09-20')).toBe(SHUT);
+      expect(await pay('2026-10-18')).toBe(200);
+    });
+
+    it('массовые «Сдан» и «Не требуется» пропускают отчёты закрытого месяца', async () => {
+      const shut = await add('todo');
+      const items = async () => [{ id: shut, version: (await row(shut)).version }];
+      const done = async (path: string, body: Record<string, unknown>) => {
+        const res = await call('POST', path, body);
+        expect(res.status).toBe(200);
+        return ((await res.json()) as { done: number }).done;
+      };
+      const sums = (await items()).map((x) => ({ ...x, amount: 5_000 }));
+      expect(await done('/reports/submit', { date: '2026-10-18', items: sums })).toBe(0);
+      expect(await done('/reports/not-required', { items: await items() })).toBe(0);
+      expect(await row(shut)).toMatchObject({ status: 'todo', amount: 100_000 });
+    });
+
+    it('уточнённый: создать можно, вернуть разницу датой закрытого месяца — нельзя, сегодняшней — можно', async () => {
+      const first = await add('submitted');
+      await open({ fin: { by: null, at: '2026-10-06T04:00:00Z', reason: 'Оплата' } });
+      const paid = await call('POST', `/contractors/${cp}/receipts`, {
+        total: 300_000,
+        date: '2026-09-15',
+      });
+      expect(paid.status).toBe(201);
+      expect(await step(first, 'payments', { amount: 100_000, date: '2026-09-20' })).toBe(200);
+      await open({});
+      expect([200, 201]).toContain(await step(first, 'revision'));
+      const [revision] = await admin()
+        .select()
+        .from(schema.reports)
+        .where(
+          and(
+            eq(schema.reports.periodStart, (await row(first)).periodStart),
+            gt(schema.reports.revision, 0),
+          ),
+        );
+      const send = (date: string) => step(revision!.id, 'submit', { date, amount: 60_000 });
+      expect(await send('2026-09-28')).toBe(SHUT);
+      const bulk = await call('POST', '/reports/submit', {
+        date: '2026-09-28',
+        items: [{ id: revision!.id, version: (await row(revision!.id)).version, amount: 60_000 }],
+      });
+      expect(await bulk.json()).toMatchObject({ done: 0, skipped: 1 });
+      expect(await send('2026-10-18')).toBe(200);
+    });
   });
 });
