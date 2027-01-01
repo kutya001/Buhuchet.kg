@@ -4,6 +4,7 @@ import type { YearMonth } from '@buhuchet/domain';
 import {
   ListValues,
   PayGridPage,
+  PayGross,
   PayHistoryItems,
   PayHow,
   PayListView,
@@ -75,13 +76,17 @@ const read = <T>(schema: { parse: (v: unknown) => T }, path: string, query: Quer
 
 export const payOptionsQuery = read(PayOptions, '/options');
 export const payOverviewQuery = (month: YearMonth) => read(PayOverview, '/overview', { month });
-export const payHowQuery = (personId: string, month: YearMonth) =>
-  read(PayHow, '/how', { personId, month });
+export const payHowQuery = (personId: string, month: YearMonth, fix = false) =>
+  read(PayHow, '/how', { personId, month, fix: fix ? '1' : undefined });
+/** Начислено сейчас: у документа в исправлении — уже исправленная сумма. */
+export const payGrossQuery = (personId: string, month: YearMonth) =>
+  read(PayGross, '/gross', { personId, month });
 export const paySheetQuery = (id: string) => read(PaySheetView, `/sheets/${id}`);
 export const payListQuery = (id: string) => read(PayListView, `/lists/${id}`);
 export const payOutQuery = (id: string) => read(PayOutView, `/outs/${id}`);
 export const payTaxesQuery = read(PayTaxes, '/taxes');
-export const payPersonQuery = (id: string) => read(PayPersonView, `/people/${id}`);
+export const payPersonQuery = (id: string, on?: string) =>
+  read(PayPersonView, `/people/${id}`, { on });
 export const payTimesheetQuery = (month: YearMonth) =>
   read(PayTimesheetView, `/timesheets/${month}`);
 export const payWithholdQuery = (personId: string, month: YearMonth) =>

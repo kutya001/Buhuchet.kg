@@ -1,6 +1,5 @@
 import { bishkekDate, type PayPersonRow, type PayTotals, type YearMonth } from '@buhuchet/domain';
 import type { Tx } from '../../client';
-import { withPayAccess } from './access';
 import { loadPayBook } from './book';
 import { payMonths, payTaxDue } from './facts';
 
@@ -28,24 +27,22 @@ export async function payTotals(
 }
 
 /** Люди документа месяца с суммами — только с «Видеть зарплату всех» (проверяет метод API и политика базы). */
-export function payRows(
+export async function payRows(
   tx: Tx,
   month: YearMonth,
   today = bishkekDate(new Date()),
 ): Promise<PayPersonRow[]> {
-  return withPayAccess(tx, async () => {
-    const book = await loadPayBook(tx, today);
-    return (book.sheet(month)?.rows ?? []).map((r) => ({
-      person: {
-        kind: book.person(r.personId)?.login === false ? 'worker' : 'employee',
-        id: r.personId,
-        name: r.name,
-      },
-      gross: r.gross,
-      net: r.net,
-      cost: r.cost,
-      paid: book.balances.paid(r.personId, month),
-      due: book.balances.left(r, month),
-    }));
-  });
+  const book = await loadPayBook(tx, today);
+  return (book.sheet(month)?.rows ?? []).map((r) => ({
+    person: {
+      kind: book.person(r.personId)?.login === false ? 'worker' : 'employee',
+      id: r.personId,
+      name: r.name,
+    },
+    gross: r.gross,
+    net: r.net,
+    cost: r.cost,
+    paid: book.balances.paid(r.personId, month),
+    due: book.balances.left(r, month),
+  }));
 }

@@ -259,7 +259,7 @@ export function KpiPeriodTab() {
   const shut = useMonthShut();
   const columns = useMemo(
     () => periodColumns(t, months, current, (r, m) => void open(r.contractorId, m), excel, shut),
-    [t, months, current, open, excel],
+    [t, months, current, open, excel, shut],
   );
   const defaultVisible = useMemo(() => ['cp', 'ind', ...months.map(monthKey), ...TOTALS], [months]);
   const extra = useMemo(() => ({ from: period.from, to: period.to }), [period.from, period.to]);

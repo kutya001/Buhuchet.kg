@@ -42,6 +42,7 @@ export const PAYROLL_WEB_TEXTS = {
   'pay.w.absence': { ru: 'Отсутствие', section: S },
   'pay.w.absence_btn': { ru: 'Отпуск или больничный', section: S },
   'pay.w.absence_saved': { ru: 'Отсутствие записано', section: S },
+  'pay.w.absence_dates': { ru: 'Даты взяты из замещения', section: S },
   'pay.w.absence_sub': { ru: 'Дни не входят в оклад; отпускные посчитаются сами', section: S },
   'pay.w.accrual_month': { ru: 'Месяц начисления', section: S },
   'pay.w.accrued_gen': { ru: 'начисленного', section: S },
@@ -265,6 +266,7 @@ export const PAYROLL_WEB_TEXTS = {
   'pay.w.hire': { ru: 'Принять на работу', section: S },
   'pay.w.hired': { ru: 'Принят на работу', section: S },
   'pay.w.hired_on': { ru: 'Дата приёма', section: S },
+  'pay.w.history': { ru: 'История', section: S },
   'pay.w.history_of': { ru: 'История: {month}', section: S },
   'pay.w.hold': { ru: 'Удержать', section: S },
   'pay.w.hold_hint': {
@@ -437,7 +439,7 @@ export const PAYROLL_WEB_TEXTS = {
   'pay.w.rate_range': { ru: 'От 0,1 до 2', section: S },
   'pay.w.reason': { ru: 'Причина', section: S },
   'pay.w.recalc': { ru: 'Пересчитать', section: S },
-  'pay.w.recalculated': { ru: 'Пересчитано', section: S },
+  'pay.w.recalculated': { ru: 'Пересчитано: на руки {was} → {now}', section: S },
   'pay.w.report': { ru: 'Отчёт', section: S },
   'pay.w.reps_empty': {
     ru: 'Отчёты появятся после первого утверждённого документа начисления.',

@@ -32,11 +32,11 @@ import {
   type Tyiyn,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, gte, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { dateOfMonth } from '../../contractors/service-periods';
 import { feeLedgers } from '../../fees/fees';
-import { bonusWriteoffs, contractors, organizations } from '../../schema';
+import { bonusWriteoffs, contractors, employeeSubstitutions, organizations } from '../../schema';
 import { monthLock } from '../closing/month-lock';
 import {
   monthOfDate,
@@ -108,7 +108,8 @@ export function payRowView(book: PayBook, month: YearMonth, r: PayRow, t: PayTex
     soc: r.soc,
     tax: r.tax,
     net: r.net,
-    advance: b.paid(r.personId, month, 'adv'),
+    // Аванс вместе с удержанным: «К выплате» = на руки − аванс (прототип `maAdvOf`).
+    advance: b.paid(r.personId, month, 'adv') + b.withheld(r.personId, month),
     due: b.due(r, month),
     paid: b.paid(r.personId, month),
     left: b.left(r, month),
@@ -198,14 +199,16 @@ export async function payHowOf(
   personId: string,
   month: YearMonth,
   t: PayTexts,
-  own = false,
+  { own = false, fix = false }: { own?: boolean; fix?: boolean } = {},
 ): Promise<PayHow | null> {
   const s = book.sheet(month);
   if (own && s?.status !== 'ok') return null;
-  const rows = own ? s!.rows : s ? sheetRowsNow(s) : await payMonthRows(tx, book, month);
+  // Незаконченное исправление видно только из самого документа; остальным экранам — утверждённые суммы.
+  const fixing = fix && !own && !!s?.fix;
+  const rows = s ? (fixing ? sheetRowsNow(s) : s.rows) : await payMonthRows(tx, book, month);
   const r = rows.find((x) => x.personId === personId);
   if (!r) return null;
-  const rates: PayRates = (s && (own || !sheetOpen(s)) ? s.rates : null) ?? book.rates(month);
+  const rates: PayRates = (s?.status === 'ok' && !fixing ? s.rates : null) ?? book.rates(month);
   const v = payRowView(book, month, r, t);
   const taxed = r.gross - r.sick;
   const before = book.personAt(personOf(book, personId), month).yearBefore;
@@ -216,7 +219,7 @@ export async function payHowOf(
     post: r.post,
     kind: r.kind,
     month,
-    stage: book.balances.stage(month, !own && !!s?.fix),
+    stage: book.balances.stage(month, fixing),
     lines: v.lines,
     gross: r.gross,
     sick: r.sick,
@@ -266,7 +269,18 @@ export interface PayOptions {
   /** Рабочий месяц — первый не закрытый (прототип `maWorkM`). */
   workMonth: YearMonth;
   /** Люди с условиями оплаты. */
-  people: { id: string; name: string; short: string; kind: PayKind }[];
+  people: {
+    id: string;
+    name: string;
+    short: string;
+    kind: PayKind;
+    /** Уволен: премию и корректировку записать ещё можно. */
+    dismissed: boolean;
+    /** Последнее замещение: даты для окна «Отсутствие». */
+    away: { from: IsoDate; to: IsoDate } | null;
+  }[];
+  /** Последний месяц с утверждённым документом: с него открываются «Отчёты». */
+  lastApproved: YearMonth | null;
   /** Сотрудники без условий оплаты: в начисление не попадут. */
   missing: { id: string; short: string }[];
   /** Месяцы, где документ ещё можно создать, от старых к новым. */
@@ -282,6 +296,15 @@ export interface PayOptions {
 export async function payOptionsOf(tx: Tx, book: PayBook): Promise<PayOptions> {
   const lock = await monthLock(tx);
   const [org] = await tx.select({ form: organizations.legalForm }).from(organizations);
+  const away = await tx
+    .select({
+      id: employeeSubstitutions.absentEmployeeId,
+      from: employeeSubstitutions.fromDate,
+      to: employeeSubstitutions.toDate,
+    })
+    .from(employeeSubstitutions)
+    .where(ne(employeeSubstitutions.status, 'declined'))
+    .orderBy(desc(employeeSubstitutions.fromDate));
   const months = book.months.map((month) => {
     const s = book.sheet(month);
     const shut = lock.shut('pay', month);
@@ -293,11 +316,26 @@ export async function payOptionsOf(tx: Tx, book: PayBook): Promise<PayOptions> {
     payDay: book.settings.payDay,
     methods: book.settings.methods,
     months,
+    lastApproved:
+      book.months
+        .filter((m) => book.sheet(m)?.status === 'ok')
+        .sort()
+        .at(-1) ?? null,
     workMonth: [...months].reverse().find((m) => !m.shut)?.month ?? monthOfDate(book.today),
     people: book.people.flatMap((p) => {
-      const term = book.termNow(p);
-      return term && !p.dismissal
-        ? [{ id: p.id, name: p.name, short: p.short, kind: term.kind }]
+      const term = book.termNow(p) ?? (p.dismissal ? p.terms.at(-1) : null);
+      const sub = away.find((x) => x.id === p.id);
+      return term
+        ? [
+            {
+              id: p.id,
+              name: p.name,
+              short: p.short,
+              kind: term.kind,
+              dismissed: !!p.dismissal,
+              away: sub ? { from: sub.from, to: sub.to } : null,
+            },
+          ]
         : [];
     }),
     missing: book.people
