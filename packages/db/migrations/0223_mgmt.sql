@@ -1,7 +1,15 @@
 -- «Учёт»: деньги фирмы, зарплата, закрытие месяца (ТЗ «Доработки 01.01.2027: управленческий учёт и зарплата»).
--- Одна миграция на весь пакет. Новые таблицы пустые; у прежних — столбцы с пустым значением, проверка строк быстрая.
--- Откат — новой миграцией: удалить таблицы firm_*, pay_*, month_closing*, contractor_responsible_log с триггерами
--- и добавленные столбцы; прежние данные миграция не меняет.
+-- Одна миграция на весь пакет. Новые таблицы пустые; у прежних — столбцы с пустым значением (таблицы не
+-- переписываются), `telegram_outbox`, `avg_wages`, `bonus_writeoffs`, `one_off_service_payments`, `project_payments`
+-- проверяются одним проходом (до десятков тысяч строк — доли секунды; на рабочей базе не мерили). Исключительные
+-- замки нужны и `audit_log` (политики, без чтения строк), поэтому ждём их не дольше 10 секунд: иначе за миграцией
+-- встанет почти любое сохранение. Не дождалась — миграция отменяется целиком, её запускают снова.
+-- Откат — новой миграцией, по порядку: политики `audit_log_pay_read`, `dm_admin_no_mgmt`, `dm_org_no_mgmt`,
+-- `dm_org_no_mgmt_files`; триггеры `contractors_responsible_log_*`; таблицы firm_*, pay_*, month_closing*,
+-- contractor_responsible_log; функции `app.pay_*`, `app.contractor_responsible_track`; тело `admin_avg_wage_save` из
+-- 0185; добавленные столбцы; строки очереди `ma_slip`, `ma_due`, `ma_intern` и прежняя проверка видов. Прежние данные
+-- миграция не меняет.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 CREATE TABLE "firm_account_openings" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"org_id" uuid DEFAULT app.current_org_id() NOT NULL,
@@ -825,6 +833,7 @@ CREATE INDEX "firm_plan_category_idx" ON "firm_plan" USING btree ("category_id")
 CREATE UNIQUE INDEX "firm_reconciliations_request_key" ON "firm_reconciliations" USING btree ("org_id","request_key") WHERE "firm_reconciliations"."request_key" is not null;--> statement-breakpoint
 CREATE INDEX "firm_reconciliations_date_idx" ON "firm_reconciliations" USING btree ("org_id","on_date");--> statement-breakpoint
 CREATE UNIQUE INDEX "firm_recurring_request_key" ON "firm_recurring" USING btree ("org_id","request_key") WHERE "firm_recurring"."request_key" is not null;--> statement-breakpoint
+CREATE INDEX "firm_recurring_org_idx" ON "firm_recurring" USING btree ("org_id","from_month");--> statement-breakpoint
 CREATE INDEX "firm_recurring_category_idx" ON "firm_recurring" USING btree ("category_id");--> statement-breakpoint
 CREATE INDEX "firm_recurring_supplier_idx" ON "firm_recurring" USING btree ("supplier_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "firm_suppliers_name_key" ON "firm_suppliers" USING btree ("org_id",lower(btrim("name"))) WHERE "firm_suppliers"."deleted_at" is null;--> statement-breakpoint
@@ -846,6 +855,7 @@ CREATE INDEX "pay_premiums_person_idx" ON "pay_premiums" USING btree ("person_id
 CREATE INDEX "pay_premiums_org_idx" ON "pay_premiums" USING btree ("org_id","month");--> statement-breakpoint
 CREATE UNIQUE INDEX "pay_sheet_reports_paid_key" ON "pay_sheet_reports" USING btree ("report_id","person_id") WHERE "pay_sheet_reports"."active";--> statement-breakpoint
 CREATE INDEX "pay_sheet_reports_org_idx" ON "pay_sheet_reports" USING btree ("org_id","person_id");--> statement-breakpoint
+CREATE INDEX "pay_sheet_reports_report_idx" ON "pay_sheet_reports" USING btree ("report_id");--> statement-breakpoint
 CREATE INDEX "pay_sheet_rows_person_idx" ON "pay_sheet_rows" USING btree ("org_id","person_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "pay_sheets_month_key" ON "pay_sheets" USING btree ("org_id","month") WHERE "pay_sheets"."deleted_at" is null;--> statement-breakpoint
 CREATE UNIQUE INDEX "pay_tax_payments_request_key" ON "pay_tax_payments" USING btree ("org_id","request_key") WHERE "pay_tax_payments"."request_key" is not null;--> statement-breakpoint
@@ -865,8 +875,8 @@ ALTER TABLE "avg_wages" ADD CONSTRAINT "avg_wages_amount_check" CHECK (("avg_wag
 ALTER TABLE "bonus_writeoffs" ADD CONSTRAINT "bonus_writeoffs_account_check" CHECK (case when "bonus_writeoffs"."account_kind" is null then "bonus_writeoffs"."account_id" is null and "bonus_writeoffs"."account_label" = '' else "bonus_writeoffs"."account_kind" in ('account', 'cash', 'owner') and ("bonus_writeoffs"."account_kind" = 'account') = ("bonus_writeoffs"."account_id" is not null) and char_length("bonus_writeoffs"."account_label") <= 200 end);--> statement-breakpoint
 ALTER TABLE "one_off_service_payments" ADD CONSTRAINT "one_off_service_payments_account_check" CHECK (case when "one_off_service_payments"."account_kind" is null then "one_off_service_payments"."account_id" is null and "one_off_service_payments"."account_label" = '' else "one_off_service_payments"."account_kind" in ('account', 'cash', 'owner') and ("one_off_service_payments"."account_kind" = 'account') = ("one_off_service_payments"."account_id" is not null) and char_length("one_off_service_payments"."account_label") <= 200 end);--> statement-breakpoint
 ALTER TABLE "project_payments" ADD CONSTRAINT "project_payments_account_check" CHECK (case when "project_payments"."account_kind" is null then "project_payments"."account_id" is null and "project_payments"."account_label" = '' else "project_payments"."account_kind" in ('account', 'cash', 'owner') and ("project_payments"."account_kind" = 'account') = ("project_payments"."account_id" is not null) and char_length("project_payments"."account_label") <= 200 end);--> statement-breakpoint
--- Кому видна зарплата (`pay_*`): владелец, «Видеть зарплату всех» (payView), «Рассчитывать зарплату» (payRun) —
--- у действующего сотрудника этой организации. `app.pay_access = on` ставит только `withPayAccess` на время
+-- Кому видна зарплата (`pay_*`): владелец или «Видеть зарплату всех» (payView) у действующего сотрудника этой
+-- организации; payRun действует только вместе с payView (`hint` права в refDB), сам по себе ничего не открывает. `app.pay_access = on` ставит только `withPayAccess` на время
 -- обезличенного итога или задачи по расписанию и тут же снимает. Политики зовут функцию подзапросом — один раз
 -- на запрос, а не на строку.
 CREATE FUNCTION app.pay_access()
@@ -878,7 +888,7 @@ CREATE FUNCTION app.pay_access()
       SELECT 1 FROM public.employees e JOIN public.roles r ON r.id = e.role_id AND r.org_id = e.org_id
       WHERE e.org_id = app.current_org_id() AND e.user_id = app.current_user_id() AND e.active
         AND (r.is_owner OR EXISTS (SELECT 1 FROM public.role_permissions p
-          WHERE p.role_id = r.id AND p.org_id = r.org_id AND p.permission_id IN ('payView', 'payRun'))))
+          WHERE p.role_id = r.id AND p.org_id = r.org_id AND p.permission_id = 'payView')))
   $$;
 --> statement-breakpoint
 -- Сам сотрудник: свои строки утверждённых документов и свои выплаты («Расчётные листки»).
@@ -910,7 +920,7 @@ REVOKE ALL ON FUNCTION app.pay_own_sheet(uuid) FROM PUBLIC;--> statement-breakpo
 GRANT EXECUTE ON FUNCTION app.pay_access() TO buhuchet_app;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.pay_own_employee() TO buhuchet_app;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION app.pay_own_sheet(uuid) TO buhuchet_app;--> statement-breakpoint
-CREATE POLICY "audit_log_pay_read" ON "audit_log" AS RESTRICTIVE FOR SELECT TO "buhuchet_app" USING ("audit_log"."entity" not in ('pay_sheet', 'pay_list', 'pay_terms') or (select app.pay_access()));--> statement-breakpoint
+CREATE POLICY "audit_log_pay_read" ON "audit_log" AS RESTRICTIVE FOR SELECT TO "buhuchet_app" USING ("audit_log"."entity" !~ '^pay_' or (select app.pay_access()));--> statement-breakpoint
 CREATE POLICY "firm_account_openings_isolation" ON "firm_account_openings" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("firm_account_openings"."org_id" = app.current_org_id()) WITH CHECK ("firm_account_openings"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "firm_categories_isolation" ON "firm_categories" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("firm_categories"."org_id" = app.current_org_id()) WITH CHECK ("firm_categories"."org_id" = app.current_org_id());--> statement-breakpoint
 CREATE POLICY "firm_expense_payments_isolation" ON "firm_expense_payments" AS PERMISSIVE FOR ALL TO "buhuchet_app" USING ("firm_expense_payments"."org_id" = app.current_org_id()) WITH CHECK ("firm_expense_payments"."org_id" = app.current_org_id());--> statement-breakpoint
@@ -1035,6 +1045,7 @@ INSERT INTO public.contractor_responsible_log (org_id, contractor_id, from_date,
   SELECT c.org_id, c.id, (c.created_at AT TIME ZONE 'Asia/Bishkek')::date, c.responsible_employee_id
   FROM public.contractors c
   ON CONFLICT (contractor_id, from_date) DO NOTHING;--> statement-breakpoint
+ANALYZE public.contractor_responsible_log;--> statement-breakpoint
 -- «Витрина данных»: новые таблицы закрыты (`DM_CLOSED_TABLES`), новые столбцы открытых таблиц — читаются.
 GRANT SELECT (full_amount) ON TABLE public.avg_wages TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
 GRANT SELECT (account_kind, account_id, account_label)
@@ -1048,6 +1059,9 @@ CREATE POLICY dm_admin_no_mgmt ON public.audit_log AS RESTRICTIVE FOR SELECT TO 
   USING (entity !~ '^(pay_|firm_|month_closing)');--> statement-breakpoint
 CREATE POLICY dm_org_no_mgmt ON public.audit_log AS RESTRICTIVE FOR SELECT TO buhuchet_dm_org
   USING (entity !~ '^(pay_|firm_|month_closing)');--> statement-breakpoint
+-- Имя и примечание файла договора или счёта фирмы шаблон организации не показывает: право на них проверяет сайт.
+CREATE POLICY dm_org_no_mgmt_files ON public.files AS RESTRICTIVE FOR SELECT TO buhuchet_dm_org
+  USING (source_kind NOT IN ('firm_expense', 'pay_terms'));--> statement-breakpoint
 -- «Полная» средняя зарплата в окне Админки: тело из 0185 и столбец `full_amount`; ключа `fullAmount` в записи
 -- нет — прежнее значение остаётся. Откат — вернуть тело из 0185.
 CREATE OR REPLACE FUNCTION app.admin_avg_wage_save(p_key text, p_row jsonb, p_version integer)
@@ -1108,3 +1122,5 @@ CREATE OR REPLACE FUNCTION app.admin_avg_wage_save(p_key text, p_row jsonb, p_ve
     RETURN v;
   END
   $$;
+--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

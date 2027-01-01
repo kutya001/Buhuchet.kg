@@ -11957,7 +11957,7 @@
           "to": [
             "buhuchet_app"
           ],
-          "using": "\"audit_log\".\"entity\" not in ('pay_sheet', 'pay_list', 'pay_terms') or (select app.pay_access())"
+          "using": "\"audit_log\".\"entity\" !~ '^pay_' or (select app.pay_access())"
         }
       },
       "checkConstraints": {
@@ -29119,6 +29119,27 @@
           "method": "btree",
           "with": {}
         },
+        "firm_recurring_org_idx": {
+          "name": "firm_recurring_org_idx",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "from_month",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "firm_recurring_category_idx": {
           "name": "firm_recurring_category_idx",
           "columns": [
@@ -31936,6 +31957,21 @@
             },
             {
               "expression": "person_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "pay_sheet_reports_report_idx": {
+          "name": "pay_sheet_reports_report_idx",
+          "columns": [
+            {
+              "expression": "report_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

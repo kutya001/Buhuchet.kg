@@ -210,6 +210,7 @@ export const firmRecurring = pgTable(
     uniqueIndex('firm_recurring_request_key')
       .on(t.orgId, t.requestKey)
       .where(sql`${t.requestKey} is not null`),
+    index('firm_recurring_org_idx').on(t.orgId, t.fromMonth),
     index('firm_recurring_category_idx').on(t.categoryId),
     index('firm_recurring_supplier_idx').on(t.supplierId),
     check(

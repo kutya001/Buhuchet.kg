@@ -214,19 +214,21 @@ export async function seedAvgWages(
     wages$.inserted = result.filter((r) => r.inserted).length;
     wages$.updated = result.length - wages$.inserted;
     wages$.unchanged += fresh.length - result.length;
-    // Записи, поправленные в Админке, наполнение не меняет, но «полной» средней у них ещё не было: пустая
-    // дополняется, внесённая руками остаётся.
+    // Записи, поправленные в Админке, наполнение не меняет, но «полной» средней у них до миграции 0223 не было:
+    // пустая дополняется. Очищенная в Админке остаётся пустой — её правка есть в истории с полем `fullAmount`.
     if (options.update) {
       for (const w of fresh) {
         if (w.fullAmount == null) continue;
         await db
           .update(avgWages)
-          .set({ fullAmount: w.fullAmount })
+          .set({ fullAmount: w.fullAmount, version: sql`${avgWages.version} + 1` })
           .where(
             and(
               eq(avgWages.key, w.key),
               isNull(avgWages.fullAmount),
               eq(avgWages.validFrom, w.validFrom),
+              sql`not exists (select 1 from ${platformAuditLog} h where h.entity = 'platform_dict'
+                and h.entity_id = 'smz:' || ${avgWages.key} and h.changes::text like '%"fullAmount"%')`,
             ),
           );
       }

@@ -348,6 +348,29 @@ describe.skipIf(!databaseAvailable())('Среднемесячная зарпла
     expect(after.items.some((x) => x.key === target.key)).toBe(false);
   });
 
+  it('«полная средняя» (v229): наполнение дополняет пустую у правленой записи один раз; очищенная в Админке остаётся пустой', async () => {
+    const refDB = await readSpecJson<Record<string, unknown>>('data/refDB.json');
+    const key = 'smz-bishkek-2027';
+    const now = async () =>
+      (await asAdmin((tx) => adminAvgWages(tx))).items.find((x) => x.key === key)!;
+    const full = (await now()).fullAmount;
+    expect(full).toBeGreaterThan(0);
+    // Запись поправили в Админке до миграции 0223: «полной» ещё нет, в истории о ней ничего.
+    await db.admin.db
+      .update(avgWages)
+      .set({ fullAmount: null, updatedBy: sql`(select id from users limit 1)` })
+      .where(eq(avgWages.key, key));
+    await seedAvgWages(db.admin.db, refDB, { update: true });
+    expect((await now()).fullAmount).toBe(full);
+
+    const { version, ips: _ips, ...value } = await now();
+    expect(
+      await asAdmin((tx) => adminAvgWageSave(tx, { ...value, fullAmount: null }, version)),
+    ).toMatchObject({ ok: true, item: { fullAmount: null } });
+    await seedAvgWages(db.admin.db, refDB, { update: true });
+    expect((await now()).fullAmount).toBeNull();
+  });
+
   it('ставка: одна на дату, правка по версии, последнюю не удалить; история `smz:rate:<ключ>`', async () => {
     const r = rate();
     const created = await asAdmin((tx) => adminIpSelfRateSave(tx, r, null));
