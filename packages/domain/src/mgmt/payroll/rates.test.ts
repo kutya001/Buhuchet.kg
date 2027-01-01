@@ -109,6 +109,15 @@ describe('оклад «на руки»', () => {
   );
 });
 
+describe('оклад «на руки» при договоре короче 15 дней', () => {
+  it('вычета нет ни в оплате, ни в обратном счёте', () => {
+    const o = { contractDays: 14 };
+    const gross = payGrossUp(50_000_00, 'td', R, o);
+    expect(Math.abs(payHold(gross, 'td', R, o).net - 50_000_00)).toBeLessThanOrEqual(1);
+    expect(gross).toBeGreaterThan(payGrossUp(50_000_00, 'td', R, { contractDays: 15 }));
+  });
+});
+
 describe('ставки из справочника', () => {
   const tariff = {
     parts: [

@@ -21,7 +21,7 @@ export type PayWin =
   | { w: 'fix'; id: string; version: number; month: YearMonth }
   | { w: 'list'; id: string }
   | { w: 'out'; id: string }
-  | { w: 'how'; personId: string; month: YearMonth }
+  | { w: 'how'; personId: string; month: YearMonth; fix?: boolean }
   | { w: 'slip'; month: YearMonth }
   | { w: 'person'; id: string }
   | { w: 'terms'; id: string; hire?: boolean }

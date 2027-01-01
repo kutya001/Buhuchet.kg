@@ -259,10 +259,11 @@ export function HowWindow({
   onClose,
   personId,
   month,
-}: WindowProps & { personId: string; month: YearMonth }) {
+  fix,
+}: WindowProps & { personId: string; month: YearMonth; fix?: boolean }) {
   const t = useT();
   const win = usePayWin();
-  const query = useQuery(payHowQuery(personId, month));
+  const query = useQuery(payHowQuery(personId, month, fix));
   return (
     <Modal
       open={open}
@@ -343,6 +344,17 @@ export function HistoryWindow({
       </Gate>
     </Modal>
   );
+}
+
+/** История внутри карточки. */
+export function HistoryBox({ entity, id }: { entity: 'pay_list' | 'pay_terms'; id: string }) {
+  const t = useT();
+  const { data } = useQuery(payHistoryQuery(entity, id));
+  return data?.items.length ? (
+    <Box title={t('pay.w.history')}>
+      <Timeline label={t('pay.w.history')} items={historyItems(data.items, t('status.system'))} />
+    </Box>
+  ) : null;
 }
 
 /** Список записей за цифрой: название, пояснение, сумма, «Итого» (прототип `maListDlg`). */

@@ -52,6 +52,9 @@ const gone = (reason: string) => ({
   updatedAt: sql`now()`,
   updatedBy: me,
 });
+/** Ключ счёта из строки: у своего счёта — его id, у кассы и владельца — вид. */
+const accountKeyOf = (x: { accountKind: string; accountId: string | null }): string =>
+  x.accountId ?? x.accountKind;
 const required = (reason: string) => {
   const s = reason.trim();
   if (!s) throw new PayrollError('pay_reason_required', 400, 'reason');
@@ -175,8 +178,13 @@ export async function createPayList(
           amount: Math.min(x.amount, payListMax(book, kind, month, x.personId)),
         }))
         .filter((x) => x.amount > 0);
-      await saveListRows(tx, book, draft.id, rows);
-      await touchList(tx, draft.id);
+      if (!sameRows(rows, draft.rows)) {
+        await saveListRows(tx, book, draft.id, rows);
+        await touchList(tx, draft.id);
+        await payHistory(tx, 'pay_list', draft.id, 'update', [
+          { field: 'listSum', from: rowsSum(draft.rows), to: rowsSum(rows) },
+        ]);
+      }
     }
     return { id: draft.id, created: false };
   }
@@ -213,6 +221,16 @@ const touchList = (tx: Tx, id: string, set: Partial<typeof payLists.$inferInsert
     .update(payLists)
     .set({ ...set, updatedAt: sql`now()`, updatedBy: me, version: sql`${payLists.version} + 1` })
     .where(eq(payLists.id, id));
+
+/** Сумма ведомости: без снятых строк. */
+const rowsSum = (rows: readonly PayListRowInput[]): Tyiyn =>
+  rows.reduce((a, r) => a + (r.off ? 0 : r.amount), 0);
+const sameRows = (a: readonly PayListRowInput[], b: readonly PayListRowInput[]): boolean =>
+  a.length === b.length &&
+  a.every((r, i) => {
+    const x = b[i]!;
+    return r.personId === x.personId && r.amount === x.amount && r.off === x.off;
+  });
 
 export interface PayListRowInput {
   personId: string;
@@ -291,8 +309,27 @@ export async function editPayList(
     const paid = rows.filter((r) => listOut(book, id, r.personId));
     rows = [...paid, ...edit.rows.filter((r) => !paid.some((x) => x.personId === r.personId))];
   }
-  if (rows !== l.rows) await saveListRows(tx, book, id, rows);
+  const moved = !sameRows(rows, l.rows);
+  if (moved) await saveListRows(tx, book, id, rows);
   await touchList(tx, id, set);
+  const now = {
+    outKind: kind,
+    month,
+    account: set.accountLabel ?? l.account.label,
+    paidOn: set.paidOn ?? l.paidOn,
+    listSum: rowsSum(rows),
+  };
+  const was = {
+    outKind: l.kind,
+    month: l.month,
+    account: l.account.label,
+    paidOn: l.paidOn,
+    listSum: rowsSum(l.rows),
+  };
+  const changes = (Object.keys(now) as (keyof typeof now)[])
+    .filter((k) => now[k] !== was[k])
+    .map((k) => ({ field: k, from: was[k], to: now[k] }));
+  if (moved || changes.length) await payHistory(tx, 'pay_list', id, 'update', changes);
 }
 
 /** «Удалить» черновик ведомости. */
@@ -336,17 +373,32 @@ export async function payPayList(
       id: payOuts.id,
       mine: createdByMe(payOuts.createdBy),
       listId: payOuts.listId,
-      personId: payOuts.personId,
-      amount: payOuts.amount,
       paidOn: payOuts.paidOn,
+      accountKind: payOuts.accountKind,
+      accountId: payOuts.accountId,
+      createdAt: payOuts.createdAt,
     })
     .from(payOuts)
     .where(eq(payOuts.requestKey, input.requestKey));
-  const first = input.rows[0];
   if (found) {
+    // Ключ стоит на первой строке; остальные записаны той же транзакцией — у них то же время создания.
+    const batch = await tx
+      .select({ personId: payOuts.personId, amount: payOuts.amount })
+      .from(payOuts)
+      .where(
+        and(
+          found.listId ? eq(payOuts.listId, found.listId) : isNull(payOuts.listId),
+          sql`${payOuts.createdAt} = (select x.created_at from ${payOuts} x where x.id = ${found.id})`,
+        ),
+      );
+    const people = (rows: readonly { personId: string | null; amount: Tyiyn }[]) =>
+      rows.map((r) => `${r.personId}:${r.amount}`).sort();
     replayed(
-      { ...found, body: requestBody([found.listId, found.personId, found.amount, found.paidOn]) },
-      requestBody([id, first?.personId, first?.amount, input.paidOn]),
+      {
+        ...found,
+        body: requestBody([found.listId, found.paidOn, accountKeyOf(found), people(batch)]),
+      },
+      requestBody([id, input.paidOn, input.account, people(input.rows)]),
     );
     return { count: input.rows.length, total };
   }
@@ -455,6 +507,7 @@ export async function payPayrollTax(
   input: PayTaxInput,
 ): Promise<{ id: string }> {
   const book = await openPayroll(tx, ctx);
+  const note = input.note.trim().slice(0, 500);
   const [found] = await tx
     .select({
       id: payTaxPayments.id,
@@ -463,6 +516,9 @@ export async function payPayrollTax(
       kind: payTaxPayments.kind,
       amount: payTaxPayments.amount,
       paidOn: payTaxPayments.paidOn,
+      accountKind: payTaxPayments.accountKind,
+      accountId: payTaxPayments.accountId,
+      note: payTaxPayments.note,
     })
     .from(payTaxPayments)
     .where(eq(payTaxPayments.requestKey, input.requestKey));
@@ -470,9 +526,16 @@ export async function payPayrollTax(
     return replayed(
       {
         ...found,
-        body: requestBody([monthOfDate(found.month), found.kind, found.amount, found.paidOn]),
+        body: requestBody([
+          monthOfDate(found.month),
+          found.kind,
+          found.amount,
+          found.paidOn,
+          accountKeyOf(found),
+          found.note,
+        ]),
       },
-      requestBody([input.month, input.kind, input.amount, input.paidOn]),
+      requestBody([input.month, input.kind, input.amount, input.paidOn, input.account, note]),
     )!;
   const due = payTaxes(book).find((x) => x.month === input.month && x.kind === input.kind);
   if (!due || due.left <= 0) throw new PayrollError('pay_tax_nothing', 409);
@@ -490,7 +553,7 @@ export async function payPayrollTax(
       amount: input.amount,
       paidOn: input.paidOn,
       ...account,
-      note: input.note.trim().slice(0, 500),
+      note,
       requestKey: input.requestKey,
       createdBy: me,
       updatedBy: me,
@@ -582,6 +645,9 @@ export async function withholdOverpaid(
       from: payWithholdings.overpaidMonth,
       month: payWithholdings.month,
       amount: payWithholdings.amount,
+      reason: payWithholdings.reason,
+      paidOn: payWithholdings.paidOn,
+      agreed: payWithholdings.undisputed,
     })
     .from(payWithholdings)
     .where(eq(payWithholdings.requestKey, input.requestKey));
@@ -594,9 +660,20 @@ export async function withholdOverpaid(
           monthOfDate(found.from),
           monthOfDate(found.month),
           found.amount,
+          found.reason,
+          found.paidOn,
+          found.agreed,
         ]),
       },
-      requestBody([p.id, input.overpaidMonth, input.month, input.amount]),
+      requestBody([
+        p.id,
+        input.overpaidMonth,
+        input.month,
+        input.amount,
+        input.reason,
+        input.reason === 'error' ? input.paidOn : null,
+        input.reason === 'error' && input.agreed,
+      ]),
     )!;
   if (!book.balances.excess(p.id, input.overpaidMonth))
     throw new PayrollError('pay_withhold_none', 409);
