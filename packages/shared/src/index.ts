@@ -43,6 +43,7 @@ export * from './requests';
 export * from './money';
 export * from './fees';
 export * from './finance';
+export * from './mgmt-money';
 export * from './projects';
 export * from './kpi';
 export * from './kpi-import';

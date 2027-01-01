@@ -505,7 +505,7 @@ interface PayoutRow extends RawAccount {
  * Без права на зарплату — сложенные базой: имена и суммы по людям из неё не выходят.
  */
 async function payoutRows(tx: Tx, within: SQL, payView: boolean): Promise<PayoutRow[]> {
-  const intern = sql<boolean>`coalesce((select pt.kind = 'st' from pay_terms pt where pt.person_id = ${payOuts.personId} and pt.org_id = ${payOuts.orgId} and pt.deleted_at is null and pt.from_date <= (${payOuts.month} + interval '1 month' - interval '1 day')::date order by pt.from_date desc limit 1), false)`;
+  const intern = sql<boolean>`coalesce((select pt.kind = 'st' from pay_terms pt where pt.person_id = pay_outs.person_id and pt.org_id = pay_outs.org_id and pt.deleted_at is null and pt.from_date <= (pay_outs.month + interval '1 month' - interval '1 day')::date order by pt.from_date desc limit 1), false)`;
   const base = {
     date: payOuts.paidOn,
     month: payOuts.month,

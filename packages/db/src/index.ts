@@ -8,6 +8,7 @@ export * from './scheduler';
 export * from './history';
 export * from './platform-history';
 export * from './status';
+export * from './mgmt/closing/month-lock';
 export * from './files/files';
 export * from './files/file-folders';
 export * from './files/file-links';

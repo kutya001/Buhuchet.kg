@@ -76,10 +76,10 @@ export async function firmSupplierRows(
       phone: firmSuppliers.phone,
       requisites: firmSuppliers.requisites,
       note: firmSuppliers.note,
-      isContractor: sql<boolean>`${firmSuppliers.inn} <> '' and exists (select 1 from ${contractors} c where c.inn = ${firmSuppliers.inn})`,
-      recurring: sql<boolean>`exists (select 1 from ${firmRecurring} r where r.supplier_id = ${firmSuppliers.id} and r.deleted_at is null)`,
+      isContractor: sql<boolean>`firm_suppliers.inn <> '' and exists (select 1 from contractors c where c.inn = firm_suppliers.inn)`,
+      recurring: sql<boolean>`exists (select 1 from ${firmRecurring} r where r.supplier_id = firm_suppliers.id and r.deleted_at is null)`,
       // Удалённый расход тоже держит поставщика: в его истории остаётся, кому платили.
-      used: sql<boolean>`exists (select 1 from firm_expenses e where e.supplier_id = ${firmSuppliers.id})`,
+      used: sql<boolean>`exists (select 1 from firm_expenses e where e.supplier_id = firm_suppliers.id)`,
       ...auditColumns(firmSuppliers),
     })
     .from(firmSuppliers)
@@ -324,11 +324,11 @@ export async function firmCategoryRows(
       name: firmCategories.name,
       code: sql<string | null>`${firmCategories.code}`,
       hidden: firmCategories.hidden,
-      used: sql<boolean>`exists (select 1 from firm_expenses e where e.category_id = ${firmCategories.id}) or exists (select 1 from firm_recurring r where r.category_id = ${firmCategories.id}) or exists (select 1 from firm_plan p where p.category_id = ${firmCategories.id} and p.amount > 0)`,
-      plan: sql<string>`coalesce((select p.amount from ${firmPlan} p where p.category_id = ${firmCategories.id} and p.month = ${`${monthOf(o.today)}-01`}::date), 0)`,
+      used: sql<boolean>`exists (select 1 from firm_expenses e where e.category_id = firm_categories.id) or exists (select 1 from firm_recurring r where r.category_id = firm_categories.id) or exists (select 1 from firm_plan p where p.category_id = firm_categories.id and p.amount > 0)`,
+      plan: sql<string>`coalesce((select p.amount from firm_plan p where p.category_id = firm_categories.id and p.month = ${`${monthOf(o.today)}-01`}::date), 0)`,
       suppliers: sql<
         string[]
-      >`array(select distinct s.name from firm_expenses e join firm_suppliers s on s.id = e.supplier_id where e.category_id = ${firmCategories.id} and e.deleted_at is null order by s.name)`,
+      >`array(select distinct s.name from firm_expenses e join firm_suppliers s on s.id = e.supplier_id where e.category_id = firm_categories.id and e.deleted_at is null order by s.name)`,
     })
     .from(firmCategories)
     .orderBy(asc(firmCategories.sortOrder), asc(firmCategories.createdAt), asc(firmCategories.id));

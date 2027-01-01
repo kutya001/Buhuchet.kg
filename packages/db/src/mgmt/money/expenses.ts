@@ -654,7 +654,7 @@ export async function firmExpenseCard(
       };
     }),
     deleted: row.deleted,
-    lock: row.deleted ? null : await opsLock(tx, expenseDates(e), ctx.t),
+    lock: row.deleted ? null : await opsLock(tx, expenseDates(e)),
     audit: auditOut(row),
   };
 }
