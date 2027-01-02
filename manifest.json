@@ -1,5 +1,5 @@
 {
- "ready": true,
+ "ready": false,
  "items": [
   {
    "id": "vd-b-mgmt",
@@ -13,8 +13,8 @@
    "audience": "all",
    "first": null,
    "file": "32-urok-uchet-light.mp4",
-   "size": 39569768,
-   "sha256": "c64c097d517c2629e44ca10685c1aeb53131344b0389989dcbc4ab74c185400c",
+   "size": 41584788,
+   "sha256": "0f69bbe0178378e3a06191f2c7a3d97a0f3f49063bc84c787ec8039e391872de",
    "cover": "32-urok-uchet.jpg",
    "coverSize": 65195,
    "coverSha256": "c66792c509c7110638ec7f9e0d1732f5bab5ef86df4ab911a77ea9ce156ada2c",
