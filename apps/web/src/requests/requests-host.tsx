@@ -8,18 +8,10 @@ import { useEffect, useEffectEvent, type ReactNode } from 'react';
 import { useT } from '../l10n/provider';
 import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
-import { MyRequestsDialog } from './my-requests';
-import { AdminRequestCardWindow, OrgRequestCard } from './request-card';
-import { DictPickDialog, RequestFormDialog } from './request-form';
+import { RequestsWindowsHost } from '../shell/lazy-windows';
 import { rememberSelection, RequestMenu, selectedText, useRequestWhere } from './request-menu';
 import { myRequestCountsQuery } from './requests-data';
-import {
-  closeRequestWindow,
-  openMyRequests,
-  openRequestCard,
-  openRequestForm,
-  useRequestsState,
-} from './requests-store';
+import { openMyRequests, openRequestCard, openRequestForm } from './requests-store';
 
 /**
  * Окна запросов поверх любого экрана (организации и Админки): выбор справочника, форма, «Мои запросы»
@@ -27,7 +19,6 @@ import {
  * уходит из адреса (обновление страницы и «Назад» её заново не открывают).
  */
 export function RequestsHost() {
-  const s = useRequestsState();
   const { access } = useShell();
   const link = useSearchParams();
   const rq = link.get('rq');
@@ -53,57 +44,7 @@ export function RequestsHost() {
     if (question) openAsked(question);
     else if (mine) openAsked(null);
   }, [question, mine]);
-  const pickWhere = s.pick?.data.where ?? null;
-  return (
-    <>
-      {s.mine ? (
-        <MyRequestsDialog
-          key={`rq-mine-${s.mine.n}`}
-          open={s.mine.open}
-          onClose={() => closeRequestWindow('mine')}
-          plate={s.mine.data.plate}
-        />
-      ) : null}
-      {s.pick ? (
-        <DictPickDialog
-          key={`rq-pick-${s.pick.n}`}
-          open={s.pick.open}
-          onClose={() => closeRequestWindow('pick')}
-          onPick={(formId) => {
-            closeRequestWindow('pick');
-            openRequestForm('dict', { formId, where: pickWhere });
-          }}
-        />
-      ) : null}
-      {s.form ? (
-        <RequestFormDialog
-          key={`rq-form-${s.form.n}`}
-          open={s.form.open}
-          onClose={() => closeRequestWindow('form')}
-          kind={s.form.data.kind}
-          pre={s.form.data.pre}
-          where={s.form.data.pre.where ?? null}
-        />
-      ) : null}
-      {s.card ? (
-        access.admin ? (
-          <AdminRequestCardWindow
-            key={`rq-card-${s.card.n}`}
-            id={s.card.data.id}
-            open={s.card.open}
-            onClose={() => closeRequestWindow('card')}
-          />
-        ) : (
-          <OrgRequestCard
-            key={`rq-card-${s.card.n}`}
-            id={s.card.data.id}
-            open={s.card.open}
-            onClose={() => closeRequestWindow('card')}
-          />
-        )
-      ) : null}
-    </>
-  );
+  return <RequestsWindowsHost />;
 }
 
 /**
