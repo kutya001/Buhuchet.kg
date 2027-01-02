@@ -305,9 +305,11 @@ function MessageBody({
     <>
       {m.hide ? (
         <Note icon="eyeoff">
-          {t(incoming ? 'tgadm.msg.hidden' : 'tgadm.msg.hidden_out', {
-            why: t(`tgadm.hide.${m.hide}`),
-          })}
+          {m.hide === 'mgmt'
+            ? t('tgadm.hide.mgmt')
+            : t(incoming ? 'tgadm.msg.hidden' : 'tgadm.msg.hidden_out', {
+                why: t(`tgadm.hide.${m.hide}`),
+              })}
         </Note>
       ) : null}
       <ChatView t={t} data={data} />

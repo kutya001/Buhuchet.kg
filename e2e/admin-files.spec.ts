@@ -22,7 +22,7 @@ async function dictionary(api: APIRequestContext): Promise<Texts> {
 
 /**
  * Файл «Загружен вручную» в демо-организации через API, как браузер: начать → PUT → закончить;
- * `contractorId` — файл контрагента (вкладка «Файлы» карточки).
+ * `contractorId` — файл контрагента (вкладка «Файлы» карточки), `source` — к чему приложен.
  */
 async function apiUpload(
   api: APIRequestContext,
@@ -30,11 +30,12 @@ async function apiUpload(
   name: string,
   text: string,
   contractorId?: string,
+  source: { kind: string; id: string | null } = { kind: 'manual', id: null },
 ) {
   const body = Buffer.from(text, 'utf8');
   const start = await api.post('/api/files/uploads', {
     headers: { origin },
-    data: { source: { kind: 'manual', id: null }, contractorId, name, size: body.length },
+    data: { source, contractorId, name, size: body.length },
   });
   expect(start.status(), await start.text()).toBe(201);
   const ticket = (await start.json()) as {
@@ -247,6 +248,74 @@ test.describe('Доработки 20.11, пакет 2. Админка → «Фа
     await expect(cardWin.getByRole('tab', { selected: true })).toContainText(
       texts['orgs.card.tab.sub']!,
     );
+  });
+
+  test('(docs/deviations.md п. О-254) чек расхода «Учёта»: администратору платформы — «Файл учёта фирмы, скрыто», без имени, «Открыть» и «Скачать»', async ({
+    page,
+    browser,
+    baseURL,
+    isMobile,
+  }) => {
+    // Своя организация и администратор через `pnpm db:*`, «Учёт», расход с чеком, список файлов.
+    test.slow();
+    const origin = new URL(baseURL!).origin;
+    const secret = `оклад-${uniqueTag()}.pdf`;
+    const owner = await browser.newContext({ baseURL });
+    let org: { id: string; name: string };
+    let login: string;
+    let fileId: string;
+    try {
+      const api = owner.request;
+      login = await newOrgOwner(api, origin);
+      org = await demoOrg(api);
+      const read = async <T>(url: string) => (await (await api.get(url)).json()) as T;
+      const { version, features } = await read<{ version: number; features: object }>(
+        '/api/org/policy',
+      );
+      const on = await api.patch('/api/org/policy', {
+        headers: { origin },
+        data: { version, features: { ...features, finops: true, files: true, mgmt: true } },
+      });
+      expect(on.status(), await on.text()).toBe(200);
+      const { categories } = await read<{ categories: { id: string }[] }>('/api/mgmt/money/form');
+      const date = new Date(Date.now() + 6 * 3_600_000).toISOString().slice(0, 10);
+      const made = await api.post('/api/mgmt/money/expenses', {
+        headers: { origin },
+        data: {
+          amount: 150_000,
+          categoryId: categories[0]!.id,
+          month: date.slice(0, 7),
+          pay: { account: 'cash', date },
+        },
+      });
+      expect(made.ok(), await made.text()).toBe(true);
+      const { id } = (await made.json()) as { id: string };
+      fileId = (
+        await apiUpload(api, origin, secret, '%PDF-1.4\n%%EOF\n', undefined, {
+          kind: 'firm_expense',
+          id,
+        })
+      ).id;
+    } finally {
+      await owner.close();
+    }
+    await platformAdmin(page.request, origin);
+    const texts = await dictionary(page.request);
+
+    await page.goto('/app/afiles/all');
+    await allFilesWithTag(page, isMobile, login);
+    const list = page.locator('[data-afiles-all]');
+    const row = list.locator(`[data-grid] [data-id="file:${fileId}"]`);
+    await expect(row).toContainText(org.name);
+    await expect(row).not.toContainText(secret);
+    await row.getByText(texts['afiles.hidden']!, { exact: true }).click();
+    await expect(page.getByText(texts['afiles.hidden_open']!)).toBeVisible();
+    await expect(page.locator('[data-file-viewer]')).toHaveCount(0);
+    await row.locator('[data-row-menu]').click();
+    const item = (key: string) => page.getByRole('menuitem', { name: texts[key]!, exact: true });
+    await expect(item('afiles.act.org')).toBeVisible();
+    await expect(item('afiles.act.open')).toHaveCount(0);
+    await expect(item('afiles.act.download')).toHaveCount(0);
   });
 
   test('(блок 5, пункты 3–4) удалённый сотрудником файл сразу пропадает у фирмы и ждёт стирания в «Ждут удаления»; «Вернуть» — файл снова у фирмы', async ({

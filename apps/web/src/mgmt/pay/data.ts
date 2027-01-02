@@ -15,6 +15,7 @@ import {
   PayPersonView,
   PaySheetView,
   PaySlips,
+  PaySoloView,
   PaySummaryReport,
   PayTaxes,
   PayTimesheetView,
@@ -97,6 +98,7 @@ export const payPersonReportQuery = (personId: string, from: YearMonth, to: Year
   read(PayPersonReport, '/reports/person', { personId, from, to });
 export const payHistoryQuery = (entity: 'pay_sheet' | 'pay_list' | 'pay_terms', id: string) =>
   read(PayHistoryItems, `/history/${entity}/${id}`);
+export const paySoloQuery = read(PaySoloView, '/solo');
 export const mySlipsQuery = read(PaySlips, '/my/slips');
 export const mySlipQuery = (month: YearMonth) => read(PayHow, `/my/slips/${month}`);
 

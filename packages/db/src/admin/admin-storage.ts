@@ -1,4 +1,5 @@
 import {
+  ADMIN_FILE_HIDDEN_SRC,
   ADMIN_FILE_SRC_CODES,
   PLATFORM_ADMIN_NAME,
   type AdminFileCat,
@@ -22,7 +23,7 @@ import {
   type ListWindowFields,
 } from '../list';
 import { storageCheckRuns } from '../schema/files';
-import { textLiteral } from '../sql-text';
+import { dictLiteral, textLiteral } from '../sql-text';
 
 /*
  * Модуль «Файлы» Админки и вкладка «Файлы» карточки организации (доработки 20.11.2026, пакет 2,
@@ -67,12 +68,23 @@ export const adminStorageFilesView = app
 
 const v = adminStorageFilesView;
 
-/** Подпись кода «Источника» — тексты словаря `afiles.src.<код>` параметрами запроса. */
+/**
+ * Подпись кода «Источника» — тексты словаря `afiles.src.<код>`. Тексты словаря здесь литералами, а не параметрами
+ * запроса: по этим выражениям список значений фильтра группирует, а у параметров в `select` и `group by` разные
+ * номера, и база отвечает ошибкой.
+ */
 function srcText(code: SQL | typeof v.src, t: ListTexts): SQL {
   return sql`(case ${code} ${sql.join(
-    ADMIN_FILE_SRC_CODES.map((c) => sql`when ${textLiteral(c)} then ${t(`afiles.src.${c}`)}::text`),
+    ADMIN_FILE_SRC_CODES.map(
+      (c) => sql`when ${textLiteral(c)} then ${dictLiteral(t(`afiles.src.${c}`))}::text`,
+    ),
     sql` `,
   )} else ''::text end)`;
+}
+
+/** Название; у файла «Учёта» фирмы базы его не отдаёт (миграция 0225) — «Файл учёта фирмы, скрыто». */
+function nameText(t: ListTexts): SQL<string> {
+  return sql<string>`(case when ${v.src} = ${textLiteral(ADMIN_FILE_HIDDEN_SRC)} then ${dictLiteral(t('afiles.hidden'))}::text else ${v.name} end)`;
 }
 
 /** Код «Источника» со ссылками файла («report+receipt») — значение фильтра. */
@@ -86,13 +98,13 @@ function srcDisplay(t: ListTexts): SQL {
 
 /** «Загрузил»: сотрудник, контрагент со страницы или из Telegram, заявитель с сайта, «Система». */
 function byDisplay(t: ListTexts): SQL {
-  return sql`(case when ${v.byUser} is not null then coalesce(${v.byName}, ${textLiteral(PLATFORM_ADMIN_NAME)}::text) when ${v.via} = 'telegram' then ${t('afiles.by.telegram')}::text when ${v.via} is not null then ${t('afiles.by.page')}::text when ${v.cat} = 'lead' then ${t('afiles.by.lead')}::text else ${t('afiles.by.system')}::text end)`;
+  return sql`(case when ${v.byUser} is not null then coalesce(${v.byName}, ${textLiteral(PLATFORM_ADMIN_NAME)}::text) when ${v.via} = 'telegram' then ${dictLiteral(t('afiles.by.telegram'))}::text when ${v.via} is not null then ${dictLiteral(t('afiles.by.page'))}::text when ${v.cat} = 'lead' then ${dictLiteral(t('afiles.by.lead'))}::text else ${dictLiteral(t('afiles.by.system'))}::text end)`;
 }
 
 const BY_VALUE = sql`coalesce(${v.byUser}::text, case when ${v.via} is not null then 'via:' || ${v.via} when ${v.cat} = 'lead' then 'lead' else 'system' end)`;
 
 function orgDisplay(t: ListTexts): SQL {
-  return sql`coalesce(${v.orgName}, ${v.leadFirm} || ' ' || ${t('afiles.lead_suffix')}::text)`;
+  return sql`coalesce(${v.orgName}, ${v.leadFirm} || ' ' || ${dictLiteral(t('afiles.lead_suffix'))}::text)`;
 }
 
 const TYPE_VALUE = sql`lower(substring(${v.name} from '\\.([A-Za-z0-9]{1,10})$'))`;
@@ -103,7 +115,7 @@ const TYPE_VALUE = sql`lower(substring(${v.name} from '\\.([A-Za-z0-9]{1,10})$')
  */
 export function adminStorageFileColumns(t: ListTexts): ListColumns {
   return {
-    name: { type: 'text', label: 'afiles.col.name', value: v.name },
+    name: { type: 'text', label: 'afiles.col.name', value: nameText(t) },
     org: {
       type: 'enum',
       label: 'afiles.col.org',
@@ -148,7 +160,7 @@ export function adminStorageFileColumns(t: ListTexts): ListColumns {
       type: 'enum',
       label: 'afiles.col.st',
       value: v.state,
-      display: sql`(case ${v.state} when 'new' then ${t('afiles.st.new')}::text when 'rejected' then ${t('afiles.st.rejected')}::text when 'trash' then ${t('afiles.st.trash')}::text else ${t('afiles.st.ready')}::text end)`,
+      display: sql`(case ${v.state} when 'new' then ${dictLiteral(t('afiles.st.new'))}::text when 'rejected' then ${dictLiteral(t('afiles.st.rejected'))}::text when 'trash' then ${dictLiteral(t('afiles.st.trash'))}::text else ${dictLiteral(t('afiles.st.ready'))}::text end)`,
       sort: {
         value: sql`(case ${v.state} when 'ready' then 0 when 'new' then 1 when 'rejected' then 2 else 3 end)`,
         text: false,
@@ -206,7 +218,7 @@ function rowFields(t: ListTexts) {
     cat: v.cat,
     src: v.src,
     srcText: srcDisplay(t),
-    name: v.name,
+    name: nameText(t),
     contentType: v.contentType,
     sizeBytes: v.sizeBytes,
     note: v.note,

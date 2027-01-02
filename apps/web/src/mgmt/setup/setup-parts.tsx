@@ -17,6 +17,7 @@ import {
 import { useId } from 'react';
 import { useT } from '../../l10n/provider';
 import { SelectField, TextField } from '../ops/parts';
+import { PaySoloNote } from '../pay/solo-note';
 import { METHODS, type Setup, type SumMethod } from './use-setup';
 
 /** «Вести учёт с» и тариф взносов фирмы. */
@@ -225,6 +226,7 @@ export function WhoPart({
                 label={names[p] ?? p}
               />
             ))}
+            <PaySoloNote has={(p) => has.some((x) => x === p)} />
           </Box>
         );
       })}

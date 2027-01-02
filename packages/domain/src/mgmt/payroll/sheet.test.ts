@@ -5,6 +5,7 @@ import {
   payAdvanceSum,
   payFixChanges,
   payListStatus,
+  paySolo,
   payTaxDue,
   payTotalsOf,
   payVersion,
@@ -215,5 +216,26 @@ describe('документ и ведомость', () => {
     expect(payAdvanceSum(term, 40)).toBe(6_067_00);
     expect(payAdvanceSum({ rate: 1, methods: {} }, 40)).toBe(0);
     expect(payAdvanceSum(null, 40)).toBe(0);
+  });
+});
+
+describe('paySolo — один получатель (О-256, прототип v229 `maSolo`)', () => {
+  const p = (personId: string, kind: 'td' | 'ip' | 'st' = 'td') => ({
+    personId,
+    name: `Имя ${personId}`,
+    kind,
+  });
+  it('один в штате и один стажёр — оба; двое — никто; пусто — никто', () => {
+    expect(paySolo([[p('a'), p('s', 'st')]])).toEqual([
+      { kind: 'pay', name: 'Имя a' },
+      { kind: 'st', name: 'Имя s' },
+    ]);
+    expect(paySolo([[p('a'), p('b', 'ip')]])).toEqual([]);
+    expect(paySolo([[], []])).toEqual([]);
+  });
+  it('сейчас двое, а в последнем документе один — предупреждаем; тот же человек — один раз', () => {
+    expect(paySolo([[p('a'), p('b')], [p('a')]])).toEqual([{ kind: 'pay', name: 'Имя a' }]);
+    expect(paySolo([[p('a')], [p('a')]])).toHaveLength(1);
+    expect(paySolo([[p('a')], [p('b')]])).toHaveLength(2);
   });
 });

@@ -1,9 +1,11 @@
 import { MonthClosedError } from '@buhuchet/domain';
 import { sql, type SQL } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { withUserContext } from '../auth/auth';
 import type { Tx } from '../client';
 import { withOrgContext } from '../context';
 import { DM_CLOSED_TABLES } from '../datamart/datamart-roles';
+import { runDmAdmin } from '../datamart/datamart-run';
 import { writeHistory } from '../history';
 import { createOrganization, type CreatedOrganization } from '../organizations';
 import { createEmployee } from '../staff/staff';
@@ -368,12 +370,54 @@ describe.skipIf(!databaseAvailable())('Миграция 0223: «Управлен
     expect(await seen(userOf.pay!)).toEqual(['firm_expense', 'pay_list', 'pay_sheet', 'pay_terms']);
   });
 
-  it('«Витрина» организации не видит файлов расходов и договоров', async () => {
+  it('«Витрина» организации и администратора не видит файлов расходов и договоров', async () => {
     const sees = await raw()<{ kind: string; ok: boolean }[]>`
       select k as kind, pg_get_expr(p.polqual, p.polrelid) is not null and not p.polpermissive as ok
       from pg_policy p, unnest(array['firm_expense', 'pay_terms']) k
-      where p.polname = 'dm_org_no_mgmt_files' and pg_get_expr(p.polqual, p.polrelid) like '%' || k || '%'`;
-    expect(sees.map((x) => x.ok)).toEqual([true, true]);
+      where p.polname in ('dm_org_no_mgmt_files', 'dm_admin_no_mgmt_files', 'dm_admin_no_mgmt_trash') and pg_get_expr(p.polqual, p.polrelid) like '%' || k || '%'`;
+    expect(sees.map((x) => x.ok)).toEqual(Array(6).fill(true));
+  });
+
+  it('администратор платформы: сообщений и файлов «Учёта» нет ни в «Витрине», ни в журнале Telegram', async () => {
+    const [admin] = await raw()<{ id: string }[]>`
+      insert into users (login, password_hash, is_platform_admin) values ('ma-platform', 'x', true) returning id`;
+    for (const kind of ['ma_due', 'reminders'])
+      await raw()`insert into telegram_outbox (user_id, org_id, chat_id, kind, text, dedupe_key)
+        values (${a.ownerUserId}, ${a.orgId}, 77, ${kind}, ${`Аренда ${kind}: 35 000 сом`}, ${`ma-t:${kind}`})`;
+    for (const event of ['ma_due', 'news'])
+      await raw()`insert into bell_notifications (org_id, user_id, kind, event, text, event_key)
+        values (${a.orgId}, ${a.ownerUserId}, 'other', ${event}, ${`Аренда ${event}`}, ${`ma-t:${event}`})`;
+    for (const kind of ['firm_expense', 'manual']) {
+      const id = crypto.randomUUID();
+      const key = `org/${a.orgId}/files/${id}`;
+      await raw()`insert into files (id, org_id, source_kind, source_id, storage_key, name, content_type, size_bytes, state, created_by)
+        values (${id}, ${a.orgId}, ${kind}, ${kind === 'manual' ? null : id}, ${key}, ${`ma-t ${kind}`}, 'application/pdf', 7, 'ready', ${a.ownerUserId})`;
+      await raw()`insert into file_trash (org_id, storage_key, name, source, why, size_bytes)
+        values (${a.orgId}, ${`${key}-t`}, ${`ma-t ${kind}`}, ${kind}, 'extra', 7)`;
+    }
+    const dm = await runDmAdmin(db.app.db, admin!.id, {
+      text: `select text as x from telegram_outbox where text like 'Аренда %'
+        union all select text from bell_notifications where text like 'Аренда %'
+        union all select name from files where name like 'ma-t %'
+        union all select 'trash ' || name from file_trash where name like 'ma-t %' order by 1`,
+      params: [],
+      maxRows: 100,
+    });
+    expect(dm.rows.flat().sort()).toEqual([
+      'ma-t manual',
+      'trash ma-t manual',
+      'Аренда news',
+      'Аренда reminders: 35 000 сом',
+    ]);
+    const log = await withUserContext(db.app.db, admin!.id, (tx) =>
+      tx.execute<{ kind: string; text: string | null; hide: string | null }>(
+        sql`select kind, text, hide from app.admin_telegram_journal where chat_id = 77 order by kind`,
+      ),
+    );
+    expect([...log]).toEqual([
+      { kind: 'ma_due', text: null, hide: 'mgmt' },
+      { kind: 'reminders', text: 'Аренда reminders: 35 000 сом', hide: null },
+    ]);
   });
 
   it('журнал ответственных ведёт база: начальная строка, последняя смена дня, руками не пишется', async () => {

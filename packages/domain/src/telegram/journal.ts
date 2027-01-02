@@ -33,8 +33,10 @@ export type InboxStatus = (typeof INBOX_STATUSES)[number];
 export const JOURNAL_CHAT_KINDS = ['private', 'client', 'group'] as const;
 export type JournalChatKind = (typeof JOURNAL_CHAT_KINDS)[number];
 
-/** Почему текст скрыт: в сообщении код или одноразовая ссылка. */
-export const JOURNAL_HIDES = ['code', 'link'] as const;
+/** Почему текст скрыт: в сообщении код или одноразовая ссылка (у полученного других причин нет). */
+export const INBOX_HIDES = ['code', 'link'] as const;
+/** То же в журнале: ещё напоминание «Учёта» — поставщик и сумма самой фирмы (docs/deviations.md п. О-254). */
+export const JOURNAL_HIDES = [...INBOX_HIDES, 'mgmt'] as const;
 export type JournalHide = (typeof JOURNAL_HIDES)[number];
 
 /** Направление: отправлено ботом или получено ботом. */
@@ -85,9 +87,10 @@ export function journalKindKey(kind: string): string {
     : `tgadm.kind.${kind}`;
 }
 
-/** Почему у отправленного сообщения текст скрыт: код или одноразовая ссылка «Задать пароль». */
+/** Почему у отправленного сообщения текст скрыт: код, одноразовая ссылка «Задать пароль», суммы «Учёта». */
 export function outboxHide(kind: OutboxKind): JournalHide | null {
   if (kind === 'setup_link') return 'link';
+  if (kind === 'ma_due') return 'mgmt';
   return (CODE_KINDS as readonly string[]).includes(kind) ? 'code' : null;
 }
 

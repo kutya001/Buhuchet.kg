@@ -360,7 +360,8 @@ WHERE t.due_date BETWEEN :date_from AND :date_to
 ORDER BY t.due_date, t.created_at, t.id`,
 
   // Прототип: `DM_RUN.orgs` — все организации платформы; память — как «Занято» подписки (`app.org_usage`):
-  // файлы и ещё не принятые присланные файлы, без документов заявки.
+  // файлы и ещё не принятые присланные файлы, без документов заявки. Файлов «Учёта» самой фирмы роль Админки не
+  // видит: их объём в сумму не входит (docs/deviations.md п. О-254).
   orgs: `SELECT o.name AS org,
        CASE o.status WHEN 'blocked' THEN 'Заблокирована' ELSE 'Активна' END AS status,
        (SELECT count(*) FROM employees e WHERE e.org_id = o.id AND e.active) AS staff,

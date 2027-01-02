@@ -606,6 +606,11 @@ export const PaySlips = z.object({
   items: z.array(z.object({ month: PayMonth, net: Tyiyn, left: Tyiyn })),
 });
 export type PaySlips = z.infer<typeof PaySlips>;
+/** Единственный получатель зарплаты или стажёрских; имя — только тому, кто видит зарплату всех. */
+export const PaySoloView = z.object({
+  items: z.array(z.object({ kind: z.enum(['pay', 'st']), name: z.string().nullable() })),
+});
+export type PaySoloView = z.infer<typeof PaySoloView>;
 
 /* ── История ── */
 

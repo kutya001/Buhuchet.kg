@@ -5,7 +5,7 @@ import { nextWorkingDay, type ProductionCalendar } from '../../platform-dicts/ca
 import type { PayOutKind, PaySheetStatus, PayTaxKind, PayWithholdingReason } from '../constants';
 import { payLastDay } from './days';
 import { PAY_TAX_DUE_DAY, PAY_WITHHOLD_MONTHS, PAY_WITHHOLD_SHARE, payRound } from './rates';
-import type { PayRow } from './types';
+import type { PayKind, PayRow } from './types';
 
 /* Документ начисления, выплаты, остатки, налог и взносы (ТЗ П8, П9; прототип mgmt-core.js «Ведомость»). */
 
@@ -359,3 +359,27 @@ export const payAdvanceSum = (
         Number(((term.methods.salary.v * (term.rate || 1) * percent) / 10_000).toPrecision(14)),
       ) * 100
     : 0;
+
+/** Единственный получатель: по общей сумме его выплата видна без имён. */
+export interface PaySolo {
+  kind: 'pay' | 'st';
+  name: string;
+}
+
+/**
+ * Один ли получает зарплату и один ли — стажёрские (прототип v229 `maSolo`): в отчётах эти суммы видны отдельно и
+ * без имён. `groups` — кто работает в текущем месяце и строки последнего документа; один человек не повторяется.
+ */
+export function paySolo(
+  groups: readonly (readonly { personId: string; name: string; kind: PayKind }[])[],
+): PaySolo[] {
+  const found = new Map<string, PaySolo>();
+  for (const group of groups)
+    for (const kind of ['pay', 'st'] as const) {
+      const got = group.filter((p) => (p.kind === 'st') === (kind === 'st'));
+      const only = got.length === 1 ? got[0]! : null;
+      if (only && !found.has(`${kind}:${only.personId}`))
+        found.set(`${kind}:${only.personId}`, { kind, name: only.name });
+    }
+  return [...found.values()];
+}

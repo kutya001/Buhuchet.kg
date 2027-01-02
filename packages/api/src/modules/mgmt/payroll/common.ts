@@ -107,6 +107,11 @@ const RIGHTS = {
     gates: [requirePermission('payView'), requirePermission('payRun')],
     title: 'Рассчитывать зарплату» и «Видеть зарплату всех',
   },
+  // Кто может выдать право «Видеть деньги и отчёты фирмы»: больше своих прав не выдают (`roleChangeProblem`).
+  grant: {
+    gates: [requirePermission('staff'), requirePermission('maView')],
+    title: 'Сотрудники и роли» и «Видеть деньги и отчёты фирмы',
+  },
   own: { gates: [requireEmployee], title: 'сотрудник организации' },
 } as const;
 

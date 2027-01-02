@@ -421,3 +421,63 @@ test('(доработки 01.01.2027, П9, К5, Л5) ведомость част
   await expect(page.locator('[data-pay-grid]')).toContainText('Выплачена');
   expect((await paid()).sort()).toEqual(['Второй Бакыт', 'Первая Айжан']);
 });
+
+test('(docs/deviations.md п. О-256) зарплату получает один: предупреждение под «Видеть деньги и отчёты фирмы» в настройке и в правах роли', async ({
+  page,
+  baseURL,
+}) => {
+  // Своя организация через `pnpm db:create-org`, настройка «Учёта» и две загрузки страниц.
+  test.slow();
+  const { read, worker } = await firm(page, new URL(baseURL!).origin);
+  const name = 'Одинцов Бакыт';
+  await worker(name, 40_000);
+  const text = new RegExp(`Зарплата — один получатель: ${name}\\. Общая сумма есть в отчётах`);
+
+  await page.goto('/app/org/policy');
+  await page.locator('[data-ma-pol="wizard"]').click();
+  await page.getByRole('button', { name: /^Шаг 5/ }).click();
+  const step = page.getByRole('dialog', { name: 'Кто что видит' });
+  const right = (id: string) => step.locator(`[data-ma-role-right="Бухгалтер|${id}"] input`);
+  const note = step.locator('[data-ma-solo]');
+  await expect(right('maView')).toBeVisible();
+  await expect(note).toHaveCount(0);
+  await right('maView').check();
+  await expect(note).toHaveCount(1);
+  await expect(note).toContainText(text);
+  // Кто видит зарплату всех, знает её и так.
+  await right('payView').check();
+  await expect(note).toHaveCount(0);
+  await right('payView').uncheck();
+  await step.locator('[data-ma-wiz-later]').click();
+  await expect(step).toBeHidden();
+
+  const roles = await read<{ items: { id: string; name: string }[] }>('/api/roles?size=all');
+  const id = roles.items.find((r) => r.name === 'Бухгалтер')!.id;
+  await expect
+    .poll(async () => (await read<{ permissions: string[] }>(`/api/roles/${id}`)).permissions)
+    .toContain('maView');
+  // Закрытое окно снимает свою запись истории «Назад»: уходить со страницы — после неё (№ 6).
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
+  await page.goto('/app/staff/roles');
+  const row = page
+    .locator('[data-grid] [data-id]')
+    .filter({ has: page.getByText('Бухгалтер', { exact: true }) });
+  await expect(row).toHaveCount(1);
+  await row.locator('[data-row-menu]').click();
+  await page.getByRole('menuitem', { name: 'Изменить', exact: true }).click();
+  const form = page.locator('[data-role-form]');
+  const group = form.locator('[data-permission-group="ma"]');
+  const head = group.locator('button[aria-expanded]');
+  await expect(head).toBeVisible();
+  await stillElement(form);
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click();
+  await expect(group.locator('[data-ma-solo]')).toContainText(text);
+  await group.locator('[data-permission="maView"]').getByRole('checkbox').uncheck();
+  await expect(group.locator('[data-ma-solo]')).toHaveCount(0);
+});

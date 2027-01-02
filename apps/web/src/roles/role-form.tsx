@@ -27,6 +27,7 @@ import { useId, useState } from 'react';
 import { api, callApi } from '../api-client';
 import type { ApiErrorLike } from '../l10n/translate';
 import { useErrorText, useT } from '../l10n/provider';
+import { PaySoloNote } from '../mgmt/pay/solo-note';
 import { policyQuery } from '../org/org-data';
 import { useShell } from '../shell/context';
 import { PermissionGroups } from './permission-groups';
@@ -252,6 +253,9 @@ export function RoleForm({
           state={state}
           lockWith={lockWith}
           scopeLock={(group) => roleScopeLock(editor, group)}
+          below={(p) =>
+            p === 'maView' ? <PaySoloNote has={(r) => state.selected.has(r)} /> : null
+          }
           onChange={(next) => {
             setState(next);
             setRefusal(undefined);

@@ -17,6 +17,12 @@ export const ADMIN_FILE_STATES = ['ready', 'new', 'rejected', 'trash'] as const;
 export type AdminFileState = (typeof ADMIN_FILE_STATES)[number];
 
 /**
+ * Файл «Учёта» фирмы (чек расхода, договор работника): администратор платформы видит строку без имени и не
+ * открывает её (миграция 0225; docs/deviations.md п. О-254).
+ */
+export const ADMIN_FILE_HIDDEN_SRC = 'mgmt';
+
+/**
  * Коды «Источника» (прототип `AF_KIND`, `afLinkSrc`): `card` — карточка контрагента, `sent` — от
  * контрагента, остальные — виды записей-источников файлов (`FILE_SOURCE_KINDS`), чек подписки и лишний
  * файл хранилища. Подпись — ключ словаря `afiles.src.<код>`.
@@ -37,8 +43,7 @@ export const ADMIN_FILE_SRC_CODES = [
   'task',
   'indicator_value',
   'lead',
-  'firm_expense',
-  'pay_terms',
+  ADMIN_FILE_HIDDEN_SRC,
   'subscription',
   'extra',
 ] as const;
