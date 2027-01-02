@@ -126,7 +126,7 @@ test.describe('Админка: ГКЭД и сверка с ГНС', () => {
     const row = page.locator('[data-grid] [data-id="nds"]');
     await expect(row).toBeVisible();
     // Поиск ещё идёт, а на экране прежний список: ответ, отправленный до отметки, принёс бы старую
-    // дату, и первый запрос обновление списка не отменяет (docs/typical-mistakes.md № 190).
+    // дату, и первый запрос обновление списка не отменяет (docs/typical-mistakes.md № 27).
     await expect(page.locator('[data-grid] [data-id="akc"]')).toHaveCount(0);
     await phoneSelectMode(page);
     await row.getByRole('checkbox').check();
