@@ -19,7 +19,6 @@ import {
   recurringName,
   recurTimes,
   recurringWhen,
-  sumOf,
   ledgerGroupName,
   unplannedRows,
   type BookLedgerRow,

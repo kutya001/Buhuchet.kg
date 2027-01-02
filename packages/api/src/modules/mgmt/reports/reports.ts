@@ -21,7 +21,6 @@ import {
 } from '@buhuchet/db';
 import {
   formatDateRu,
-  lastDayOf,
   monthLabel,
   STATE_HAS,
   sumOf,

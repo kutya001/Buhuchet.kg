@@ -1,7 +1,7 @@
 'use client';
 
 import { formatDateRu, sumOf, weekdayMondayFirst, type YearMonth } from '@buhuchet/domain';
-import { MgmtEntries, type MgmtCashDays, type MgmtEntriesQuery } from '@buhuchet/shared';
+import { type MgmtEntries, type MgmtCashDays, type MgmtEntriesQuery } from '@buhuchet/shared';
 import {
   Box,
   buttonClass,
