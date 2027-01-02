@@ -41,6 +41,7 @@ import {
   type PlanFactRow,
 } from './data';
 import { EntryRow, PlanRow } from './plan-rows';
+import { KindLabel } from '../icons';
 import type { MgmtOpen } from './windows';
 
 const VISIBLE = ['date', 'dir', 'title', 'group', 'status', 'sum', 'fact', 'left'];
@@ -64,7 +65,18 @@ const planColumns = (t: Translate): GridColumn<PlanFactRow>[] => {
       text: (x) => t(x.dir === 'in' ? 'mar.in' : 'mar.out'),
     },
     { key: 'title', label: t('mar.col.who'), type: 'text', width: 250, text: (x) => x.title },
-    { key: 'group', label: t('mar.col.kind'), type: 'enum', width: 170, text: (x) => x.group },
+    {
+      key: 'group',
+      label: t('mar.col.for'),
+      type: 'enum',
+      width: 190,
+      text: (x) => x.group,
+      cell: (x) => (
+        <KindLabel icon={x.icon} dir={x.dir === 'in' ? 1 : -1}>
+          {x.group}
+        </KindLabel>
+      ),
+    },
     {
       key: 'status',
       label: t('mar.col.status'),
@@ -97,7 +109,7 @@ const planColumns = (t: Translate): GridColumn<PlanFactRow>[] => {
       text: (x) => money(x.left),
       total,
     },
-    extraColumn('note', t('mar.col.for'), 'text', 220),
+    extraColumn('note', t('mar.col.for_note'), 'text', 220),
     extraColumn('late', t('mar.col.late'), 'int', 140),
     extraColumn('account', t('mar.col.account'), 'enum', 160),
     {
@@ -146,9 +158,9 @@ export function PlanFact({
     <div data-plan-fact="" className="flex min-w-0 flex-col gap-3.5">
       <QueryGate query={query}>
         {(data) => (
-          <div className="grid grid-cols-2 items-start gap-3.5 max-md:grid-cols-1">
-            <SideBox dir="in" side={data.in} onPick={setPicked} />
+          <div className="grid grid-cols-2 items-stretch gap-3.5 max-md:grid-cols-1">
             <SideBox dir="out" side={data.out} onPick={setPicked} />
+            <SideBox dir="in" side={data.in} onPick={setPicked} />
           </div>
         )}
       </QueryGate>
@@ -228,7 +240,11 @@ function SideBox({
   const rows: MiniRow[] = side.groups.map((g) => ({
     key: g.key,
     cells: {
-      name: g.name,
+      name: (
+        <KindLabel icon={g.icon} dir={dir === 'in' ? 1 : -1} wrap>
+          {g.name}
+        </KindLabel>
+      ),
       plan: g.estimated ? t('mar.approx', { amount: whole(g.plan) }) : whole(g.plan),
       fact: whole(g.fact),
       left: whole(g.left),

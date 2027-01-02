@@ -10,6 +10,10 @@ import type { Translate } from '../l10n/translate';
 export type CountKey =
   | 'grid.count'
   | 'mar.pf.count'
+  | 'mar.state.count'
+  | 'ma.op.count_in'
+  | 'ma.op.count_out'
+  | 'ma.op.count_tr'
   | 'mar.debt.count'
   | 'mar.cp.count'
   | 'cp.count'

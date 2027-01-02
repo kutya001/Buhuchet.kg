@@ -174,6 +174,13 @@ function maBell(){if(!maOn())return;const to=EMP.filter(e=>e.active&&aiAskSee(e,
   const own=EMP.filter(e=>e.active&&aiAskSee(e,'payView')).map(e=>e.id);maPeople().forEach(p=>{const t=maTerm(p.id);if(t&&t.kind==='st'&&t.till&&diffDays(t.till,TODAY)<=7)bellPutAll(own,{kind:'other',ev:'ma_intern',open:{k:'ma',tab:'pay'},text:`Стажировка заканчивается ${fmtD(t.till)}: ${p.short}. Продлите её или примите на работу`,key:`ma_intern:${p.id}:${t.till}`})})}
 
 /* ── Движение денег: каждая строка — деньги на счёте фирмы ── */
+/* Значок вида операции (замечания 02.01.2027): один и тот же в «+ Добавить», таблицах, отчётах и календаре. У своих статей расходов — монеты */
+const MA_ICO={fee:'building',svc:'briefcase',proj:'briefcase',inc:'coins',tr:'repeat','own+':'user','own-':'user','loan+':'landmark','loan-':'repeat','exp:pay':'users','exp:paytax':'landmark','exp:intern':'users','exp:bonus':'gift','exp:ftax':'landmark','exp:rent':'home','exp:util':'gauge','exp:net':'globe','exp:soft':'cloud','exp:ads':'star','exp:edu':'grad','exp:car':'pin','exp:bank':'cards'};
+const maIco=g=>MA_ICO[g]||'coins';
+const maDot=(g,dir)=>`<span class="pl-dot ma-i ${g==='tr'||!dir?'gray':dir>0?'green':'red'}" aria-hidden="true">${ic(maIco(g),'sm')}</span>`;
+const maGi=(g,dir,t)=>`<span class="ma-gi">${maDot(g,dir)}<span>${esc(t)}</span></span>`;
+// Вид по подписи — для отчётов и долгов, где хранится только название
+function maGOf(t){const N={'Обслуживание':'fee','Разовые услуги':'svc','Поставщики':'svc','Прочий доход':'inc','Зарплата':'exp:pay','Стажёрские':'exp:intern'};if(N[t])return N[t];if(/^Проект/.test(t))return 'proj';const m=Object.keys(MA_MV).find(k=>MA_MV[k]===t);if(m)return m;const c=MA.cats.find(c=>c.name===t);return c?'exp:'+c.id:/налог|взнос/i.test(t)?'exp:paytax':/за[йё]м/i.test(t)?'loan+':/аванс/i.test(t)?'svc':''}
 const MA_MV={tr:'Перевод между счетами','own+':'Вложил владелец','own-':'Забрал владелец','loan+':'Займ получен','loan-':'Займ возвращён',inc:'Прочий доход'};
 function maLedger(){const s0=maStart(),L=[],add=(d,acc,sum,g,t,o)=>{if(d>=s0&&sum)L.push(Object.assign({d,acc,sum:maR2(sum),g,t},o))};const cn=id=>(CPM[id]||{name:'—'}).name;
   FEEPAYS.forEach(f=>{if(!f.del)add(f.date,maFeeAcc(f),f.back?-f.amount:f.amount,'fee',cn(f.cp)+(f.back?' · возврат аванса':''),{cp:f.cp,f,go:{k:'cp',id:f.cp,tab:'fee'}})});
@@ -212,10 +219,6 @@ function maWhy(m){const P=maProfit(m),L=maLedger().filter(x=>ym(x.d)===m),sum=f=
   const pays=['pay','intern','paytax'],rows=[['Начислили за обслуживание, но ещё не получили (или получили старый долг)',sum(x=>x.g==='fee')-acr('Обслуживание')],['Разовые услуги: сделали и получили в разное время',sum(x=>x.g==='svc')-acr('Разовые услуги')],
     ['Зарплата, взносы и налог: начислены и выплачены в разное время',pays.reduce((a,c)=>a+sum(x=>x.g==='exp:'+c)+ec(c),0)],['Счета поставщиков: расход одного месяца, деньги другого',maR2(L.filter(x=>x.e).reduce((a,x)=>a+x.sum,0))+maR2(Object.values(P.E).flat().filter(x=>x.e).reduce((a,x)=>a+x.sum,0))],
     ['Владелец вложил или забрал, займы',sum(x=>/^(own|loan)/.test(x.g))]].map(([t,v])=>({t,sum:maR2(v)}));const rest=maR2(cash-P.net-rows.reduce((a,x)=>a+x.sum,0));if(Math.abs(rest)>.01)rows.push({t:'Прочее',sum:rest});return {P,cash,rows}}
-/* ── Что есть и что должны ── */
-function maState(){const L=maLedger(),X=maDebts(),S1=(side,g)=>maSum(X.filter(x=>x.side===side&&x.g===g),'sum');
-  const has=[['Деньги фирмы на счетах и в кассе',maMoney(L)],['Должны клиенты за обслуживание',S1(1,'Обслуживание')],['Должны клиенты за разовые услуги',S1(1,'Разовые услуги')],['Авансы поставщикам',S1(1,'Аванс поставщику')],['Переплата налога и взносов',S1(1,'Переплата налога и взносов')],['Выдано лишнего сотрудникам',S1(1,'Выдано лишнего')]],owe=[['Поставщикам',S1(-1,'Поставщики')],['Сотрудникам по ведомостям',S1(-1,'Зарплата')],['Налог и взносы с зарплаты',S1(-1,'Налог и взносы с зарплаты')],['Бонусы сотрудникам',S1(-1,'Бонусы')],['Авансы клиентов за обслуживание',S1(-1,'Аванс клиента')],['Займы',S1(-1,'Займы')]];
-  return {has,owe,hasT:maR2(has.reduce((a,x)=>a+x[1],0)),oweT:maR2(owe.reduce((a,x)=>a+x[1],0))}}
 // Прибыль по контрагентам: стоимость работы сотрудника делится поровну между контрагентами, за которых он отвечал
 function maByCp(m){const s=maSheet(m),cost={},cnt={},last=lastDay(m)>TODAY?TODAY:lastDay(m);if(s&&s.st==='ok')s.rows.forEach(r=>cost[r.emp]=r.cost);const P=maProfit(m),act=CPS.filter(c=>!noSvc(c)&&inService(c,m));act.forEach(c=>{const e=maRespAt(c,last);if(e)cnt[e]=(cnt[e]||0)+1});
   const ids=new Set([...act.map(c=>c.id),...P.I.filter(x=>x.cp).map(x=>x.cp)]);return [...ids].map(id=>{const c=CPM[id],inc=maR2(P.I.filter(x=>x.cp===id).reduce((a,x)=>a+x.sum,0)),e=maRespAt(c,last),w=act.includes(c)&&e&&cnt[e]?maR2((cost[e]||0)/cnt[e]):0;return {id,c,inc,w,net:maR2(inc-w),emp:e}}).sort((a,b)=>b.net-a.net)}

@@ -102,7 +102,7 @@ export interface BookExpense {
   recurringKey: string | null;
   /** Плановая сумма раза на день оплаты. */
   plannedSum: Tyiyn | null;
-  pays: readonly { sum: Tyiyn; advance: boolean }[];
+  pays: readonly { date: IsoDate; sum: Tyiyn; advance: boolean }[];
 }
 
 export interface BookMove {
@@ -111,6 +111,7 @@ export interface BookMove {
   date: IsoDate;
   sum: Tyiyn;
   fee: Tyiyn;
+  note: string;
   recurringId: string | null;
   recurringKey: string | null;
   plannedSum: Tyiyn | null;
@@ -186,6 +187,35 @@ export interface BookBonus {
   balance: Tyiyn;
 }
 
+/** Оплата обслуживания или запись журнала бонусов по дате; сумма со знаком: возврат и списание — с минусом. */
+export interface BookFeePay {
+  contractorId: string;
+  date: IsoDate;
+  sum: Tyiyn;
+}
+export interface BookBonusEntry {
+  employeeId: string;
+  date: IsoDate;
+  sum: Tyiyn;
+}
+
+/**
+ * Зарплата по людям, месяцам и датам — для «Баланса» на конец любого месяца. Из расчёта имена и отдельные суммы
+ * выходят только с `payView`: без него записи складываются по месяцам.
+ */
+export interface BookPayroll {
+  /** «На руки» по утверждённым документам. */
+  nets: readonly { personId: string; month: YearMonth; net: Tyiyn }[];
+  outs: readonly { personId: string; month: YearMonth; date: IsoDate; sum: Tyiyn }[];
+  /** «Удержать»: из зарплаты какого месяца удержано лишнее какого месяца. */
+  held: readonly { personId: string; month: YearMonth; fromMonth: YearMonth; sum: Tyiyn }[];
+  /** Взносы и налог утверждённых документов — целиком, с долей фирмы. */
+  taxes: readonly { month: YearMonth; soc: Tyiyn; tax: Tyiyn }[];
+  taxPayments: readonly { kind: 'soc' | 'tax'; month: YearMonth; date: IsoDate; sum: Tyiyn }[];
+  /** Месяцы, у которых есть документ начисления, в том числе черновик. */
+  sheets: ReadonlySet<YearMonth>;
+}
+
 export interface FirmBook {
   today: IsoDate;
   /** «Вести учёт с» — первое число месяца. */
@@ -210,6 +240,13 @@ export interface FirmBook {
   pay: readonly BookPayMonth[];
   payTax: readonly BookPayTax[];
   bonuses: readonly BookBonus[];
+  /** Все оплаты обслуживания, в том числе до начала учёта. */
+  feePays: readonly BookFeePay[];
+  /** Начисленные и списанные бонусы, без ожидающих. */
+  bonusLog: readonly BookBonusEntry[];
+  payroll: BookPayroll;
+  /** Имена сотрудников; пусто без права «Видеть зарплату всех». */
+  people: ReadonlyMap<string, string>;
   /** Видны имена и суммы сотрудников (право «Видеть зарплату всех»). */
   payView: boolean;
 }

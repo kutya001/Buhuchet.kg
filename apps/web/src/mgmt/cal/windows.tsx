@@ -91,6 +91,8 @@ export function useMgmtOpen(): {
         return router.push(tabHref('ma', 'pay'));
       case 'bonus':
         return setSlot(openSlot<Slot>({ kind: 'bonus', id: target.id }));
+      case 'account':
+        return money.account(target.id);
       case 'loans':
         return setSlot(openSlot<Slot>({ kind: 'loans' }));
       case 'taxover':
@@ -157,8 +159,7 @@ export function useMgmtOpen(): {
   };
 
   const add = (actionId: string) => {
-    if (actionId === 'plan') setSlot(openSlot<Slot>({ kind: 'recurring' }));
-    else if (actionId === 'bill') money.expense({ unpaid: true });
+    if (actionId === 'bill') money.expense({ unpaid: true });
     else if (actionId === 'loan') money.move('loan+');
     else return false;
     return true;

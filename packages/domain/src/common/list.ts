@@ -654,6 +654,7 @@ export const GRID_KEYS = [
   // «Управленческий учёт» (доработки 01.01.2027; прототип v229, списки `ma-…`).
   'ma.ops',
   'ma.debt',
+  'ma.state',
   'ma.cp',
   'ma.docs',
   'ma.docp',

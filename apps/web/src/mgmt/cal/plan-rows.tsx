@@ -1,14 +1,17 @@
 'use client';
 
-import type { MgmtEntry, MgmtPlanRow } from '@buhuchet/shared';
-import { formatDateRu } from '@buhuchet/domain';
-import { ActionMenu, buttonClass, Icon, iconButtonClass, useToast } from '@buhuchet/ui';
+import { diffDays, formatDateRu, pluralForm } from '@buhuchet/domain';
+import type { MgmtCalendar, MgmtEntry, MgmtPlanRow } from '@buhuchet/shared';
+import { ActionMenu, Box, buttonClass, Icon, iconButtonClass, useToast } from '@buhuchet/ui';
 import { useState, type ReactNode } from 'react';
 import { callApi } from '../../api-client';
 import { useErrorText, useT } from '../../l10n/provider';
 import type { Translate } from '../../l10n/translate';
-import { BlockEmpty, monthShort, PlanPill, signed } from '../look';
+import { Fold } from '../fold';
+import { KindDot } from '../icons';
+import { BlockEmpty, monthShort, PlanPill, signed, whole } from '../look';
 import { mgmtApi } from './data';
+import { planDone } from './grids';
 import type { MgmtOpen } from './windows';
 
 const ROW =
@@ -54,6 +57,22 @@ const TEXT = 'pointer-events-none relative min-w-0 grow max-md:flex-[1_1_calc(10
 const TITLE = 'truncate text-[13.5px] font-semibold max-md:whitespace-normal';
 const SUB = 'text-[12.5px] text-muted';
 
+/**
+ * За что и кому (прототип `maPlT`): у расхода впереди статья, у прихода — клиент; у зарплаты и налогов
+ * название полное само.
+ */
+function planTitle(x: MgmtPlanRow): [string, string] {
+  const join = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+  const what = x.note.replace(x.group, '').replace(/^ · /, '');
+  if (x.dir === 'in')
+    return [
+      x.title,
+      x.groupKey === 'fee' ? `${x.group} ${what}` : join(x.group === x.title ? '' : x.group, what),
+    ];
+  const own = x.icon === 'exp:pay' || x.icon === 'exp:paytax' || x.title === x.group;
+  return own ? [x.title, what] : [x.group, join(x.title, what)];
+}
+
 /** «≈ +35 000», «по факту» (прототип `maPlRow`). */
 function amountText(t: Translate, x: MgmtPlanRow): string {
   if (!x.sum && !x.fact) return t('mar.by_fact');
@@ -84,6 +103,10 @@ export function PlanRow({
   const [menu, setMenu] = useState<HTMLElement | null>(null);
   const late = x.status === 'overdue';
   const skipped = x.status === 'skipped';
+  const done = planDone(x);
+  const part = x.fact > 0 && !done && !skipped;
+  const [title, sub] = planTitle(x);
+  const days = late ? diffDays(today, x.date) : 0;
   const r = x.recurring;
   const skip = async (back: boolean) => {
     if (!r) return;
@@ -101,26 +124,40 @@ export function PlanRow({
       data-plan-row={x.id}
       data-plan-status={x.status}
       faded={skipped}
-      label={x.title}
+      label={title}
       onOpen={win.canOpen(x.target) ? () => win.open(x.target) : undefined}
     >
       <DateBox date={x.date} late={late} />
+      <span className="pointer-events-none relative flex-none">
+        <KindDot icon={x.icon} dir={x.dir === 'in' ? 1 : -1} />
+      </span>
       <span className={TEXT}>
-        <span className={`block ${TITLE}`}>{x.title}</span>
+        <span className={`block ${TITLE} ${done ? '!font-medium text-muted' : ''}`}>{title}</span>
         <span className={`block ${SUB}`}>
-          {[x.note, x.recurring && x.noAccount && x.open ? t('mar.account.free') : '']
-            .filter(Boolean)
-            .join(' · ')}
+          {late ? (
+            <span className="text-danger">
+              {t(`mar.cal.late_days.${pluralForm(days)}`, { n: days })}
+            </span>
+          ) : null}
+          {late && (part || sub) ? ' · ' : null}
+          {part ? (
+            <span className="text-ok">
+              {t(`mar.cal.part.${x.dir}`, { fact: whole(x.fact), all: whole(x.sum) })}
+            </span>
+          ) : null}
+          {part && sub ? ' · ' : null}
+          {sub}
         </span>
       </span>
-      {brief ? null : (
+      {/* Ждёт оплаты, просрочено и частично видно по тексту и сумме: плашка — у остального. */}
+      {brief || !(done || skipped) ? null : (
         <span className="pointer-events-none relative flex-none">
           <PlanPill status={x.status} />
         </span>
       )}
       <b
         data-plan-sum=""
-        className={`pointer-events-none relative whitespace-nowrap tabular-nums max-md:ml-auto ${x.dir === 'in' ? 'text-ok' : ''}`}
+        className={`pointer-events-none relative whitespace-nowrap tabular-nums max-md:ml-auto ${done ? '!font-medium text-muted' : x.dir === 'in' ? 'text-ok' : ''}`}
       >
         {amountText(t, x)}
       </b>
@@ -140,7 +177,7 @@ export function PlanRow({
           data-plan-more=""
           className={`relative ${iconButtonClass('sm')}`}
           aria-haspopup="menu"
-          aria-label={`${t('mar.cal.more')}: ${x.title}`}
+          aria-label={`${t('mar.cal.more')}: ${title}`}
           title={t('mar.cal.more')}
           onClick={(e) => setMenu(e.currentTarget)}
         >
@@ -174,121 +211,208 @@ export function PlanRow({
   );
 }
 
-const sumBy = (rows: readonly MgmtPlanRow[], key: 'sum' | 'left') =>
-  rows.reduce((n, x) => n + (x.status === 'skipped' ? 0 : x[key]), 0);
+const sumBy = (rows: readonly MgmtPlanRow[], key: 'sum' | 'left' | 'fact') =>
+  rows.reduce((n, x) => n + x[key], 0);
+const MAX_FREE = 40;
 
-function Section({
-  title,
+function PlanBox({
+  dir,
   rows,
+  empty,
   children,
 }: {
-  title: string;
+  dir: 'in' | 'out';
   rows: readonly MgmtPlanRow[];
+  empty: string;
   children: ReactNode;
 }) {
   const t = useT();
-  if (!rows.length) return null;
+  const late = rows.filter((x) => x.status === 'overdue').length;
+  const sum = t('mar.som', { amount: whole(sumBy(rows, 'left')) });
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline gap-2 pt-1 font-semibold">
-        <span>{title}</span>
-        <b className="ml-auto tabular-nums">
-          {t('mar.som', { amount: signedless(sumBy(rows, 'left')) })}
-        </b>
-        <span className="text-[12px] font-normal text-muted">
-          {t('mar.cal.left_of', { amount: signedless(sumBy(rows, 'sum')) })}
-        </span>
-      </div>
-      {children}
+    <div data-plan-side={dir} className="min-w-0 [&>section]:h-full">
+      <Box
+        title={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {t(`mar.cal.must.${dir}`)}
+            {late ? (
+              <span className="rounded-full bg-danger-btn px-2 text-[11.5px] text-white">
+                {t('mar.main.late', { count: late })}
+              </span>
+            ) : null}
+          </span>
+        }
+        actions={
+          rows.length ? (
+            <b className="whitespace-nowrap text-ink tabular-nums">
+              {rows.some((x) => x.estimated) ? t('mar.approx', { amount: sum }) : sum}
+            </b>
+          ) : null
+        }
+      >
+        {rows.length ? <div>{children}</div> : <BlockEmpty icon="ok">{empty}</BlockEmpty>}
+      </Box>
     </div>
   );
 }
-const signedless = (v: number) => signed(v, 1).slice(1);
+
+const FOLD_TITLE = 'block text-[13.5px] font-semibold';
 
 /**
- * «Оплатить» и «Получить» (прототип `maPlList`): обслуживание больше четырёх контрагентов собрано одной
- * строкой, она раскрывается.
+ * Три части: что надо заплатить, что должны получить, что уже прошло (прототип `maPlList`). Обслуживание
+ * больше четырёх контрагентов собрано одной строкой, она раскрывается.
  */
 export function PlanList({
   rows,
+  free,
   today,
   day,
   win,
   canEdit,
 }: {
   rows: readonly MgmtPlanRow[];
+  /** Прошло без плана. */
+  free: MgmtCalendar['unplanned'];
   today: string;
   day: boolean;
   win: MgmtOpen;
   canEdit: boolean;
 }) {
   const t = useT();
-  if (!rows.length)
-    return (
-      <BlockEmpty icon="calendar">
-        {t(day ? 'mar.cal.empty_day' : 'mar.cal.empty_month')}
-      </BlockEmpty>
-    );
-  const out = rows.filter((x) => x.dir === 'out');
-  const inn = rows.filter((x) => x.dir === 'in');
+  const closed = rows.filter((x) => x.status === 'skipped' || planDone(x));
+  const open = rows.filter((x) => !closed.includes(x));
+  const out = open.filter((x) => x.dir === 'out');
+  const inn = open.filter((x) => x.dir === 'in');
   const fees = inn.filter((x) => x.groupKey === 'fee');
   const rest = inn.filter((x) => x.groupKey !== 'fee');
-  const wait = fees.filter((x) => x.left > 0);
+  const allFees = rows.filter((x) => x.groupKey === 'fee' && x.status !== 'skipped').length;
   const line = (x: MgmtPlanRow) => (
     <PlanRow key={x.id} row={x} today={today} win={win} canEdit={canEdit} />
   );
+  const went = (dir: 'in' | 'out') =>
+    sumBy(
+      closed.filter((x) => x.dir === dir && x.status !== 'skipped'),
+      'fact',
+    );
+  const skipped = closed.filter((x) => x.status === 'skipped').length;
+  const when = day ? 'day' : 'month';
   return (
-    <div className="flex flex-col gap-3">
-      <Section title={t('mar.cal.pay')} rows={out}>
-        {out.map(line)}
-      </Section>
-      <Section title={t('mar.cal.get')} rows={inn}>
-        {rest.map(line)}
-        {fees.length > 4 ? (
-          <details data-plan-fees="" className="group/fees">
-            <summary className="flex cursor-pointer list-none items-center gap-2.5 px-1 py-2.5 [&::-webkit-details-marker]:hidden">
-              <span className="grid h-7 w-7 flex-none place-items-center rounded-[7px] bg-info-bg text-info">
-                <Icon name="building" size="sm" />
-              </span>
-              <span className="min-w-0 grow">
-                <b className="block text-[13.5px]">{t('mar.cal.fees')}</b>
-                <span className={SUB}>
-                  {wait.length
-                    ? t('mar.cal.fees_wait', { count: wait.length, total: fees.length })
-                    : t('mar.cal.fees_done', { total: fees.length })}
-                </span>
-              </span>
-              <b className="whitespace-nowrap text-ok tabular-nums">
-                {signed(wait.length ? sumBy(wait, 'left') : sumBy(fees, 'sum'), 1)}
-              </b>
-              <Icon
-                name="down"
-                size="sm"
-                className="transition-transform group-open/fees:rotate-180"
-              />
-            </summary>
-            {fees.map(line)}
-          </details>
-        ) : (
-          fees.map(line)
-        )}
-      </Section>
-    </div>
+    <>
+      <div className="grid grid-cols-2 items-stretch gap-3.5 max-[900px]:grid-cols-[minmax(0,1fr)]">
+        <PlanBox dir="out" rows={out} empty={t(`mar.cal.none.out_${when}`)}>
+          {out.map(line)}
+        </PlanBox>
+        <PlanBox dir="in" rows={inn} empty={t(`mar.cal.none.in_${when}`)}>
+          {rest.map(line)}
+          {fees.length > 4 ? (
+            <Fold
+              id="cal:fee"
+              head={
+                <>
+                  <KindDot icon="fee" dir={1} />
+                  <span className="min-w-0 grow">
+                    <span className={FOLD_TITLE}>{t('mar.cal.fees')}</span>
+                    <span className={SUB}>
+                      {t('mar.cal.fees_left', { count: fees.length, total: allFees })}
+                    </span>
+                  </span>
+                  <b className="whitespace-nowrap text-ok tabular-nums">
+                    {signed(sumBy(fees, 'left'), 1)}
+                  </b>
+                </>
+              }
+            >
+              {fees.map(line)}
+            </Fold>
+          ) : (
+            fees.map(line)
+          )}
+        </PlanBox>
+      </div>
+      {closed.length || free.length ? (
+        <div data-cal-past="" className="rounded-xl border border-line bg-raised px-4 py-1.5">
+          {closed.length ? (
+            <Fold
+              id="cal:done"
+              head={
+                <>
+                  <span className="grid h-[22px] w-[22px] flex-none place-items-center rounded-md bg-ok-bg text-ok">
+                    <Icon name="ok" className="!h-3.5 !w-3.5" />
+                  </span>
+                  <span className="min-w-0 grow">
+                    <span className={FOLD_TITLE}>{t('mar.cal.past')}</span>
+                    <span className={`block ${SUB}`}>
+                      {[
+                        went('out') ? t('mar.cal.past_out', { amount: whole(went('out')) }) : '',
+                        went('in') ? t('mar.cal.past_in', { amount: whole(went('in')) }) : '',
+                        skipped ? t('mar.cal.past_skipped', { count: skipped }) : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ') || t('mar.cal.past_none')}
+                    </span>
+                  </span>
+                  <b className="tabular-nums">{closed.length}</b>
+                </>
+              }
+            >
+              {closed.map(line)}
+            </Fold>
+          ) : null}
+          {free.length ? (
+            <Fold
+              id="cal:free"
+              head={
+                <>
+                  <span className="grid h-[22px] w-[22px] flex-none place-items-center rounded-md bg-warn-bg text-warn">
+                    <Icon name="alert" className="!h-3.5 !w-3.5" />
+                  </span>
+                  <span className="min-w-0 grow">
+                    <span className={FOLD_TITLE}>{t('mar.cal.free_past')}</span>
+                    <span className={`block ${SUB}`}>{t('mar.cal.free_sub')}</span>
+                  </span>
+                  <b className="tabular-nums">{free.length}</b>
+                </>
+              }
+            >
+              {free.slice(0, MAX_FREE).map((x) => (
+                <EntryRow key={x.id} row={x} win={win} />
+              ))}
+              {free.length > MAX_FREE ? (
+                <p className="m-0 py-2 text-[12px] text-muted">
+                  {t('mar.cal.free_more', { count: free.length - MAX_FREE })}
+                </p>
+              ) : null}
+            </Fold>
+          ) : null}
+        </div>
+      ) : null}
+    </>
   );
 }
 
 /** Прошедшая операция: дата, что за деньги, счёт, сумма со знаком (прототип `maOpRow`). */
-export function EntryRow({ row: x, win }: { row: MgmtEntry; win: MgmtOpen }) {
+export function EntryRow({
+  row: x,
+  win,
+}: {
+  row: MgmtEntry & { icon?: string; group?: string };
+  win: MgmtOpen;
+}) {
   return (
     <RowShell
       data-entry={x.id}
       label={x.title}
       onOpen={win.canOpen(x.target) ? () => win.open(x.target) : undefined}
     >
+      {x.icon ? (
+        <span className="pointer-events-none relative flex-none">
+          <KindDot icon={x.icon} dir={x.sum > 0 ? 1 : -1} />
+        </span>
+      ) : null}
       <span className={TEXT}>
         <span className={`block ${TITLE}`}>{x.title}</span>
         <span className={`block ${SUB}`}>
-          {[x.date ? formatDateRu(x.date) : '', x.hint].filter(Boolean).join(' · ')}
+          {[x.date ? formatDateRu(x.date) : '', x.group, x.hint].filter(Boolean).join(' · ')}
         </span>
       </span>
       <b

@@ -18,6 +18,19 @@ function shortSom(t: ReturnType<typeof useT>, v: Tyiyn): string {
   return n(som);
 }
 
+/** Один столбец: приход и расход рядом, подпись под ним (пустая — место без подписи). */
+export interface BarItem<K extends string> {
+  key: K;
+  in: Tyiyn;
+  out: Tyiyn;
+  /** Подсказка и имя для диктора. */
+  text: string;
+  label: string;
+  /** Выходной или праздник: фон столбца. */
+  tone?: 'off' | 'holiday';
+}
+const BAR_TONE = { off: 'bg-pane-alt', holiday: 'bg-danger-bg' } as const;
+
 export function MonthBars({
   months,
   income,
@@ -32,8 +45,43 @@ export function MonthBars({
   onPick: (month: YearMonth) => void;
 }) {
   const t = useT();
-  const rows = months.map((month, i) => ({ month, in: income[i] ?? 0, out: expense[i] ?? 0 }));
-  const max = Math.max(100, ...income, ...expense);
+  return (
+    <Bars
+      attr="data-bar-month"
+      legend={legend}
+      onPick={onPick}
+      items={months.map((month, i) => {
+        const [inc, out] = [income[i] ?? 0, expense[i] ?? 0];
+        return {
+          key: month,
+          in: inc,
+          out,
+          label: monthShort(month),
+          text: t('ma.main.bar_label', {
+            month: cap(monthLabel(month)),
+            income: formatSom(inc),
+            expense: formatSom(out),
+            net: formatSom(inc - out),
+          }),
+        };
+      })}
+    />
+  );
+}
+
+export function Bars<K extends string>({
+  items,
+  legend,
+  onPick,
+  attr,
+}: {
+  items: readonly BarItem<K>[];
+  legend: { in: string; out: string };
+  onPick: (key: K) => void;
+  attr: 'data-bar-month' | 'data-bar-day';
+}) {
+  const t = useT();
+  const max = Math.max(100, ...items.flatMap((x) => [x.in, x.out]));
   const step = chartStep(max);
   const top = Math.ceil(max / step) * step;
   const lines = Array.from({ length: Math.round(top / step) + 1 }, (_, i) => i * step);
@@ -71,39 +119,31 @@ export function MonthBars({
               style={{ bottom: height(v) }}
             />
           ))}
-          {rows.map((r) => {
-            const text = t('ma.main.bar_label', {
-              month: cap(monthLabel(r.month)),
-              income: formatSom(r.in),
-              expense: formatSom(r.out),
-              net: formatSom(r.in - r.out),
-            });
-            return (
-              <button
-                key={r.month}
-                type="button"
-                data-bar-month={r.month}
-                title={text}
-                aria-label={text}
-                onClick={() => onPick(r.month)}
-                className="relative flex h-full min-w-0 flex-[1_1_0] cursor-pointer items-end justify-center gap-0.5 border-0 bg-transparent p-0 hover:bg-row-hover"
-              >
-                <b
-                  className="block w-[min(18px,34%)] rounded-t bg-[var(--bu-ma-in)]"
-                  style={{ height: height(r.in) }}
-                />
-                <b
-                  className="block w-[min(18px,34%)] rounded-t bg-[var(--bu-ma-out)]"
-                  style={{ height: height(r.out) }}
-                />
-              </button>
-            );
-          })}
+          {items.map((r) => (
+            <button
+              key={r.key}
+              type="button"
+              {...{ [attr]: r.key }}
+              title={r.text}
+              aria-label={r.text}
+              onClick={() => onPick(r.key)}
+              className={`relative flex h-full min-w-0 flex-[1_1_0] cursor-pointer items-end justify-center gap-0.5 border-0 p-0 hover:bg-row-hover ${r.tone ? BAR_TONE[r.tone] : 'bg-transparent'}`}
+            >
+              <b
+                className="block w-[min(18px,34%)] rounded-t bg-[var(--bu-ma-in)]"
+                style={{ height: height(r.in) }}
+              />
+              <b
+                className="block w-[min(18px,34%)] rounded-t bg-[var(--bu-ma-out)]"
+                style={{ height: height(r.out) }}
+              />
+            </button>
+          ))}
         </div>
         <div aria-hidden="true" className="col-start-2 flex text-[11.5px] text-muted">
-          {rows.map((r) => (
-            <span key={r.month} className="flex-[1_1_0] text-center">
-              {monthShort(r.month)}
+          {items.map((r) => (
+            <span key={r.key} className="min-w-0 flex-[1_1_0] text-center">
+              {r.label}
             </span>
           ))}
         </div>

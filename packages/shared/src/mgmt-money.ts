@@ -93,6 +93,8 @@ export const FirmOp = z.object({
   kind: z.enum(FIRM_OP_KINDS),
   /** «За что»: обслуживание, статья расхода, вид движения — текстом. */
   group: z.string(),
+  /** Ключ значка вида денег (`firmIcon` домена). */
+  icon: z.string(),
   title: z.string(),
   /** Счёт или «откуда → куда» словами; «Без счёта» — `accountKey` пуст. */
   account: z.string(),
@@ -109,6 +111,8 @@ export const FirmOpFilter = z.object({
   from: IsoDate.optional(),
   to: IsoDate.optional(),
   flow: z.literal('1').optional(),
+  /** Подвкладка: приходы, расходы или переводы. */
+  kind: z.enum(FIRM_OP_KINDS).optional(),
 });
 export const FirmOpTotals = z.object({
   in: Signed,
@@ -117,6 +121,10 @@ export const FirmOpTotals = z.object({
   inCount: z.number().int().nonnegative(),
   outCount: z.number().int().nonnegative(),
   moves: z.number().int().nonnegative(),
+  /** Сколько перевели между своими счетами. */
+  moved: Tyiyn,
+  /** До трёх самых больших «За что» — у подвкладок «Приходы» и «Расходы». */
+  groups: z.array(z.object({ name: z.string(), icon: z.string(), sum: Tyiyn })),
 });
 export type FirmOpTotals = z.infer<typeof FirmOpTotals>;
 export const FirmOpList = listPageSchema(FirmOpListRow).extend({
@@ -421,6 +429,8 @@ export const FirmCategoryRow = z.object({
   id: Uuid,
   version: RecordVersion,
   name: z.string(),
+  /** Значок вида: `exp:<код готовой статьи>`. */
+  icon: z.string(),
   system: z.boolean(),
   hidden: z.boolean(),
   used: z.boolean(),

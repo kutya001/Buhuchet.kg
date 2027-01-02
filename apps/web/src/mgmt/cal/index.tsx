@@ -1,23 +1,21 @@
 'use client';
 
-import { addMonths, formatDateRu, monthOf, sumOf } from '@buhuchet/domain';
+import { addMonths, formatDateRu, monthOf } from '@buhuchet/domain';
 import type { MgmtCalendar } from '@buhuchet/shared';
-import { Box, buttonClass, HelpTip, Icon, Segments } from '@buhuchet/ui';
+import { buttonClass, DockSlot, Segments } from '@buhuchet/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 import { useT } from '../../l10n/provider';
 import { useShell } from '../../shell/context';
-import { BlockEmpty, monthTitle, QueryGate, som, StepNav } from '../look';
+import { monthTitle, QueryGate, StepNav } from '../look';
 import { calendarQuery, setCalendar, useCalendarState, useMgmtFresh } from './data';
-import { MonthGrid, YearGrid } from './grids';
+import { MonthGrid, plannedPreset, YearGrid } from './grids';
 import { PlanFact } from './plan-fact';
-import { EntryRow, PlanList } from './plan-rows';
+import { PlanList } from './plan-rows';
 import { RecurringLists } from './recurring-lists';
 import { useMgmtOpen, type MgmtOpen } from './windows';
 
 const VIEWS = ['y', 'm', 'pf', 'rec'] as const;
-/** Сколько операций «Без плана» показать строками (прототип — 40). */
-const FREE_SHOWN = 40;
 
 /** «Учёт» → «Платёжный календарь» (прототип v229 `renderMaCal`): год, месяц, «План и факт», повторы. */
 export function MgmtCal() {
@@ -27,13 +25,18 @@ export function MgmtCal() {
   const { view, month, day } = useCalendarState();
   useMgmtFresh();
   const query = useQuery({ ...calendarQuery(month), placeholderData: keepPreviousData });
-  const { add } = win;
 
-  // «+ Добавить» → «Плановый платёж» и «Счёт поставщика».
+  // «+ Добавить» → «Запланировать» (выбранный день уже стоит) и «Счёт поставщика».
   const request = addRequest?.moduleId === 'ma' ? addRequest : null;
+  const start = useEffectEvent((id: string) => {
+    const { today, month: shown } = query.data ?? { today: '', month: null };
+    if (id !== 'plan') return win.add(id);
+    win.recurring({ pre: shown ? plannedPreset({ view, month: shown, day, today }) : {} });
+    return true;
+  });
   useEffect(() => {
-    if (request && add(request.actionId)) clearAddRequest();
-  }, [request, clearAddRequest, add]);
+    if (request && start(request.actionId)) clearAddRequest();
+  }, [request, clearAddRequest]);
 
   return (
     <>
@@ -79,6 +82,8 @@ export function MgmtCal() {
                     )}
                   </>
                 )}
+                {/* «+ Добавить» — в одном ряду с видами и месяцем (замечания 02.01.2027, Х5). */}
+                <DockSlot prio={1} />
               </div>
               {view === 'rec' ? (
                 <RecurringLists win={win} />
@@ -111,90 +116,41 @@ function Lists({
   win: MgmtOpen;
 }) {
   const t = useT();
-  const rows = day ? data.rows.filter((x) => x.date === day) : data.rows;
-  const free = day ? data.unplanned.filter((x) => x.date === day) : data.unplanned;
-  const title = day ? formatDateRu(day) : monthTitle(data.month);
+  const own = (x: { date: string | null }) => !day || x.date === day;
   return (
-    <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start gap-3.5 max-[1100px]:grid-cols-[minmax(0,1fr)]">
-      <div data-cal-plan="">
-        <Box
-          title={t('mar.cal.by_plan', { title })}
-          actions={
-            <>
-              {day ? (
-                <button
-                  type="button"
-                  className={buttonClass('ghost', 'sm')}
-                  onClick={() => setCalendar({ day: '' })}
-                >
-                  {t('mar.cal.whole_month')}
-                </button>
-              ) : year ? (
-                <button
-                  type="button"
-                  data-cal-days=""
-                  className={buttonClass('default', 'sm')}
-                  onClick={() => setCalendar({ view: 'm' })}
-                >
-                  {t('mar.cal.by_days')}
-                </button>
-              ) : null}
-              {data.canEdit ? (
-                <button
-                  type="button"
-                  data-cal-add=""
-                  className={buttonClass('default', 'sm')}
-                  onClick={() =>
-                    win.recurring({
-                      pre: {
-                        date: day && day >= data.today ? day : undefined,
-                        month: data.month,
-                      },
-                    })
-                  }
-                >
-                  <Icon name="plus" size="sm" />
-                  {t('mar.cal.add')}
-                </button>
-              ) : null}
-            </>
-          }
-        >
-          <PlanList rows={rows} today={data.today} day={!!day} win={win} canEdit={data.canEdit} />
-        </Box>
-      </div>
-      <div data-cal-free="">
-        <Box
-          title={
-            <span className="inline-flex items-center gap-1.5">
-              {t('mar.cal.free')}
-              <HelpTip label={t('mar.cal.free')} text={t('mar.cal.free_tip')} />
-            </span>
-          }
-          actions={
-            free.length ? (
-              <b className="text-ink tabular-nums">
-                {t('mar.som', { amount: som(sumOf(free, (x) => x.sum)) })}
-              </b>
-            ) : null
-          }
-        >
-          {free.length ? (
-            <div>
-              {free.slice(0, FREE_SHOWN).map((x) => (
-                <EntryRow key={x.id} row={x} win={win} />
-              ))}
-              {free.length > FREE_SHOWN ? (
-                <p className="m-0 pt-2 text-[12px] text-muted">
-                  {t('mar.cal.free_more', { count: free.length - FREE_SHOWN })}
-                </p>
-              ) : null}
-            </div>
-          ) : (
-            <BlockEmpty icon="ok">{t('mar.cal.free_empty')}</BlockEmpty>
-          )}
-        </Box>
-      </div>
+    <div data-cal-plan="" className="flex min-w-0 flex-col gap-3">
+      <h3 className="m-0 flex items-center gap-2 text-[14px]">
+        <span data-cal-title="" className="grow">
+          {day ? formatDateRu(day) : monthTitle(data.month)}
+        </span>
+        {day ? (
+          <button
+            type="button"
+            data-cal-whole=""
+            className={buttonClass('ghost', 'sm')}
+            onClick={() => setCalendar({ day: '' })}
+          >
+            {t('mar.cal.whole_month')}
+          </button>
+        ) : year ? (
+          <button
+            type="button"
+            data-cal-days=""
+            className={buttonClass('default', 'sm')}
+            onClick={() => setCalendar({ view: 'm' })}
+          >
+            {t('mar.cal.by_days')}
+          </button>
+        ) : null}
+      </h3>
+      <PlanList
+        rows={data.rows.filter(own)}
+        free={data.unplanned.filter(own)}
+        today={data.today}
+        day={!!day}
+        win={win}
+        canEdit={data.canEdit}
+      />
     </div>
   );
 }

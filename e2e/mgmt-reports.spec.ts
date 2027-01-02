@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { setPolicy } from './dash';
-import { newOrgOwner } from './helpers';
+import { newOrgOwner, showStats } from './helpers';
 
 // «Учёт»: платёжный календарь, долги, отчёты (доработки 01.01.2027; прототип v229 mgmt-plan.js, mgmt-rep.js).
 // У каждого теста своя организация: чужих записей в суммах нет.
@@ -49,6 +49,15 @@ async function bill(
   return category;
 }
 
+/** «+ Добавить» → пункт своей вкладки. */
+async function add(page: Page, item: string) {
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  await page
+    .getByRole('menu', { name: 'Добавить' })
+    .getByRole('menuitem', { name: new RegExp(`^${item}`) })
+    .click();
+}
+
 test.describe('«Учёт»: календарь, долги, отчёты', () => {
   test('плановый платёж: добавили, увидели в месяце, «Оплачено» — расход записан, раз закрыт и не повторяется в «Без плана»', async ({
     page,
@@ -57,7 +66,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     await firm(page, baseURL!);
     await page.goto('/app/ma/cal');
     const cal = page.locator('[data-mgmt-cal]');
-    await cal.locator('[data-cal-plan]').getByRole('button', { name: 'Запланировать' }).click();
+    await add(page, 'Запланировать');
     const win = page.getByRole('dialog', { name: 'Запланировать' });
     await win.getByLabel(/^Сумма, сом/).fill('1500');
     await win.getByLabel(/^Что это/).selectOption({ index: 1 });
@@ -76,8 +85,11 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     // На новой кассе денег ещё нет: программа переспрашивает.
     await page.getByRole('button', { name: 'Всё равно записать' }).click();
     await expect(pay).toBeHidden();
+    // Оплаченное уходит в свёрнутое «Уже оплачено и получено»; «Прошло без плана» его не повторяет.
+    await expect(row).toBeHidden();
+    await cal.locator('[data-fold="cal:done"] > summary').click();
     await expect(row).toHaveAttribute('data-plan-status', 'paid');
-    await expect(cal.locator('[data-cal-free]')).not.toContainText('Мойка окон');
+    await expect(cal.locator('[data-fold="cal:free"]')).toHaveCount(0);
 
     await cal.getByRole('button', { name: 'Повторяющиеся' }).click();
     await expect(cal.locator('[data-rec-row]').filter({ hasText: 'Мойка окон' })).toBeVisible();
@@ -109,6 +121,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     const row = page.locator('[data-cal-plan] [data-plan-row]').filter({ hasText: 'Свет' });
     await row.getByRole('button', { name: /^Ещё/ }).click();
     await page.getByRole('menuitem', { name: 'Пропустить этот раз' }).click();
+    await page.locator('[data-fold="cal:done"] > summary').click();
     await expect(row).toHaveAttribute('data-plan-status', 'skipped');
     await row.getByRole('button', { name: /^Ещё/ }).click();
     await page.getByRole('menuitem', { name: 'Вернуть в план' }).click();
@@ -166,6 +179,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
 
     // Этот месяц оплачен самой операцией, следующий ждёт в ближайших платежах «Главного».
     await page.goto('/app/ma/cal');
+    await page.locator('[data-fold="cal:done"] > summary').click();
     const first = page.locator('[data-cal-plan] [data-plan-row]').filter({ hasText: 'Интернет' });
     await expect(first).toHaveCount(1);
     await expect(first).toHaveAttribute('data-plan-status', 'paid');
@@ -229,12 +243,17 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
   test('счёт поставщика виден в «Долгах» и в календаре, сумма сходится с плашкой', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     const { api, origin } = await firm(page, baseURL!);
     await bill(api, origin, 'ОсОО «Сквозная Аренда»', 4200, bishkekToday());
     await page.goto('/app/ma/debt');
     const debt = page.locator('[data-mgmt-debt]');
-    await expect(debt.locator('[data-sum-card]').nth(2)).toContainText(som(4200));
+    // На ПК карточки — под общей кнопкой «Статистика», на телефоне видны всегда.
+    const card = debt.locator('[data-plate="out"]');
+    if (!isMobile) await expect(card).toHaveCount(0);
+    await showStats(page);
+    await expect(card).toContainText(som(4200));
     await debt.getByRole('button', { name: 'Должны вы', exact: true }).click();
     const row = debt.locator('[data-grid] [data-id]').filter({ hasText: 'Сквозная Аренда' });
     await expect(row).toContainText(som(4200));
@@ -281,5 +300,110 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     await plan.locator('[data-plan-save]').click();
     await expect(plan).toBeHidden();
     await expect(rep.locator('[data-plan-report]')).toContainText(som(9000));
+  });
+
+  test('календарь: выбранный день встаёт в «Запланировать», сумма дня и месяца — «осталось заплатить»', async ({
+    page,
+    baseURL,
+  }) => {
+    await firm(page, baseURL!);
+    const today = bishkekToday();
+    const [y, m] = today.split('-').map(Number) as [number, number];
+    const next = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 7);
+    await page.goto('/app/ma/cal');
+    const cal = page.locator('[data-mgmt-cal]');
+    await expect(cal.locator('[data-cal-sum]')).toBeVisible();
+    await page
+      .getByRole('group', { name: 'Вид календаря' })
+      .getByRole('button', { name: 'Месяц', exact: true })
+      .click();
+    await cal.locator('[data-step="1"]').click();
+    await cal.locator(`[data-cal-day="${next}-10"]`).click();
+    await add(page, 'Запланировать');
+    const win = page.getByRole('dialog', { name: 'Запланировать' });
+    await expect(win.getByLabel(/^День месяца/)).toHaveValue('10');
+    await expect(win.getByLabel(/^Начиная с/)).toHaveValue(next);
+    await win.getByLabel(/^Сумма, сом/).fill('3200');
+    await win.getByLabel(/^Что это/).selectOption({ index: 1 });
+    await win.getByLabel('Название').fill('Полив цветов');
+    await win.locator('[data-rec-save]').click();
+    await expect(win).toBeHidden();
+    await expect(cal.locator('[data-cal-top="out"]')).toContainText(som(3200));
+    await expect(
+      cal.locator('[data-plan-side="out"] [data-plan-row]').filter({ hasText: 'Полив цветов' }),
+    ).toContainText(som(3200));
+  });
+
+  test('«Баланс» и «Что есть и что должны»: стороны равны, строка раскрывается до записи', async ({
+    page,
+    baseURL,
+  }) => {
+    const { api, origin } = await firm(page, baseURL!);
+    const today = bishkekToday();
+    await bill(api, origin, 'ОсОО «Сквозной Баланс»', 5100, today);
+    await page.goto('/app/ma/rep');
+    const rep = page.locator('[data-mgmt-rep]');
+    await rep.getByRole('button', { name: 'Что есть и что должны' }).click();
+    const sup = rep.locator('[data-fold="state:sup"]');
+    await expect(sup.locator('[data-state-line="sup"]')).toHaveText(som(5100));
+    await rep.locator('[data-state-all]').click();
+    await sup.locator('[data-state-record]').filter({ hasText: 'Сквозной Баланс' }).click();
+    const win = page.getByRole('dialog');
+    await expect(win.first()).toContainText('Сквозной Баланс');
+    await page.keyboard.press('Escape');
+    await expect(win).toHaveCount(0);
+
+    await rep.getByRole('button', { name: 'Баланс', exact: true }).click();
+    await expect(rep.locator('[data-balance-check="ok"]')).toBeVisible();
+    await expect(rep.locator('[data-rep-month] option[value=""]')).toHaveCount(0);
+    await expect(rep.locator('[data-formula-part="owe"]')).toContainText(som(5100));
+    await rep.locator('[data-balance-line="sup"]').click();
+    await expect(page.locator('[data-sum-total]')).toHaveText(som(5100));
+    await page.locator('[data-list-done]').click();
+    // Прибыль открывает свой отчёт за тот же месяц.
+    await rep.locator('[data-balance-line="net"]').click();
+    await expect(page.locator('[data-mgmt-rep="prof"]')).toBeVisible();
+    await expect(rep.locator('[data-rep-month]')).toHaveValue(today.slice(5, 7));
+  });
+
+  test('«Движение денег» по дням: столбцы — дни, операция в своём дне, день без денег не открывает список', async ({
+    page,
+    baseURL,
+  }) => {
+    const { api, origin } = await firm(page, baseURL!);
+    const today = bishkekToday();
+    const form = (await (
+      await api.get('/api/mgmt/recurring/form', { maxRetries: 2 })
+    ).json()) as Firm;
+    const category = form.categories[0]!;
+    const made = await api.post('/api/mgmt/money/expenses', {
+      headers: { origin },
+      data: {
+        month: today.slice(0, 7),
+        categoryId: category.id,
+        amount: 640_000,
+        note: 'Сквозной день',
+        pay: { account: 'cash', date: today },
+      },
+    });
+    expect(made.status(), await made.text()).toBe(201);
+    await page.goto('/app/ma/rep');
+    const rep = page.locator('[data-mgmt-rep]');
+    await rep.getByRole('button', { name: 'Движение денег' }).click();
+    await rep.locator('[data-rep-year]').selectOption(today.slice(0, 4));
+    await rep.locator('[data-rep-month]').selectOption('');
+    // «По дням» у всего года — последний месяц, идущий.
+    await rep.getByRole('button', { name: 'По дням', exact: true }).click();
+    await expect(rep.locator('[data-rep-month]')).toHaveValue(today.slice(5, 7));
+    const table = rep.locator('[data-day-table]');
+    await expect(table.locator('[data-day]')).toHaveCount(Number(today.slice(8)));
+    await expect(table.locator('[data-day-line="went"]')).toContainText(som(6400));
+    await table.locator(`[data-day="${today}"]`).click();
+    const list = page.getByRole('dialog');
+    await expect(list).toContainText('Сквозной день');
+    await list.locator('[data-list-done]').click();
+    await expect(list).toBeHidden();
+    await rep.locator('[data-days-full]').click();
+    await expect(table.locator('[data-day-line]')).toHaveCount(4);
   });
 });

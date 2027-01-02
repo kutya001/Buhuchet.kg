@@ -1,16 +1,27 @@
 import {
+  accountMonth,
+  addDays,
   addMonths,
   CASH_GAP_REASONS,
   cashGroupIn,
   contractorProfit,
   firmCash,
+  firmCashDays,
   firmCashGap,
   firmDebts,
+  firmIcon,
   firmForecast,
   firmMonths,
   firmProfit,
-  firmState,
   INCOME_GROUPS,
+  incomeGroup,
+  isWorkingDay,
+  holidayName,
+  formatDateRu,
+  productionCalendar,
+  STATE_GROUP,
+  STATE_HAS,
+  STATE_OWE,
   lastDayOf,
   ledgerGroupName,
   monthOf,
@@ -18,15 +29,19 @@ import {
   responsibleDay,
   sumOf,
   type EntryRef,
+  FirmBalances,
+  type CapitalKey,
   type FirmBook,
-  type FirmProfit,
   type IncomeGroup,
   type IsoDate,
   type ListQuery,
   type ProfitEntry,
+  type StateKey,
+  type StateRecord,
   type Translate,
   type Tyiyn,
   type YearMonth,
+  weekdayMondayFirst,
 } from '@buhuchet/domain';
 import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Tx } from '../../client';
@@ -43,6 +58,7 @@ import {
 import { CONTRACTOR_EXTRA_KEYS, contractorExtras, type ExtraCells } from '../extra-columns';
 import { ensureFirmBooks } from '../money/books';
 import { lockFirmBooks } from '../money/common';
+import { productionCalendarEntries } from '../../platform-dicts/platform-dicts';
 import { visibleClients } from '../money/views';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
 import { assertMonthOpen, readClosedMonths } from '../closing';
@@ -95,6 +111,7 @@ export async function firmProfitReport(tx: Tx, o: ReportOptions & { year: string
     months,
     income: groups.map((g) => ({
       key: g,
+      icon: g as string,
       name: incomeName(o.t, g),
       values: list.map((p) =>
         sumOf(
@@ -105,13 +122,17 @@ export async function firmProfitReport(tx: Tx, o: ReportOptions & { year: string
     })),
     expenses: categories.map((id) => ({
       key: id,
+      icon: firmIcon(book.categories, `exp:${id}`),
       name: ledgerGroupName(book, `exp:${id}`, o.t),
       values: list.map((p) => sumOf(p.expenses.get(id) ?? [], (x) => x.sum)),
     })),
     inc: list.map((p) => p.inc),
     exp: list.map((p) => p.exp),
     net: list.map((p) => p.net),
-    noPay: noPayMonths(book, list),
+    noPay: noPayMonths(
+      book,
+      list.map((p) => p.month),
+    ),
     gap: CASH_GAP_REASONS.map((reason) => ({
       reason,
       values: gaps.map((g) => g.reasons.find((x) => x.reason === reason)?.sum ?? 0),
@@ -121,10 +142,11 @@ export async function firmProfitReport(tx: Tx, o: ReportOptions & { year: string
 }
 
 /** Месяцы, где есть кому платить, а зарплата не утверждена (прототип `maNoPayNote`). */
-const noPayMonths = (book: FirmBook, list: readonly FirmProfit[]) =>
-  list
-    .filter((p) => p.noPay && (book.pay.find((x) => x.month === p.month)?.people ?? 0) > 0)
-    .map((p) => p.month);
+const noPayMonths = (book: FirmBook, months: readonly YearMonth[]) =>
+  months.filter((m) => {
+    const pay = book.pay.find((x) => x.month === m);
+    return !!pay && !pay.approved && pay.people > 0;
+  });
 
 /* ───────────── «Движение денег» ───────────── */
 
@@ -137,6 +159,7 @@ export async function firmCashReport(tx: Tx, o: ReportOptions & { year: string }
   const inn = new Set(keys.filter((g) => cashGroupIn(book, g, money.keys)));
   const line = (key: string, sign: 1 | -1) => ({
     key,
+    icon: firmIcon(book.categories, key),
     name: ledgerGroupName(book, key, o.t),
     values: list.map((m) => sign * (m.groups.get(key) ?? 0) + 0),
   });
@@ -150,6 +173,46 @@ export async function firmCashReport(tx: Tx, o: ReportOptions & { year: string }
       const own = book.ledger.filter((x) => x.account === null && monthOf(x.date) === m);
       return { count: own.length, sum: sumOf(own, (x) => x.sum) };
     }),
+  };
+}
+
+/**
+ * «Движение денег» по дням месяца (Ц1): те же строки, столбцы — дни по сегодня. Приход и расход делит вид
+ * записи: возврат клиенту уменьшает «Пришло». Рабочие дни и праздники — производственный календарь.
+ */
+export async function firmCashDaysReport(tx: Tx, o: ReportOptions & { month: YearMonth }) {
+  const book = await loadFirmBook(tx, o);
+  const money = await loadFirmMoney(tx, book, o.t);
+  const calendar = productionCalendar(await productionCalendarEntries(tx));
+  const known = o.month >= monthOf(book.since) && o.month <= monthOf(o.today);
+  const list = known ? firmCashDays(book, o.month, money.keys, money.opening) : [];
+  const keys = [...new Set(list.flatMap((d) => [...d.groups.keys()]))];
+  const line = (key: string, sign: 1 | -1) => ({
+    key,
+    icon: firmIcon(book.categories, key),
+    name: ledgerGroupName(book, key, o.t),
+    values: list.map((d) => sign * (d.groups.get(key) ?? 0) + 0),
+  });
+  const days: { date: IsoDate; kind: 'work' | 'off' | 'holiday' | 'work_sat'; name: string }[] = [];
+  for (let d = `${o.month}-01`; d <= lastDayOf(o.month); d = addDays(d, 1)) {
+    const name = holidayName(calendar, d);
+    days.push(
+      isWorkingDay(calendar, d)
+        ? { date: d, kind: calendar.workingSaturdays.has(d) ? 'work_sat' : 'work', name: '' }
+        : { date: d, kind: name ? 'holiday' : 'off', name },
+    );
+  }
+  const own = book.ledger.filter((x) => x.account === null && monthOf(x.date) === o.month);
+  return {
+    today: o.today,
+    month: o.month,
+    /** Все дни месяца; суммы — только у прошедших и сегодняшнего. */
+    days,
+    start: list.map((d) => d.start),
+    end: list.map((d) => d.end),
+    income: keys.filter(incomeGroup).map((g) => line(g, 1)),
+    expenses: keys.filter((g) => !incomeGroup(g)).map((g) => line(g, -1)),
+    noAccount: { count: own.length, sum: sumOf(own, (x) => x.sum) },
   };
 }
 
@@ -168,7 +231,18 @@ const profitEntry = (x: ProfitEntry, id: string): EntryView => ({
 
 export async function firmReportEntries(
   tx: Tx,
-  o: PeriodOptions & { report: 'profit' | 'cash'; side: 'in' | 'out'; key: string },
+  o: PeriodOptions & {
+    report: 'profit' | 'cash';
+    side?: 'in' | 'out';
+    /** Строка отчёта; нет — все строки движения денег, кроме переводов между своими счетами. */
+    key?: string;
+    /** Один день: «Движение денег» по дням. */
+    date?: IsoDate;
+    /** День недели, понедельник — 0. */
+    weekday?: number;
+    /** Один счёт: строки внутри «Денег» отчёта «Что есть и что должны»; перевод — по своей стороне. */
+    account?: string;
+  },
 ): Promise<EntryView[]> {
   const book = await loadFirmBook(tx, o);
   const months = monthsOfPeriod(book, o);
@@ -177,33 +251,238 @@ export async function firmReportEntries(
     return book.ledger
       .filter(
         (x) =>
-          x.group === o.key &&
+          (o.key ? x.group === o.key : x.group !== 'tr') &&
           x.account !== null &&
           money.keys.has(x.account) &&
-          months.includes(monthOf(x.date)),
+          months.includes(monthOf(x.date)) &&
+          (!o.date || x.date === o.date) &&
+          (o.weekday === undefined || weekdayMondayFirst(x.date) === o.weekday) &&
+          (!o.account || x.account === o.account) &&
+          (x.group !== 'tr' || (o.side === 'in' ? x.sum > 0 : x.sum < 0)),
       )
       .map((x, n) => ledgerEntry(x, n, money.names, o.t));
   }
+  const key = o.key ?? '';
   return months
     .map((m) => firmProfit(book, m, o.t))
     .flatMap((p) =>
-      (o.side === 'in'
-        ? p.income.filter((x) => x.group === o.key)
-        : (p.expenses.get(o.key) ?? [])
-      ).map((x, n) => profitEntry(x, `${p.month}:${n}`)),
+      (o.side === 'in' ? p.income.filter((x) => x.group === key) : (p.expenses.get(key) ?? [])).map(
+        (x, n) => profitEntry(x, `${p.month}:${n}`),
+      ),
     );
 }
 
-/* ───────────── «Что есть и что должны» ───────────── */
+/* ───────────── «Что есть и что должны» и «Баланс» ───────────── */
 
-export async function firmStateReport(tx: Tx, o: ReportOptions) {
+/** Запись баланса в ответе: строка отчёта, группа внутри неё, сама запись и что открыть. */
+export interface StateRecordView {
+  id: string;
+  key: string;
+  sub: string;
+  title: string;
+  hint: string;
+  due: IsoDate | null;
+  late: number;
+  sum: Tyiyn;
+  target: MgmtTargetView | null;
+}
+
+const recordView = (
+  x: StateRecord,
+  n: number,
+  names: ReadonlyMap<string, string>,
+  t: Translate,
+): StateRecordView => ({
+  id: `${x.key}:${n}`,
+  key: x.key,
+  sub: x.sub,
+  title: x.title,
+  hint: x.hint,
+  due: x.due,
+  late: x.late,
+  sum: x.sum,
+  // Оплата без счёта открывает саму запись, как в «Операциях».
+  target: x.row ? ledgerEntry(x.row, n, names, t).target : x.ref,
+});
+
+const balancesOf = async (tx: Tx, o: ReportOptions) => {
   const book = await loadFirmBook(tx, o);
   const money = await loadFirmMoney(tx, book, o.t);
+  return { book, money, balances: new FirmBalances(book, money.accounts, o.t) };
+};
+
+export async function firmStateReport(tx: Tx, o: ReportOptions) {
+  const { book, money, balances } = await balancesOf(tx, o);
+  const now = balances.at(monthOf(o.today));
+  const projects = firmDebts(book, o.t).filter((x) => x.kind === 'proj');
+  const line = ({ key, sum }: { key: StateKey; sum: Tyiyn }) => ({
+    key,
+    icon: STATE_GROUP[key],
+    sum,
+  });
   return {
     today: o.today,
-    ...firmState(firmDebts(book, o.t), money.total),
-    accounts: money.accounts,
+    has: now.has.map(line),
+    owe: now.owe.map(line),
+    hasTotal: now.hasTotal,
+    oweTotal: now.oweTotal,
+    net: now.hasTotal - now.oweTotal,
+    records: now.records.map((x, n) => recordView(x, n, money.names, o.t)),
+    /** Внутри счёта: начало последнего месяца с операциями и за что пришло и ушло. */
+    accounts: money.accounts.map((a) => {
+      const { month, start, rows } = accountMonth(book, a);
+      return {
+        key: a.key,
+        name: a.name,
+        month,
+        start,
+        rows: rows.map((r) => ({
+          group: r.group,
+          name: ledgerGroupName(book, r.group, o.t),
+          dir: r.dir,
+          sum: r.sum,
+          count: r.count,
+        })),
+      };
+    }),
+    /** Доход по проекту считается по оплате, поэтому остаток показан отдельно и в итог не входит. */
+    projects: {
+      sum: sumOf(projects, (x) => x.sum),
+      items: projects.map((x, n): EntryView => ({
+        id: `proj:${n}`,
+        title: x.who,
+        hint: x.note,
+        date: null,
+        sum: x.sum,
+        target: x.ref,
+      })),
+    },
   };
+}
+
+/** «Все записи» под отчётом «Что есть и что должны» (Ц2): та же картина, одной таблицей. */
+const STATE_COLUMNS = (t: Translate): ComputedColumn<StateRecordView>[] => {
+  const has = (x: StateRecordView) => (STATE_HAS as readonly string[]).includes(x.key);
+  const own = (x: StateRecordView) => (x.title === x.sub ? '' : x.title);
+  return [
+    {
+      key: 'side',
+      type: 'enum',
+      label: 'mar.bal.col.side',
+      val: (x) => (has(x) ? 'in' : 'out'),
+      text: (x) => t(has(x) ? 'mar.state.has' : 'mar.state.owe'),
+    },
+    {
+      key: 'k',
+      type: 'enum',
+      label: 'mar.bal.col.line',
+      val: (x) => t(`mar.state.${x.key as StateKey}`),
+    },
+    { key: 'sub', type: 'text', label: 'mar.bal.col.sub', val: (x) => x.sub },
+    {
+      key: 't',
+      type: 'text',
+      label: 'mar.bal.col.record',
+      val: (x) => [own(x), x.hint].filter(Boolean).join(' · '),
+    },
+    { key: 'due', type: 'date', label: 'mar.bal.col.due', val: (x) => x.due },
+    { key: 'late', type: 'int', label: 'mar.bal.col.late', val: (x) => x.late },
+    { key: 'sum', type: 'money', label: 'mar.state.sum', val: (x) => x.sum },
+  ];
+};
+const stateList = async (tx: Tx, o: ReportOptions) => {
+  const { money, balances } = await balancesOf(tx, o);
+  return computedList(
+    balances.at(monthOf(o.today)).records.map((x, n) => recordView(x, n, money.names, o.t)),
+    STATE_COLUMNS(o.t),
+    { key: 'sum', dir: 'desc' },
+  );
+};
+export const listFirmState = async (tx: Tx, o: ReportOptions, query: ListQuery) =>
+  (await stateList(tx, o)).page(tx, query);
+export const firmStateValues = async (tx: Tx, o: ReportOptions, key: string, q?: string) =>
+  (await stateList(tx, o)).values(tx, key, q);
+export const exportFirmState = async (
+  tx: Tx,
+  o: ReportOptions,
+  query: ListQuery,
+  keys: readonly string[],
+) => (await stateList(tx, o)).export(tx, query, keys);
+
+/** Строки капитала, у которых есть свои записи; прибыль открывает отчёт «Прибыль». */
+export const BALANCE_RECORD_KEYS = [
+  ...STATE_HAS,
+  ...STATE_OWE,
+  'cap0',
+  'own+',
+  'own-',
+  'bon',
+] as const;
+export type BalanceRecordKey = (typeof BALANCE_RECORD_KEYS)[number];
+
+/** «Баланс» года: активы, обязательства и капитал на конец каждого месяца; идущий — на сегодня. */
+export async function firmBalanceReport(tx: Tx, o: ReportOptions & { year: string }) {
+  const { book, balances } = await balancesOf(tx, o);
+  const months = monthsOfYear(book, o.year);
+  const list = months.map((m) => balances.at(m));
+  const lines = <K extends StateKey | CapitalKey>(
+    of: (b: (typeof list)[number]) => readonly { key: K; sum: Tyiyn }[],
+  ) =>
+    (list[0] ? of(list[0]) : []).map(({ key }, i) => ({
+      key,
+      icon: STATE_GROUP[key],
+      values: list.map((b) => of(b)[i]!.sum),
+    }));
+  const cur = monthOf(o.today);
+  return {
+    today: o.today,
+    since: book.since,
+    months,
+    has: lines((b) => b.has),
+    owe: lines((b) => b.owe),
+    capital: lines((b) => b.capital),
+    hasTotal: list.map((b) => b.hasTotal),
+    oweTotal: list.map((b) => b.oweTotal),
+    capitalTotal: list.map((b) => b.capitalTotal),
+    diff: list.map((b) => b.diff),
+    // Неутверждённая зарплата прошлых месяцев завышает капитал всех следующих, поэтому — с начала учёта.
+    noPay: noPayMonths(
+      book,
+      firmMonths(book)
+        .filter((m) => m < cur)
+        .sort(),
+    ),
+  };
+}
+
+/** Записи строки «Баланса» на конец месяца; `cap0` — всё, что было на начало учёта. */
+export async function firmBalanceRecords(
+  tx: Tx,
+  o: ReportOptions & { month: YearMonth; key: BalanceRecordKey },
+): Promise<StateRecordView[]> {
+  const { book, money, balances } = await balancesOf(tx, o);
+  if (o.month < monthOf(book.since) || o.month > monthOf(o.today)) return [];
+  if (o.key === 'own+' || o.key === 'own-') {
+    const name = o.t(o.key === 'own+' ? 'mar.mv.own_in' : 'mar.mv.own_out');
+    return book.moves
+      .filter((v) => v.kind === o.key && v.date <= lastDayOf(o.month))
+      .map((v) => ({
+        id: v.id,
+        key: o.key,
+        sub: name,
+        title: v.note || name,
+        hint: formatDateRu(v.date),
+        due: null,
+        late: 0,
+        sum: v.sum,
+        target: { kind: 'move', id: v.id },
+      }));
+  }
+  const rows =
+    o.key === 'cap0'
+      ? balances.records(balances.before)
+      : balances.records(o.month).filter((x) => x.key === (o.key === 'bon' ? 'bonus' : o.key));
+  return rows.map((x, n) => recordView(x, n, money.names, o.t));
 }
 
 /* ───────────── «По контрагентам» ───────────── */
@@ -291,7 +570,10 @@ export async function firmContractorSummary(tx: Tx, o: PeriodOptions) {
     work,
     net: work === null ? null : income - work,
     loss: work === null ? 0 : list.filter((x) => x.income - (x.work ?? 0) < 0).length,
-    noPay: noPayMonths(book, profits),
+    noPay: noPayMonths(
+      book,
+      profits.map((p) => p.month),
+    ),
   };
 }
 
@@ -450,6 +732,7 @@ export async function firmPlanReport(tx: Tx, o: PeriodOptions & { canEdit: boole
     rows: book.categories
       .map((c) => ({
         categoryId: c.id,
+        icon: firmIcon(book.categories, `exp:${c.id}`),
         name: c.name,
         hidden: c.hidden,
         plan: sumOf(

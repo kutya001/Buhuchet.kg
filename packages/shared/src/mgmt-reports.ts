@@ -1,4 +1,5 @@
 import {
+  CAPITAL_LINES,
   CASH_GAP_REASONS,
   DEBT_KINDS,
   FIRM_NOTE_MAX,
@@ -11,6 +12,8 @@ import {
   RECUR_IN_MOVES,
   RECUR_NAME_MAX,
   RECUR_OUT_MOVES,
+  STATE_HAS,
+  STATE_OWE,
 } from '@buhuchet/domain';
 import { z } from 'zod';
 import { IsoDate, RecordVersion, Tyiyn, Uuid } from './common';
@@ -27,6 +30,8 @@ const MonthOfYear = z.string().regex(/^(0[1-9]|1[0-2])$/, 'Месяц — 01–1
 const Signed = z.number().int();
 const Count = z.number().int().nonnegative();
 const Limited = Tyiyn.refine((v) => v <= MONEY_AMOUNT_MAX, 'Сумма слишком большая');
+/** Ключ значка вида денег (`firmIcon` домена): `fee`, `own+`, `exp:rent`. */
+const MgmtIcon = z.string();
 const AccountKey = z.union([z.enum(['cash', 'owner']), Uuid]);
 
 /** Что открыть по нажатию на строку; нечего или нельзя — null. */
@@ -36,6 +41,8 @@ export const MgmtTarget = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('move'), id: Uuid }),
   z.object({ kind: z.literal('supplier'), id: Uuid }),
   z.object({ kind: z.literal('recurring'), id: Uuid }),
+  /** Счёт фирмы: «Деньги» отчёта «Что есть и что должны». */
+  z.object({ kind: z.literal('account'), id: AccountKey }),
   z.object({ kind: z.literal('sheet'), month: Month }),
   z.object({ kind: z.literal('person'), id: Uuid }),
   /** «Выдано лишнего» сотруднику за месяц. */
@@ -96,6 +103,7 @@ export const MgmtPlanRow = z.object({
   dir: z.enum(['in', 'out']),
   /** Вид: «Аренда», «Обслуживание». */
   groupKey: z.string(),
+  icon: MgmtIcon,
   group: z.string(),
   title: z.string(),
   note: z.string(),
@@ -131,33 +139,40 @@ export type MgmtEntries = z.infer<typeof MgmtEntries>;
 export const MgmtLateCount = z.object({ late: Count });
 export type MgmtLateCount = z.infer<typeof MgmtLateCount>;
 
+/** Сторона плана: всего, уже прошло, осталось. */
+const MgmtPlanPart = z.object({
+  sum: Tyiyn,
+  fact: Tyiyn,
+  left: Tyiyn,
+  estimated: z.boolean(),
+});
+export type MgmtPlanPart = z.infer<typeof MgmtPlanPart>;
+
 export const MgmtCalendarQuery = z.object({ month: Month.optional() });
 export const MgmtCalendar = z.object({
   today: IsoDate,
   since: IsoDate,
   month: Month,
   canEdit: z.boolean(),
-  year: z.object({
-    in: Tyiyn,
-    out: Tyiyn,
-    months: z.array(
-      z.object({
-        month: Month,
-        /** До начала учёта. */
-        off: z.boolean(),
-        in: Tyiyn,
-        out: Tyiyn,
-        factIn: Tyiyn,
-        factOut: Tyiyn,
-        overdue: Count,
-        end: Signed.nullable(),
-      }),
-    ),
-  }),
+  /** Двенадцать месяцев года. */
+  months: z.array(
+    z.object({
+      month: Month,
+      /** До начала учёта. */
+      off: z.boolean(),
+      in: MgmtPlanPart,
+      out: MgmtPlanPart,
+      factIn: Tyiyn,
+      factOut: Tyiyn,
+      overdue: Count,
+      end: Signed.nullable(),
+    }),
+  ),
   /** Нерабочие дни месяца. */
   daysOff: z.array(IsoDate),
   rows: z.array(MgmtPlanRow),
-  unplanned: z.array(MgmtEntry),
+  /** Деньги, которых в плане не было: значок, вид и счёт. */
+  unplanned: z.array(MgmtEntry.extend({ icon: MgmtIcon, group: z.string() })),
 });
 export type MgmtCalendar = z.infer<typeof MgmtCalendar>;
 
@@ -173,6 +188,7 @@ const PlanFactSide = z.object({
   groups: z.array(
     z.object({
       key: z.string(),
+      icon: MgmtIcon,
       name: z.string(),
       plan: Tyiyn,
       fact: Tyiyn,
@@ -196,6 +212,7 @@ export type MgmtPlanFactList = z.infer<typeof MgmtPlanFactList>;
 export const MgmtRecurringRow = z.object({
   id: Uuid,
   dir: z.enum(FIRM_PLAN_DIRECTIONS),
+  icon: MgmtIcon,
   name: z.string(),
   /** «каждый месяц, 5-го числа». */
   when: z.string(),
@@ -373,7 +390,12 @@ export const MgmtReportInfo = z.object({ today: IsoDate, months: z.array(Month) 
 export type MgmtReportInfo = z.infer<typeof MgmtReportInfo>;
 
 /** Строка по месяцам: название и сумма каждого месяца года. */
-const SeriesLine = z.object({ key: z.string(), name: z.string(), values: z.array(Signed) });
+const SeriesLine = z.object({
+  key: z.string(),
+  icon: MgmtIcon,
+  name: z.string(),
+  values: z.array(Signed),
+});
 export const MgmtProfitReport = z.object({
   months: z.array(Month),
   income: z.array(SeriesLine),
@@ -398,7 +420,47 @@ export const MgmtCashReport = z.object({
   noAccount: z.array(z.object({ count: Count, sum: Signed })),
 });
 export type MgmtCashReport = z.infer<typeof MgmtCashReport>;
-const StateLine = z.object({ key: z.string(), sum: Signed });
+/** «Движение денег» по дням одного месяца: дни — все, суммы — по сегодня. */
+export const MgmtMonthQuery = z.object({ month: Month });
+export const MgmtCashDays = z.object({
+  today: IsoDate,
+  month: Month,
+  days: z.array(
+    z.object({
+      date: IsoDate,
+      kind: z.enum(['work', 'work_sat', 'off', 'holiday']),
+      /** Название праздника или переноса. */
+      name: z.string(),
+    }),
+  ),
+  start: z.array(Signed),
+  end: z.array(Signed),
+  income: z.array(SeriesLine),
+  expenses: z.array(SeriesLine),
+  noAccount: z.object({ count: Count, sum: Signed }),
+});
+export type MgmtCashDays = z.infer<typeof MgmtCashDays>;
+
+/** Запись баланса: строка отчёта, кто или за что, сама запись. Имена сотрудников — только с «Видеть зарплату всех». */
+export const MgmtStateRecord = z.object({
+  id: z.string(),
+  key: z.string(),
+  sub: z.string(),
+  title: z.string(),
+  hint: z.string(),
+  due: IsoDate.nullable(),
+  late: Count,
+  sum: Signed,
+  target: MgmtTarget.nullable(),
+});
+export type MgmtStateRecord = z.infer<typeof MgmtStateRecord>;
+export const MgmtStateList = listPageSchema(MgmtStateRecord);
+export type MgmtStateList = z.infer<typeof MgmtStateList>;
+const StateLine = z.object({
+  key: z.enum([...STATE_HAS, ...STATE_OWE]),
+  icon: MgmtIcon,
+  sum: Signed,
+});
 export const MgmtStateReport = z.object({
   today: IsoDate,
   has: z.array(StateLine),
@@ -406,9 +468,57 @@ export const MgmtStateReport = z.object({
   hasTotal: Signed,
   oweTotal: Signed,
   net: Signed,
-  accounts: z.array(z.object({ key: AccountKey, name: z.string(), sum: Signed })),
+  records: z.array(MgmtStateRecord),
+  /** Внутри счёта: остаток на начало последнего месяца с операциями и за что пришло и ушло. */
+  accounts: z.array(
+    z.object({
+      key: AccountKey,
+      name: z.string(),
+      month: Month,
+      start: Signed,
+      rows: z.array(
+        z.object({
+          group: z.string(),
+          name: z.string(),
+          dir: z.enum(['in', 'out']),
+          sum: Signed,
+          count: Count,
+        }),
+      ),
+    }),
+  ),
+  /** Остаток по проектам: в итог не входит. */
+  projects: z.object({ sum: Tyiyn, items: z.array(MgmtEntry) }),
 });
 export type MgmtStateReport = z.infer<typeof MgmtStateReport>;
+
+const balanceLine = <K extends string>(keys: readonly [K, ...K[]]) =>
+  z.object({ key: z.enum(keys), icon: MgmtIcon, values: z.array(Signed) });
+/** «Баланс»: активы, обязательства и капитал на конец каждого месяца года; идущий месяц — на сегодня. */
+export const MgmtBalanceReport = z.object({
+  today: IsoDate,
+  since: IsoDate,
+  months: z.array(Month),
+  has: z.array(balanceLine(STATE_HAS)),
+  owe: z.array(balanceLine(STATE_OWE)),
+  capital: z.array(balanceLine(CAPITAL_LINES)),
+  hasTotal: z.array(Signed),
+  oweTotal: z.array(Signed),
+  capitalTotal: z.array(Signed),
+  /** Активы минус обязательства и капитал: у верного учёта — 0. */
+  diff: z.array(Signed),
+  /** Месяцы с начала учёта, где зарплата не утверждена: капитал показан больше настоящего. */
+  noPay: z.array(Month),
+});
+export type MgmtBalanceReport = z.infer<typeof MgmtBalanceReport>;
+/** Записи строки «Баланса» на конец месяца; `cap0` — деньги и долги на начало учёта. */
+export const MgmtBalanceRecordsQuery = z.object({
+  month: Month,
+  key: z.enum([...STATE_HAS, ...STATE_OWE, 'cap0', 'own+', 'own-', 'bon']),
+});
+export type MgmtBalanceRecordsQuery = z.infer<typeof MgmtBalanceRecordsQuery>;
+export const MgmtBalanceRecords = z.object({ items: z.array(MgmtStateRecord) });
+export type MgmtBalanceRecords = z.infer<typeof MgmtBalanceRecords>;
 
 /** Год и месяц — отдельно; месяца нет — весь год. */
 export const MgmtPeriodQuery = z.object({ year: Year, month: MonthOfYear.optional() });
@@ -441,6 +551,7 @@ export const MgmtPlanReport = z.object({
   rows: z.array(
     z.object({
       categoryId: Uuid,
+      icon: MgmtIcon,
       name: z.string(),
       hidden: z.boolean(),
       plan: Tyiyn,
@@ -478,16 +589,28 @@ export const MgmtPlanSave = z
 export type MgmtPlanSave = z.input<typeof MgmtPlanSave>;
 
 /** Записи, из которых сложилась цифра: строка отчёта и месяцы. */
-export const MgmtEntriesQuery = z.object({
-  report: z.enum(['profit', 'cash']),
-  side: z.enum(['in', 'out']),
-  key: z.string().min(1).max(60),
-  year: Year,
-  month: MonthOfYear.optional(),
-});
+export const MgmtEntriesQuery = z
+  .object({
+    report: z.enum(['profit', 'cash']),
+    side: z.enum(['in', 'out']).optional(),
+    /** Строка отчёта; нет — всё «Движение денег» за эти дни. */
+    key: z.string().min(1).max(60).optional(),
+    year: Year,
+    month: MonthOfYear.optional(),
+    /** «Движение денег»: один день, день недели (понедельник — 0) или один счёт. */
+    date: IsoDate.optional(),
+    weekday: z.coerce.number().int().min(0).max(6).optional(),
+    account: AccountKey.optional(),
+  })
+  .refine((q) => q.report === 'cash' || (q.side && q.key), 'Не указана строка отчёта')
+  // Без строки ответ — все операции: только за один месяц.
+  .refine((q) => q.key || q.month, 'Не указан месяц')
+  .refine((q) => q.key !== 'tr' || q.side, 'Не указана сторона перевода');
 export type MgmtEntriesQuery = z.infer<typeof MgmtEntriesQuery>;
-export const MgmtTableExportQuery = z.object({
-  report: z.enum(['profit', 'cash', 'state', 'plan']),
-  year: Year,
-  month: MonthOfYear.optional(),
-});
+export const MgmtTableExportQuery = z
+  .object({
+    report: z.enum(['profit', 'cash', 'cash_days', 'state', 'balance', 'plan']),
+    year: Year,
+    month: MonthOfYear.optional(),
+  })
+  .refine((q) => q.report !== 'cash_days' || q.month, 'Не указан месяц');

@@ -38,6 +38,7 @@ import {
   type CategoryListRow,
   type SupplierListRow,
 } from '../money-data';
+import { KindLabel } from '../icons';
 import { extraColumn, NAME_ASC } from '../ops/list-columns';
 import type { MoneyWindows } from '../ops/windows';
 
@@ -303,7 +304,13 @@ export function CategoriesList({ windows }: { windows: MoneyWindows }) {
         type: 'text',
         width: 280,
         text: (c) => c.name,
-        cell: (c) => <span className="font-semibold">{c.name}</span>,
+        cell: (c) => (
+          <span className="font-semibold">
+            <KindLabel icon={c.icon} dir={-1}>
+              {c.name}
+            </KindLabel>
+          </span>
+        ),
       },
       {
         key: 'k',

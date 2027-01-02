@@ -1,4 +1,5 @@
 import {
+  categoryIcon,
   addMonths,
   bishkekDate,
   FIRM_NO_ACCOUNT,
@@ -13,8 +14,12 @@ import {
   firmOpRows,
   firmOpTotals,
   firmReconcileDiff,
+  holidayName,
+  isWorkingDay,
   monthLabel,
   monthOf,
+  productionCalendar,
+  recurWeekday,
   type FirmOpKind,
   type IsoDate,
   type ListQuery,
@@ -27,6 +32,7 @@ import { and, count, eq, inArray, isNull, ne, sql, type SQL } from 'drizzle-orm'
 import type { Tx } from '../../client';
 import { writeHistory } from '../../history';
 import type { ListTexts } from '../../list';
+import { productionCalendarEntries } from '../../platform-dicts/platform-dicts';
 import { createdByMe, replayed, requestBody } from '../../request-key';
 import {
   contractors,
@@ -86,6 +92,7 @@ export interface FirmOpRow {
   date: IsoDate;
   kind: FirmOpKind;
   group: string;
+  icon: string;
   title: string;
   /** Счёт или «откуда → куда». */
   account: string;
@@ -94,11 +101,14 @@ export interface FirmOpRow {
   target: { kind: LedgerKind; id: string | null; contractorId: string | null };
 }
 
+const opIcon = (x: LedgerRow) =>
+  x.group.startsWith('exp:') ? categoryIcon({ code: x.categoryCode, name: x.groupName }) : x.group;
 export const firmOpOut = (x: LedgerRow): FirmOpRow => ({
   id: x.id,
   date: x.date,
   kind: firmOpKind(x),
   group: x.groupName,
+  icon: opIcon(x),
   title: x.title,
   // В окне счёта видна и половина перевода «пришло»: направление всё равно «откуда → куда».
   account:
@@ -207,13 +217,21 @@ export async function firmOpList(
     to?: IsoDate;
     /** «Движение денег»: без переводов между своими счетами и без оплат, у которых счёт не указан. */
     flowOnly?: boolean;
+    /** Подвкладка «Операций»: приходы, расходы или переводы. */
+    kind?: FirmOpKind;
   },
 ) {
   const { t } = o;
   const all = firmOpRows(await ledger(tx, o));
-  const rows = o.flowOnly
-    ? all.filter((x) => x.group !== 'tr' && x.account !== FIRM_NO_ACCOUNT)
-    : all;
+  const rows = all.filter(
+    (x) =>
+      (!o.flowOnly || (x.group !== 'tr' && x.account !== FIRM_NO_ACCOUNT)) &&
+      (!o.kind || firmOpKind(x) === o.kind),
+  );
+  // «Движение денег»: день недели и рабочий он или нет — по производственному календарю (Ц1).
+  const calendar = o.flowOnly ? productionCalendar(await productionCalendarEntries(tx)) : null;
+  const dayKind = (d: IsoDate) =>
+    !calendar || isWorkingDay(calendar, d) ? 'work' : holidayName(calendar, d) ? 'holiday' : 'off';
   const expenses = new Map(
     (
       await firmExpenseFacts(tx, {
@@ -270,6 +288,22 @@ export async function firmOpList(
       label: 'ma.op.col.at',
       val: (x) => bishkekDate(new Date(x.createdAt)),
     },
+    ...(calendar
+      ? ([
+          {
+            key: 'wd',
+            type: 'enum',
+            label: 'mar.day.weekday',
+            val: (x) => t(`mar.day.wd.${recurWeekday(x.date)}`),
+          },
+          {
+            key: 'wk',
+            type: 'enum',
+            label: 'mar.day.kind',
+            val: (x) => t(`mar.day.kind.${dayKind(x.date)}`),
+          },
+        ] satisfies ComputedColumn<OpExtraRow>[])
+      : []),
     ...(await sharedExtras(tx, rows, o)),
   ];
   const list = computedList<OpExtraRow>(
@@ -294,9 +328,24 @@ export async function firmOpList(
   return {
     list,
     out: (x: OpExtraRow) => ({ ...firmOpOut(x), extra: extraOf(x, extra) }),
-    stats: async (query: Pick<ListQuery, 'filters' | 'search'>) =>
-      firmOpTotals(await list.filtered(tx, query)),
+    stats: async (query: Pick<ListQuery, 'filters' | 'search'>) => {
+      const found = await list.filtered(tx, query);
+      return {
+        ...firmOpTotals(found),
+        groups: o.kind && o.kind !== 'tr' ? topGroups(found) : [],
+      };
+    },
   };
+}
+
+/** До трёх самых больших «За что» — карточки подвкладок «Приходы» и «Расходы» (Х3). */
+function topGroups(rows: readonly LedgerRow[]) {
+  const groups = new Map<string, { name: string; icon: string; sum: Tyiyn }>();
+  for (const x of rows) {
+    const g = groups.get(x.group) ?? { name: x.groupName, icon: opIcon(x), sum: 0 };
+    groups.set(x.group, { ...g, sum: g.sum + Math.abs(x.sum) });
+  }
+  return [...groups.values()].sort((a, b) => b.sum - a.sum).slice(0, 3);
 }
 
 /* ───────────── Деньги клиентов ───────────── */

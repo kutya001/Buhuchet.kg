@@ -7,6 +7,7 @@ import { useState, type ReactNode } from 'react';
 import { useT } from '../../l10n/provider';
 import { useShell } from '../../shell/context';
 import { tabHref } from '../../shell/modules';
+import { KindLabel, type MoneyDir } from '../icons';
 import { BAR_IN, BAR_OUT, monthName, monthTitle, whole } from '../look';
 
 /** Формула карточками: было + пришло − ушло = стало (прототип `maFx`). */
@@ -57,6 +58,8 @@ export function Formula({ parts }: { parts: readonly FormulaPart[] }) {
 
 export interface ShareRow {
   key: string;
+  /** Значок вида денег (Х4). */
+  icon: string;
   name: string;
   sum: number;
 }
@@ -89,7 +92,9 @@ export function Shares({
           className="grid cursor-pointer grid-cols-[minmax(0,1.3fr)_minmax(40px,1fr)_88px_40px] items-center gap-2.5 rounded-md border-0 bg-transparent px-1 py-1.5 text-left text-[13.5px] text-ink hover:bg-row-hover max-md:min-h-10 max-md:grid-cols-[minmax(0,1fr)_auto_36px]"
           onClick={() => onOpen(x)}
         >
-          <span>{x.name}</span>
+          <KindLabel icon={x.icon} dir={dir === 'in' ? 1 : -1} wrap>
+            {x.name}
+          </KindLabel>
           <span className="block h-2 overflow-hidden rounded bg-pane-alt max-md:col-span-full max-md:row-start-2">
             <i
               className={`block h-full rounded ${dir === 'in' ? BAR_IN : BAR_OUT}`}
@@ -107,6 +112,9 @@ export function Shares({
 export interface MonthLine {
   key: string;
   name: string;
+  /** Значок вида денег; у итоговых строк его нет. */
+  icon?: string;
+  dir?: MoneyDir;
   values: readonly number[];
   /** Итоговая строка: «Доходы», «Прибыль» — видна и в «Только итоги». */
   total?: boolean;
@@ -121,19 +129,27 @@ let fullShown = false;
 export function MonthTable({
   months,
   lines,
+  title,
+  fullLabel,
+  sums = true,
 }: {
   months: readonly YearMonth[];
   lines: readonly MonthLine[];
+  /** Заголовок вместо «По месяцам» и подпись кнопки вместо «Показать по статьям» — у «Баланса». */
+  title?: string;
+  fullLabel?: string;
+  /** Столбец «Всего»: остатки «Баланса» не складываются. */
+  sums?: boolean;
 }) {
   const t = useT();
   const [full, setFull] = useState(fullShown);
   const cell = (v: number) => (v ? whole(v) : '—');
-  const many = months.length > 1;
+  const many = sums && months.length > 1;
   const num = 'px-2 py-[7px] text-right whitespace-nowrap tabular-nums';
   return (
     <div data-month-table="">
       <Box
-        title={t('mar.rep.by_month')}
+        title={title ?? t('mar.rep.by_month')}
         actions={
           <button
             type="button"
@@ -144,7 +160,7 @@ export function MonthTable({
               setFull(!full);
             }}
           >
-            {t(full ? 'mar.rep.totals_only' : 'mar.rep.by_lines')}
+            {full ? t('mar.rep.totals_only') : (fullLabel ?? t('mar.rep.by_lines'))}
           </button>
         }
       >
@@ -152,7 +168,7 @@ export function MonthTable({
           className="overflow-x-auto"
           tabIndex={0}
           role="region"
-          aria-label={t('mar.rep.by_month')}
+          aria-label={title ?? t('mar.rep.by_month')}
         >
           <table className="w-full border-collapse text-[13px]">
             <thead>
@@ -183,7 +199,13 @@ export function MonthTable({
                       scope="row"
                       className="min-w-[170px] px-2 py-[7px] text-left font-[inherit]"
                     >
-                      {r.name}
+                      {r.icon ? (
+                        <KindLabel icon={r.icon} dir={r.dir ?? 0} wrap>
+                          {r.name}
+                        </KindLabel>
+                      ) : (
+                        r.name
+                      )}
                     </th>
                     {r.values.map((v, i) => (
                       <td
@@ -244,7 +266,7 @@ export function NoPayNote({
   text,
 }: {
   months: readonly YearMonth[];
-  text: 'mar.rep.no_pay_prof' | 'mar.rep.no_pay_cp';
+  text: 'mar.rep.no_pay_prof' | 'mar.rep.no_pay_cp' | 'mar.rep.no_pay_bal';
 }) {
   const t = useT();
   const router = useRouter();

@@ -183,6 +183,49 @@ test.describe('«Учёт»: деньги фирмы', () => {
     expect(await mainOf(page.request)).toMatchObject({ money: som(100_000) });
   });
 
+  test('«Операции»: подвкладки показывают своё, «+ Добавить» на «Переводах» сразу открывает перевод', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await firm(page, baseURL, 50_000);
+    const form = await read<{ categories: { id: string }[] }>(page.request, '/api/mgmt/money/form');
+    await post(page.request, origin, '/api/mgmt/money/expenses', {
+      amount: som(900),
+      categoryId: form.categories[0]!.id,
+      month: today().slice(0, 7),
+      note: 'Подвкладка расход',
+      pay: { account: 'cash', date: today() },
+    });
+    await page.goto('/app/ma/ops');
+    await expect(opRow(page, isMobile, 'Подвкладка расход')).toBeVisible();
+    const subs = page.getByRole('group', { name: 'Операции' });
+    await subs.getByRole('button', { name: 'Приходы' }).click();
+    await expect(opRow(page, isMobile, 'Подвкладка расход')).toHaveCount(0);
+    await subs.getByRole('button', { name: 'Расходы' }).click();
+    await expect(opRow(page, isMobile, 'Подвкладка расход')).toBeVisible();
+    await subs.getByRole('button', { name: 'Переводы' }).click();
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: /Перевод/ })).toBeVisible();
+  });
+
+  test('«Разложить по месяцам»: пояснение считает деньги и прибыль, в карточке — «В прибыли»', async ({
+    page,
+    baseURL,
+  }) => {
+    await firm(page, baseURL, 50_000);
+    await page.goto('/app/ma/ops');
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="exp"]').click();
+    const win = await dialogOf(page, 'Расход');
+    const note = win.locator('[data-ma-spread-note]');
+    await expect(note).toContainText('Заплатили сразу за несколько месяцев');
+    await field(win, 'sum').fill('30000');
+    await field(win, 'spread').selectOption('3');
+    await expect(note).toContainText('30 000 сом уйдёт со счёта сразу');
+    await expect(note).toContainText('по 10 000 сом в каждом из 3 месяцев');
+  });
+
   test('(П3) счёт поставщика «ещё не оплачен» просрочен и стоит долгом; оплата части — «Оплачен частично», в следующем окне — остаток', async ({
     page,
     baseURL,

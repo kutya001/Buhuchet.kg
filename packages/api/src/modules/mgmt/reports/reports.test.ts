@@ -4,7 +4,10 @@ import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/tes
 import {
   ApiError,
   ListValues,
+  MgmtBalanceRecords,
+  MgmtBalanceReport,
   MgmtCalendar,
+  MgmtCashDays,
   MgmtCashReport,
   MgmtContractorList,
   MgmtContractorSummary,
@@ -20,6 +23,7 @@ import {
   MgmtRecurringList,
   MgmtRecurringSaved,
   MgmtReportInfo,
+  MgmtStateList,
   MgmtStateReport,
 } from '@buhuchet/shared';
 import { and, eq } from 'drizzle-orm';
@@ -239,7 +243,35 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
   it('«Что есть и что должны» и «Долги» берут одни и те же суммы', async () => {
     const state = await get(viewer, '/reports/state', MgmtStateReport);
     const debts = await get(viewer, '/debts/summary', MgmtDebtSummary);
-    expect(state.accounts.find((a) => a.key === 'cash')?.sum).toBe(som(40_000));
+    expect(state.records.filter((x) => x.key === 'money')).toMatchObject([
+      { sub: 'Наличные', sum: som(40_000), target: { kind: 'account', id: 'cash' } },
+    ]);
+    // Внутри счёта: последний месяц с операциями, остаток на его начало и за что ушло.
+    expect(state.accounts.find((a) => a.key === 'cash')).toMatchObject({
+      month: '2026-09',
+      start: som(50_000),
+      rows: [{ group: `exp:${cat}`, name: 'Аренда', dir: 'out', sum: -som(10_000), count: 1 }],
+    });
+    // «Все записи»: те же записи одной таблицей, с фильтром и сортировкой.
+    const all = await get(viewer, '/reports/state/records?sort=sum.asc&size=100', MgmtStateList);
+    expect(all.total).toBe(state.records.length);
+    expect(all.items.map((x) => x.sum)).toEqual(
+      state.records.map((x) => x.sum).sort((a, b) => a - b),
+    );
+    const sides = await get(viewer, '/reports/state/records/values?col=side', ListValues);
+    expect(JSON.stringify(sides)).toContain('Должны');
+    const sub = await get(
+      viewer,
+      `/reports/state/records?size=100&q=${encodeURIComponent('Бизнес-центр')}&in=sub`,
+      MgmtStateList,
+    );
+    expect(sub.items.map((x) => x.key)).toEqual(['sup']);
+    const inside = await get(
+      viewer,
+      `/reports/entries?report=cash&side=out&key=${encodeURIComponent(`exp:${cat}`)}&year=2026&month=09&account=cash`,
+      MgmtEntries,
+    );
+    expect(inside.items.map((x) => x.sum)).toEqual([-som(10_000)]);
     expect(debts.in.sum).toBe(som(12_000));
     expect(debts.out).toMatchObject({ sum: som(20_000), overdue: som(20_000), people: 1 });
     expect(state.net).toBe(som(40_000) + debts.in.sum - debts.out.sum);
@@ -267,6 +299,78 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
     const kinds = await get(viewer, '/debts/values?side=in&col=kind', ListValues);
     expect(JSON.stringify(kinds)).toContain('Разовые услуги');
     expect(await refused(await call('GET', '/debts?sort=secret.asc', viewer), 400)).toBeTruthy();
+  });
+
+  it('«Баланс»: стороны равны в каждом месяце, строки раскрываются до записей', async () => {
+    const b = await get(viewer, '/reports/balance?year=2026', MgmtBalanceReport);
+    expect(b.months).toEqual(['2026-09', '2026-10']);
+    expect(b.diff).toEqual([0, 0]);
+    // На начало учёта — 50 000 в кассе; прибыль сентября — минус 18 000.
+    const line = (key: string) => b.capital.find((x) => x.key === key)!.values;
+    expect(line('cap0')).toEqual([som(50_000), som(50_000)]);
+    expect(line('net')[0]).toBe(-som(18_000));
+    expect(line('was')).toEqual([0, -som(18_000)]);
+    const records = (month: string, key: string, cookie = viewer) =>
+      get(
+        cookie,
+        `/reports/balance/records?month=${month}&key=${encodeURIComponent(key)}`,
+        MgmtBalanceRecords,
+      );
+    expect((await records('2026-09', 'sup')).items).toMatchObject([
+      { title: 'ОсОО «Бизнес-центр»', sub: 'Аренда', sum: som(20_000), late: 0 },
+    ]);
+    expect((await records('2026-10', 'sup')).items[0]!.late).toBeGreaterThan(0);
+    expect((await records('2026-10', 'cap0')).items).toMatchObject([
+      { key: 'money', sum: som(50_000) },
+    ]);
+    // Месяца ещё не было в учёте или он впереди — записей нет; неизвестная строка — отказ.
+    expect((await records('2026-08', 'money')).items).toEqual([]);
+    expect((await records('2026-11', 'money')).items).toEqual([]);
+    expect(
+      await refused(
+        await call('GET', '/reports/balance/records?month=2026-10&key=net', viewer),
+        400,
+      ),
+    ).toBeTruthy();
+    // Чужая организация: ни одной строки фирмы А.
+    const other = await get(ownerB, '/reports/balance?year=2026', MgmtBalanceReport);
+    expect([...other.hasTotal, ...other.oweTotal, ...other.capitalTotal].every((x) => !x)).toBe(
+      true,
+    );
+    expect((await records('2026-10', 'sup', ownerB)).items).toEqual([]);
+    expect((await records('2026-10', 'cap0', ownerB)).items).toEqual([]);
+  });
+
+  it('«Движение денег» по дням: тот же месяц по дням, без будущих дней, выходные — по календарю', async () => {
+    const d = await get(viewer, '/reports/cash/days?month=2026-09', MgmtCashDays);
+    expect(d.days).toHaveLength(30);
+    expect(d.end).toHaveLength(30);
+    expect([d.start[0], d.end.at(-1)]).toEqual([som(50_000), som(40_000)]);
+    const rentLine = d.expenses.find((x) => x.key === `exp:${cat}`)!;
+    expect(rentLine.values[14]).toBe(som(10_000));
+    // 12 сентября 2026 — суббота.
+    expect(d.days[11]).toMatchObject({ date: '2026-09-12', kind: 'off' });
+    expect(d.days[10]!.kind).toBe('work');
+    const now = await get(viewer, '/reports/cash/days?month=2026-10', MgmtCashDays);
+    expect([now.days.length, now.end.length]).toEqual([31, 18]);
+    const ahead = await get(viewer, '/reports/cash/days?month=2026-11', MgmtCashDays);
+    expect(ahead.end).toEqual([]);
+
+    const all = (q: string) =>
+      get(viewer, `/reports/entries?report=cash&year=2026&${q}`, MgmtEntries);
+    expect((await all('month=09&date=2026-09-15')).items.map((x) => x.sum)).toEqual([-som(10_000)]);
+    expect((await all('month=09&date=2026-09-16')).items).toEqual([]);
+    // 15 сентября 2026 — вторник.
+    expect((await all('month=09&weekday=1')).items).toHaveLength(1);
+    expect((await all('month=09&weekday=2')).items).toEqual([]);
+    for (const bad of ['report=cash&year=2026', 'report=profit&year=2026&month=09'])
+      expect(await refused(await call('GET', `/reports/entries?${bad}`, viewer), 400)).toBeTruthy();
+    expect(
+      await refused(await call('GET', '/reports/export?report=cash_days&year=2026', viewer), 400),
+    ).toBeTruthy();
+    const file = await call('GET', '/reports/export?report=cash_days&year=2026&month=09', viewer);
+    const text = Object.values(unzipTexts(new Uint8Array(await file.arrayBuffer()))).join('');
+    expect(text).toContain('12.09.2026, Сб, выходной');
   });
 
   it('«По контрагентам»: стоимость работы — только с «Видеть зарплату всех»', async () => {

@@ -367,6 +367,17 @@ const SCREENS_WITH_PLATES: ReadonlySet<string> = new Set<string>([
   'tg/log',
   // «Журнал запросов» Витрины данных (прототип v155 `renderDmLog`).
   'dm/log',
+  // «Учёт»: списки «Операций», «Зарплаты», «Долги» и «Закрытие месяца» (прототип v229, правило Х5).
+  'ma/ops',
+  'ma/ops-in',
+  'ma/ops-out',
+  'ma/ops-tr',
+  'ma/pay-docs',
+  'ma/pay-pays',
+  'ma/pay-time',
+  'ma/pay-ppl',
+  'ma/debt',
+  'ma/close',
 ]);
 
 const TASK_TABS: readonly TaskTab[] = ['mine', 'byme', 'all', 'overdue'];

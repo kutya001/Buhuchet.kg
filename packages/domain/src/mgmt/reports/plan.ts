@@ -513,13 +513,29 @@ export function unplannedRows(book: FirmBook): BookLedgerRow[] {
   });
 }
 
+/** Сторона плана: всего, уже прошло, осталось (прототип `maLR`). */
+export interface PlanPart {
+  sum: Tyiyn;
+  fact: Tyiyn;
+  left: Tyiyn;
+  /** Среди того, что осталось, есть примерные суммы. */
+  estimated: boolean;
+}
+const planPart = (rows: readonly PlanRow[], dir: 1 | -1): PlanPart => ({
+  sum: planSum(rows, dir, 'sum'),
+  fact: planSum(rows, dir, 'fact'),
+  left: planSum(rows, dir, 'left'),
+  estimated: rows.some((x) => x.dir === dir && x.estimated && planPending(x)),
+});
+
 /** Месяц на листе «Год» (прототип `maYearCal`). */
 export interface PlanMonth {
   month: YearMonth;
   /** До начала учёта. */
   off: boolean;
-  in: Tyiyn;
-  out: Tyiyn;
+  in: PlanPart;
+  out: PlanPart;
+  /** Сколько прошло по счетам: в плане было или нет. */
   factIn: Tyiyn;
   factOut: Tyiyn;
   overdue: number;
@@ -542,8 +558,8 @@ export function planYear(
       return {
         month,
         off: month < monthOf(book.since),
-        in: planSum(own, 1, 'sum'),
-        out: planSum(own, -1, 'sum'),
+        in: planPart(own, 1),
+        out: planPart(own, -1),
         factIn: sumOf(
           went.filter((x) => x.sum > 0),
           (x) => x.sum,

@@ -357,6 +357,21 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
     );
     const ops = await ok(await call('GET', '/ops?size=all', viewer), (x) => FirmOpList.parse(x));
     const mine = ops.items.filter((o) => o.target.id === moved);
+    // Подвкладки: «Переводы» — только переводы, «Расходы» — с самыми большими статьями; «Приходы» без переводов.
+    const part = async (kind: string) =>
+      ok(await call('GET', `/ops?size=all&kind=${kind}`, viewer), (x) => FirmOpList.parse(x));
+    const [came, went, trs] = [await part('in'), await part('out'), await part('tr')];
+    expect(came.total + went.total + trs.total).toBe(ops.total);
+    expect(trs.items.every((o) => o.icon === 'tr')).toBe(true);
+    expect(trs.stats.moved).toBe(som(700));
+    expect(came.items.every((o) => o.sum > 0 && o.icon !== 'tr')).toBe(true);
+    expect(went.items.every((o) => o.sum < 0 && o.icon !== 'tr')).toBe(true);
+    expect(went.stats.groups.length).toBeGreaterThan(0);
+    expect(went.stats.groups.length).toBeLessThanOrEqual(3);
+    expect(went.stats.groups.map((g) => g.sum)).toEqual(
+      went.stats.groups.map((g) => g.sum).sort((a, b) => b - a),
+    );
+    expect((await call('GET', '/ops?kind=other', viewer)).status).toBe(400);
     expect(mine.map((o) => o.account).sort()).toEqual(
       ['У владельца', 'У владельца → Наличные'].sort(),
     );
@@ -525,6 +540,9 @@ describe.skipIf(!databaseAvailable())('«Учёт» — деньги фирмы:
       (await ok(await call('GET', '/categories?size=all', owner), (x) => FirmCategoryList.parse(x)))
         .items;
     const made = (await list()).find((x) => x.id === id)!;
+    // Значок: у готовой статьи — свой, у статьи фирмы кода нет.
+    expect(made.icon).toBe('exp:');
+    expect((await list()).find((x) => x.name === 'Аренда')!.icon).toBe('exp:rent');
     await ok(
       await call('PUT', `/categories/${id}`, editor, { version: made.version, hidden: true }),
       (x) => FirmSaved.parse(x),
