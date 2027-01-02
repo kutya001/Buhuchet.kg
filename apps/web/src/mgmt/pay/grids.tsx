@@ -244,20 +244,22 @@ const isOnly = (f: Filters, key: string, values: string[]) => {
   const x = f[key];
   return x?.type === 'enum' && x.vals.join() === values.join();
 };
+/** Выбор помнится до перезагрузки страницы, у каждой таблицы свой (прототип `S.maDocV`, `S.maTabV`). */
+const docView = { docs: false, time: false };
 /** «По документам» / «По сотрудникам» над таблицами «Начисление» и «Табель» (С2, С3). */
-function useDocView() {
+function useDocView(tab: keyof typeof docView) {
   const t = useT();
-  const [people, setPeople] = useState(false);
+  const [people, setPeople] = useState(docView[tab]);
   const node = (
     <div>
       <Segments
-        label={t('pay.w.outs_view')}
+        label={t('pay.w.doc_view')}
         value={people ? 'people' : 'docs'}
         options={[
           { value: 'docs', label: t('pay.w.by_docs') },
           { value: 'people', label: t('pay.w.by_persons') },
         ]}
-        onChange={(v) => setPeople(v === 'people')}
+        onChange={(v) => setPeople((docView[tab] = v === 'people'))}
       />
     </div>
   );
@@ -318,7 +320,7 @@ export function DocsTab({ options }: { options: PayOptions }) {
   const win = usePayWin();
   const create = usePayCreate();
   const actions = useSheetActions();
-  const { people, above } = useDocView();
+  const { people, above } = useDocView('docs');
   const how = (r: Row) =>
     win.open({
       w: 'how',
@@ -594,7 +596,7 @@ export function TimeTab({ options }: { options: PayOptions }) {
   const exporter = useListExport(() => payRequest('get', `/timesheets/${exported.current}/export`));
   const now = options.months[0]?.month;
   const sub = now ? monthText(now) : '';
-  const { people, above } = useDocView();
+  const { people, above } = useDocView('time');
   const cols = people ? TIME_PEOPLE : TIME;
   const open = (r: Row) => win.open({ w: 'time', month: monthOf(r) });
   return (

@@ -1,9 +1,15 @@
 'use client';
 
-import { formatDateRu, pluralForm, bishkekDate, type UiTextKey } from '@buhuchet/domain';
+import {
+  bishkekDate,
+  formatDateRu,
+  PAST_REPORTS_STEP,
+  pluralForm,
+  type UiTextKey,
+} from '@buhuchet/domain';
 import {
   PAST_REPORTS_REASON_MAX,
-  PastReports,
+  type PastReports,
   ReportBulkResult,
   type PastReportRow,
 } from '@buhuchet/shared';
@@ -22,10 +28,11 @@ import {
 } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState } from 'react';
-import { api, apiFailure, callApi } from '../api-client';
+import { api, callApi } from '../api-client';
 import { InfoTip } from '../kpi/kpi-table';
 import { useErrorText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
+import { pastReportsQuery } from './reports-data';
 import { pastMonths, pastShown, startMonths } from './past-model';
 import {
   closePastReports,
@@ -57,11 +64,7 @@ function PastReportsWindow({ request }: { request: PastReportsRequest }) {
   const t = useT();
   const query = useQuery({
     queryKey: ['reports', 'past', request.n],
-    queryFn: async () => {
-      const res = await api.api.reports.past.$get();
-      if (!res.ok) throw await apiFailure(res);
-      return PastReports.parse(await res.json());
-    },
+    queryFn: pastReportsQuery.queryFn,
     staleTime: Infinity,
     gcTime: 0,
   });
@@ -105,10 +108,13 @@ function PastForm({ request, data }: { request: PastReportsRequest; data: PastRe
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const source = undo ? data.undo : data.close;
-  const shut = undo ? data.undoShut : data.closeShut;
-  const rest = undo ? data.undoRest : data.closeRest;
-  const rows = pastShown(source, { ids: request.ids, months, query });
+  // «Отменить» в сообщении и карточке — только названные отчёты: чисел всей организации в окне нет.
+  const ids = request.ids;
+  const list = undo ? data.undo : data.close;
+  const source = ids ? list.filter((r) => ids.includes(r.id)) : list;
+  const shut = ids ? 0 : undo ? data.undoShut : data.closeShut;
+  const rest = ids ? 0 : undo ? data.undoRest : data.closeRest;
+  const rows = pastShown(source, { ids, months, query });
   const picked = rows.filter((r) => !off.has(r.id));
   const shown = all ? rows : rows.slice(0, FIRST_ROWS);
   const money = undo ? 0 : picked.filter((r) => r.pay && r.received).length;
@@ -132,18 +138,27 @@ function PastForm({ request, data }: { request: PastReportsRequest; data: PastRe
       return void document.getElementById(`${id}-why`)?.focus();
     }
     setBusy(true);
-    const json = {
-      reason: why.trim(),
-      items: picked.map((r) => ({ id: r.id, version: r.version })),
-    };
+    const items = picked.map((r) => ({ id: r.id, version: r.version }));
     const path = api.api.reports.past;
-    const result = await callApi(() =>
-      undo ? path.undo.$post({ json }) : path.close.$post({ json }),
-    );
+    let done = 0;
+    let skipped = 0;
+    for (let i = 0; i < items.length; i += PAST_REPORTS_STEP) {
+      const json = { reason: why.trim(), items: items.slice(i, i + PAST_REPORTS_STEP) };
+      const result = await callApi(() =>
+        undo ? path.undo.$post({ json }) : path.close.$post({ json }),
+      );
+      if (!result.ok) {
+        setBusy(false);
+        // Прежние части уже записаны: список окна обновляется, остальное можно повторить.
+        if (i) refresh();
+        return void toast(errorText(result.error), { bad: true });
+      }
+      const part = ReportBulkResult.parse(result.data);
+      done += part.done;
+      skipped += part.skipped;
+    }
     setBusy(false);
-    if (!result.ok) return void toast(errorText(result.error), { bad: true });
-    const { done, skipped } = ReportBulkResult.parse(result.data);
-    const ids = picked.map((r) => r.id);
+    const pickedIds = picked.map((r) => r.id);
     closePastReports();
     refresh();
     const text = t(undo ? 'report.past.undone' : 'report.past.closed', {
@@ -155,7 +170,7 @@ function PastForm({ request, data }: { request: PastReportsRequest; data: PastRe
         ? {
             action: {
               label: t('report.past.undo_back'),
-              run: () => openPastReports({ undo: true, ids }),
+              run: () => openPastReports({ undo: true, ids: pickedIds }),
             },
           }
         : {}),

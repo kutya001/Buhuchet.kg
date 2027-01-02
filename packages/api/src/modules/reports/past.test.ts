@@ -156,6 +156,14 @@ describe.skipIf(!databaseAvailable())('«Закрыть прошлые отчё�
     });
     expect(await ok(foreign)).toEqual({ done: 0, skipped: 1 });
     expect((await row(ids.both!)).status).toBe('in_progress');
+    await closeOne(ids.sub!);
+    const shut = { id: ids.sub!, version: (await row(ids.sub!)).version };
+    const undo = { reason: WHY, items: [shut] };
+    expect(await ok(await call('POST', '/api/reports/past/undo', ownerB, undo))).toEqual({
+      done: 0,
+      skipped: 1,
+    });
+    expect((await row(ids.sub!)).status).toBe('submitted');
     // Кнопка — только у владельца.
     const counts = async (cookie: string) =>
       ReportTabCounts.parse(await ok(await call('GET', '/api/reports/tab-counts', cookie)));
@@ -269,6 +277,36 @@ describe.skipIf(!databaseAvailable())('«Закрыть прошлые отчё�
     const undo = (await past()).undo;
     await act('undo', undo);
     expect(await row(ids.both!)).toMatchObject({ amount: 70_000, paid: 0, closedPaid: 0 });
+  });
+
+  it('уточнённый отчёт: «без операции» переходит и не превышает «Оплачено», когда оплату снимают', async () => {
+    await closeOne(ids.part!);
+    const old = await row(ids.part!);
+    const made = await call('POST', `/api/reports/${ids.part}/revision`, owner, {
+      version: old.version,
+    });
+    expect(made.status, await made.clone().text()).toBeLessThan(300);
+    const [next] = await f.t.admin.db
+      .select()
+      .from(schema.reports)
+      .where(and(eq(schema.reports.orgId, f.a.orgId), eq(schema.reports.revision, 1)));
+    expect(next).toMatchObject({ paid: 50_000, closedPaid: 30_000, closedPay: false });
+    await f.t.admin.db
+      .update(schema.reports)
+      .set({ paid: 10_000 })
+      .where(eq(schema.reports.id, next!.id));
+    expect(await row(next!.id)).toMatchObject({ paid: 10_000, closedPaid: 10_000 });
+  });
+
+  it('обычную отмену оплаты закрытый отчёт не даёт; в ответе карточки нет служебных полей', async () => {
+    await closeOne(ids.part!);
+    const res = await call('POST', `/api/reports/${ids.part}/payments/rollback`, owner, {
+      version: (await row(ids.part!)).version,
+      reason: 'x',
+    });
+    expect(ApiError.parse(await res.json()).error.code).toBe('payment_closed');
+    const body = (await ok(await call('GET', `/api/reports/${ids.part}`, owner))) as object;
+    expect(body).not.toHaveProperty('closedPaid');
   });
 
   it('отмена при выключенном «В работе» возвращает «К сдаче»', async () => {

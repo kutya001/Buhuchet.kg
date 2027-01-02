@@ -78,7 +78,9 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await expect(pre).toContainText('Что вы получите');
     await pre.locator('[data-ma-pre-on]').click();
     const on = await dialogOf(page, 'Управленческий учёт включён');
-    await on.getByRole('button', { name: /Настроить по шагам/ }).click();
+    // Нажатие на шаг открывает настройку на нём (С5); начинаем с первого.
+    await expect(on.locator('button[data-ma-step]')).toHaveCount(7);
+    await on.locator('button[data-ma-step]').first().click();
 
     const step = (name: string) => page.getByRole('dialog', { name });
     const next = async (name: string) => {

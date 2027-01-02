@@ -227,7 +227,7 @@ const payStatusOf = (r: Picked['r'], paid = Number(r.paid), closedPay = r.closed
     closedPay,
   });
 
-/** Записать историю пачками: в одном действии до `PAST_REPORTS_MAX` отчётов. */
+/** Записать историю пачками: в одном действии до `PAST_REPORTS_STEP` отчётов. */
 async function writeAll(tx: Tx, statuses: StatusChange[], history: HistoryEntry[]): Promise<void> {
   for (let i = 0; i < statuses.length; i += 500)
     await writeStatusChange(tx, ...statuses.slice(i, i + 500));

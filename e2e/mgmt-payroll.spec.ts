@@ -245,6 +245,15 @@ test('(доработки 01.01.2027, П6, И4, К6, Л6) премия и таб
   await expect(cell).toHaveText('БС');
   await expect(table.locator('[data-pay-days]').first()).toHaveText(String(before.days - 1));
 
+  // «Табель» → «По сотрудникам» (С3): строка человека открывает табель своего месяца.
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Табель');
+  await page.getByRole('button', { name: 'По сотрудникам' }).click();
+  const people = page.locator('[data-pay-grid]');
+  await expect(people.getByText('Табелева Жанара')).toHaveCount(2);
+  await people.getByText('Табелева Жанара').nth(1).click();
+  await expect(table.locator('[data-pay-days]').first()).toHaveText(String(before.days - 1));
+
   const made = await send('post', '/api/mgmt/pay/sheets', {});
   const sheet = await read<{ rows: { gross: number; lines: { k: string; sum: number }[] }[] }>(
     `/api/mgmt/pay/sheets/${made.id}`,

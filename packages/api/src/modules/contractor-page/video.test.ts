@@ -93,6 +93,7 @@ describe.skipIf(!databaseAvailable())('Страница контрагента: 
           cover: 'none',
           description: 'Как пользоваться страницей',
           module: null,
+          tab: null,
           article: null,
           ord: 1,
           audience: 'client',

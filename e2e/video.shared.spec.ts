@@ -26,6 +26,7 @@ const fields = (title: string, patch: Record<string, unknown> = {}) => ({
   cover: 'none',
   description: 'Пошагово: как добавить контрагента',
   module: 'cps',
+  tab: null,
   article: null,
   ord: 1,
   audience: 'all',
@@ -756,6 +757,44 @@ test.describe('Видео платформы (прототип v79)', () => {
       await expect(row).toContainText('Опубликовано');
     } finally {
       await removeVideo(page.request, origin, id);
+    }
+  });
+
+  test('(версия 229, Ф7) «Вкладка» в форме видео: список — по модулю, у модуля без вкладок поля нет, выбранное сохраняется; сменили модуль — вкладка сброшена', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = new URL(baseURL!).origin;
+    await platformAdmin(page.request, origin);
+    const title = `Вкладка ${uniqueLogin('e2e')}`;
+    const video = await createVideo(page.request, origin, title, { module: 'ma', tab: 'pay' });
+    try {
+      await page.goto('/app/kbadm/video');
+      await search(page, isMobile, title);
+      const row = page.locator('[data-grid] [data-id]').filter({ hasText: title });
+      await expect(row).toHaveCount(1);
+      await row.locator('[data-row-menu]').click();
+      await page
+        .getByRole('menu', { name: 'Действия' })
+        .getByRole('menuitem', { name: 'Изменить' })
+        .click();
+      const form = page.getByRole('dialog');
+      await stillElement(form);
+      const tab = form.getByLabel('Вкладка');
+      await expect(tab).toHaveValue('pay');
+      await form.getByLabel('Модуль').selectOption('home');
+      await expect(tab).toHaveValue('');
+      await form.getByLabel('Модуль').selectOption('ma');
+      await tab.selectOption('on');
+      await form.getByRole('button', { name: 'Сохранить' }).click();
+      await expect(form).toBeHidden();
+      const saved = (await (await page.request.get(`/api/admin/videos/${video.id}`)).json()) as {
+        video: { tab: string | null };
+      };
+      expect(saved.video.tab).toBe('on');
+    } finally {
+      await removeVideo(page.request, origin, video.id);
     }
   });
 

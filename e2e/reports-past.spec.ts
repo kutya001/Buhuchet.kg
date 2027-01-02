@@ -54,6 +54,14 @@ test('(версия 229, Р1–Р5) владелец закрывает прос
   expect((await closed).status()).toBe(200);
   await expect(win).toBeHidden();
   await expect.poll(async () => (await one()).status).toBe('submitted');
+  // Закрытое окно снимает свою запись истории «Назад»: уходить со страницы — после неё (№ 6).
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => (history.state as Record<string, unknown> | null)?.['__bhOverlay'] === true,
+      ),
+    )
+    .toBe(false);
 
   // Карточка: кто закрыл и почему; «Отменить» — с той же причиной в окне.
   await page.goto(`/app/reports/all?report=${before.id}`);

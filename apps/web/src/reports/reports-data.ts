@@ -5,6 +5,7 @@ import {
   ContractorMonthPay,
   DueChangeReasons,
   ManualReportOptions,
+  PastReports,
   ReportCard,
   ReportIpSelf,
   ReportList,
@@ -241,3 +242,9 @@ export function useReportsRefresh() {
   const client = useQueryClient();
   return useCallback(() => refreshReports(client), [client]);
 }
+
+/** «Закрыть прошлые отчёты»: что закрыть и что отменить — по всей организации, только владельцу. */
+export const pastReportsQuery = {
+  queryKey: ['reports', 'past'],
+  queryFn: async () => json(await api.api.reports.past.$get(), (v) => PastReports.parse(v)),
+};

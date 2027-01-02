@@ -557,7 +557,10 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     expect(new Set(people.items.map((r) => r.id)).size).toBe(people.items.length);
     const xls = await sheetText(await call('GET', '/grids/docp/export?cols=month,who', owner));
     expect(xls).toContain(sheet.rows[0]!.name);
-    expect(JSON.stringify(people.items)).toContain(sheet.id);
+    for (const r of sheet.rows) {
+      const mine = people.items.find((x) => x.id === `${sheet.id}:${r.personId}`)!;
+      expect(mine.cells, r.name).toMatchObject({ gross: r.gross, held: r.soc + r.tax, net: r.net });
+    }
     const days = await get('/grids/timep?limit=50', PayGridPage);
     expect(days.total).toBeGreaterThan(0);
     for (const g of ['docp', 'timep']) {

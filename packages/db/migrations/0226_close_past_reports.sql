@@ -3,7 +3,10 @@
 -- значением по умолчанию, таблица не переписывается).
 -- closed_paid — часть «Оплачено» без операции с деньгами. Пока closed_pay, её ведёт триггер: меняется сумма или
 -- свои оплаты — отчёт остаётся оплаченным полностью (прототип report-past.js, clTop).
--- Откат — новой миграцией: paid = paid - closed_paid у закрытых, снять триггер с функцией и столбцы.
+-- У уточнённой версии closed_paid перешла без closed_pay: сняли или уменьшили её оплату — часть не больше «Оплачено».
+-- Время: 200 000 строк reports — около 0,25 с (столбцы с постоянным значением, индекс по пустой части таблицы).
+-- Откат — новой миграцией, по порядку: снять триггер и функцию; снять обе проверки; paid = paid - closed_paid у всех
+-- с closed_paid > 0; status = closed_from у closed_submit; удалить столбцы.
 SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "reports" ADD COLUMN "closed_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "reports" ADD COLUMN "closed_by" uuid;--> statement-breakpoint
@@ -20,13 +23,18 @@ CREATE FUNCTION app.reports_closed_paid() RETURNS trigger LANGUAGE plpgsql SET s
 DECLARE
   own bigint := greatest(0, NEW.paid - NEW.closed_paid);
 BEGIN
+  IF NOT NEW.closed_pay THEN
+    NEW.closed_paid := greatest(0, NEW.paid);
+    RETURN NEW;
+  END IF;
   NEW.closed_paid := greatest(0, coalesce(NEW.amount, 0) - own);
   NEW.paid := own + NEW.closed_paid;
   RETURN NEW;
 END $$;--> statement-breakpoint
 CREATE TRIGGER reports_closed_paid BEFORE UPDATE OF amount, paid, closed_pay ON public.reports
-  FOR EACH ROW WHEN (NEW.closed_pay) EXECUTE FUNCTION app.reports_closed_paid();
+  FOR EACH ROW WHEN (NEW.closed_pay OR NEW.closed_paid > NEW.paid) EXECUTE FUNCTION app.reports_closed_paid();
 --> statement-breakpoint
 -- «Витрина данных»: у таблицы права по столбцам (секретные закрыты), новые столбцы открываются явно.
 GRANT SELECT (closed_at, closed_by, closed_why, closed_submit, closed_pay, closed_from, closed_paid)
-  ON TABLE public.reports TO buhuchet_dm_admin, buhuchet_dm_org;
+  ON TABLE public.reports TO buhuchet_dm_admin, buhuchet_dm_org;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

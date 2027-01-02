@@ -4,7 +4,7 @@ import {
   MONTH_PAY_REFUSALS,
   MONTH_PAY_SEND_REFUSALS,
   PAYMENT_STATUSES,
-  PAST_REPORTS_MAX,
+  PAST_REPORTS_STEP,
   REPORT_ACTS,
   REPORT_LINE_KINDS,
   REPORT_PERIODS,
@@ -1015,7 +1015,7 @@ export const PastReportsRequest = z.strictObject({
   items: z
     .array(z.strictObject({ id: Uuid, version: RecordVersion }))
     .min(1)
-    .max(PAST_REPORTS_MAX),
+    .max(PAST_REPORTS_STEP),
 });
 export type PastReportsRequest = z.infer<typeof PastReportsRequest>;
 

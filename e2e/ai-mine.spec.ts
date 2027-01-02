@@ -181,11 +181,11 @@ test('(доработки 25.12.2026, П3) «Мой ИИ»: из «Мой про
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
   const tx: Texts = await dictionary(page.request);
-  // Пока ИИ выключен, в профиле — причина и статья вместо кнопки (версия 224, П3).
+  // Пока ИИ выключен, в профиле — причина и «?» вместо кнопки (версия 224, П3; версия 229, Ф5).
   await page.goto('/app/home/today?profile=1');
   const profile = page.getByRole('dialog', { name: tx['profile.title']! });
   await expect(profile.locator('[data-profile-telegram]')).toBeVisible();
-  await expect(profile.locator('[data-profile-ai="off"] [data-ai-article]')).toBeVisible();
+  await expect(profile.locator('[data-profile-ai="off"] [data-feature-help="ai"]')).toBeVisible();
   await expect(profile.locator('[data-profile-ai-open]')).toHaveCount(0);
 
   await setPolicy(page.request, origin, {

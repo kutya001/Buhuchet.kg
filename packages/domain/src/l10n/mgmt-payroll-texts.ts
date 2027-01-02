@@ -156,6 +156,7 @@ export const MGMT_PAYROLL_TEXTS = {
   'pay.wide.top_full': { ru: 'Доплата налога за счёт фирмы', section: S },
   'pay.wide.cost': { ru: 'Итого', section: S },
   'pay.wide.cost_full': { ru: 'Итого стоит фирме', section: S },
+  'pay.w.doc_view': { ru: 'Как показать таблицу', section: S },
   'pay.w.by_docs': { ru: 'По документам', section: S },
   'pay.w.by_persons': { ru: 'По сотрудникам', section: S },
   'pay.w.docp_empty': { ru: 'Начислений ещё нет', section: S },

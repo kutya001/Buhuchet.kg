@@ -260,8 +260,9 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
       return { card, view, settings, ...socfund, contractor, filesVisible, money, infoNote };
     });
     if (!out) notFound();
-    const { card, view, settings, socfund, penalty, contractor, filesVisible, money, infoNote } =
-      out;
+    const { view, settings, socfund, penalty, contractor, filesVisible, money, infoNote } = out;
+    // «Оплачено без операции» — для расчётов сервера, в ответ не идёт.
+    const { closedPaid: _closedPaid, ...card } = out.card;
     const confirmOn = settings.reportConfirm;
     const filesOn = settings.features.files;
     // «Повторять эту сумму» меняет назначение контрагента: галочка — только у своего контрагента.

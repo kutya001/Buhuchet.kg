@@ -1,3 +1,5 @@
+-- Вкладка ролика (версия 229, Ф6). Откат — новой миграцией: удалить столбец tab.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
 ALTER TABLE "videos" ADD COLUMN "tab" text;--> statement-breakpoint
 -- Ролики «Учёта», которые уже загружены: вкладка по коду ролика (прототип v229, `refDB.videos[].tab`).
 UPDATE "videos" v SET "tab" = t."tab"
@@ -8,4 +10,5 @@ FROM (VALUES
 ) AS t("id", "tab")
 WHERE v."id" = t."id" AND v."module" = 'ma';
 --> statement-breakpoint
-GRANT SELECT (tab) ON TABLE public.videos TO buhuchet_dm_admin;
+GRANT SELECT (tab) ON TABLE public.videos TO buhuchet_dm_admin;--> statement-breakpoint
+SET LOCAL lock_timeout TO DEFAULT;

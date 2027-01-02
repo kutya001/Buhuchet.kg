@@ -35,6 +35,7 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
   '#clock': '[data-clock]',
   '#burger': '[data-menu-button]',
   '.pop': '[data-popover]',
+  '#mbody [data-rp]': 'main [data-report-past]',
   '#mbody [data-a=cols]': 'main [data-grid-columns-button]',
   '#mbody [data-a=grp]': 'main [data-grid-group-button]',
   '#mbody [data-a=xls]': 'main [data-grid-export]',
