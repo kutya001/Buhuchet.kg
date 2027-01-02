@@ -65,7 +65,7 @@ export function StepGuide({
         {t(key(step, 'what'))}
       </Part>
       <Part icon="check" title={t('ma.guide.do')}>
-        <ol className="m-0 grid gap-[3px] pl-4">
+        <ol className="m-0 grid list-decimal gap-[3px] pl-5">
           {Array.from({ length: TODO[step] }, (_, i) => (
             <li key={i}>{t(key(step, `do${i + 1}`))}</li>
           ))}

@@ -309,7 +309,7 @@ export function NewsBody({ source, preview = false }: { source: string; preview?
   return (
     <>
       {videos.length ? (
-        <div data-news-videos="" className="mb-2 flex flex-wrap gap-2">
+        <div data-news-videos="" className="mb-2 flex flex-wrap gap-2 empty:hidden">
           {videos.map((id) => (
             <NewsVideoButton key={id} id={id} onOpen={() => follow({ kind: 'video', id })} />
           ))}

@@ -212,7 +212,7 @@ export function MgmtPreDialog({
       >
         <p className="m-0 text-muted">{t('ma.pre.text')}</p>
         <Box title={t('ma.pre.get')}>
-          <ul className="m-0 grid gap-1 pl-[18px] text-[13px] leading-normal">
+          <ul className="m-0 grid list-disc gap-1 pl-[18px] text-[13px] leading-normal">
             {(['money', 'profit', 'pay', 'debts'] as const).map((k) => (
               <li key={k}>
                 <b>{t(`ma.pre.get_${k}`)}</b> {t(`ma.pre.get_${k}_x`)}

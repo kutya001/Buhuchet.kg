@@ -22,6 +22,7 @@ const VIDEO = {
   ytId: 'dQw4w9WgXcQ',
   duration: 180,
   module: null,
+  tab: null,
   moduleTitle: 'Общее',
   article: null,
   ord: 1,
@@ -57,6 +58,31 @@ async function withClaudeVideo(page: Page) {
   await page.route(/youtube(-nocookie)?\.com/, (route) => route.abort());
 }
 
+/** «?» у ИИ открыт: кнопки «Видео» и «Вся инструкция» (версия 229, Ф4, Ф5). */
+async function aiHelp(page: Page, box: Locator) {
+  const help = box.locator('[data-feature-help="ai"]');
+  await expect(help).toBeVisible();
+  await stillElement(help);
+  await help.click();
+  const pop = page.locator('[data-feature-help-pop="ai"]');
+  await expect(pop).toBeVisible();
+  return { help, pop };
+}
+
+/** «Видео» в «?» открывает ролик, после закрытия человек на том же экране. */
+async function watchHelp(page: Page, box: Locator) {
+  const { help, pop } = await aiHelp(page, box);
+  await noSideScroll(page);
+  const url = page.url();
+  await pop.locator('[data-feature-help-video="vd-claude"]').click();
+  const video = page.getByRole('dialog', { name: VIDEO.title });
+  await expect(video).toBeVisible();
+  await stillElement(video);
+  await closeWindow(video);
+  await expect(help).toBeVisible();
+  expect(page.url()).toBe(url);
+}
+
 /** Кнопка открывает ролик, после закрытия человек на том же экране. */
 async function watch(page: Page, button: Locator) {
   await expect(button).toBeVisible();
@@ -71,7 +97,7 @@ async function watch(page: Page, button: Locator) {
   expect(page.url()).toBe(url);
 }
 
-test('(версия 224, П3) «Как подключить: видео» и статья: в настройках при выключенном ИИ, в «Журнале ИИ» и в «Моём профиле»; ролик закрыли — тот же экран', async ({
+test('(версия 224, П3) «?» у ИИ: видео и статья в настройках при выключенном ИИ, в «Журнале ИИ» и в «Моём профиле»; ролик закрыли — тот же экран', async ({
   page,
   baseURL,
 }) => {
@@ -82,13 +108,10 @@ test('(версия 224, П3) «Как подключить: видео» и с�
   await withClaudeVideo(page);
 
   await page.goto('/app/org/settings');
-  const box = page.locator('[data-ai-org]');
-  await expect(box.locator('[data-ai-video-open]')).toHaveText(tx['ai.vid.open']!);
-  await noSideScroll(page);
-  await watch(page, box.locator('[data-ai-video-open]'));
+  await watchHelp(page, page.locator('[data-ai-org]'));
 
   await page.goto('/app/org/ailog');
-  await watch(page, page.locator('[data-ai-org-log] [data-ai-video-open]'));
+  await watchHelp(page, page.locator('[data-ai-org-log]'));
   await noSideScroll(page);
 
   await page.goto('/app/home/today?profile=1');
@@ -96,9 +119,8 @@ test('(версия 224, П3) «Как подключить: видео» и с�
     .getByRole('dialog', { name: tx['profile.title']! })
     .locator('[data-profile-ai="off"]');
   await expect(mine).toContainText(tx['ai.stop.org']!);
-  await expect(mine.locator('[data-ai-video-open]')).toBeVisible();
-  await stillElement(mine);
-  await mine.locator('[data-ai-article]').click();
+  const { pop } = await aiHelp(page, mine);
+  await pop.locator('[data-feature-help-article]').click();
   await expect(page.locator('[data-kb-article="a_ai"]')).toBeVisible();
 });
 
@@ -108,18 +130,20 @@ test('(версия 224, П4 и П5) видео в новости и стать�
 }) => {
   const origin = new URL(baseURL!).origin;
   await orgWithTypes(page.request, origin, false);
-  const news = page.locator('[data-news="v222"] [data-news-md]');
+  const item = page.locator('[data-news="v222"]');
+  const news = item.locator('[data-news-md]');
   const article = page.locator('[data-kb-article="a_ai"]');
 
   const catalog = page.waitForResponse((r) => r.url().endsWith('/api/kb/videos/all'));
   await page.goto('/app/kb/news?news=v222');
   await expect(news).toBeVisible();
   expect((await catalog).status()).toBe(200);
-  await expect(news.locator('.md-vid')).toHaveCount(0);
+  await expect(item.locator('[data-news-videos] button')).toHaveCount(0);
 
   await withClaudeVideo(page);
   await page.goto('/app/kb/news?news=v222');
-  const inNews = news.locator('.md-vid');
+  // Кнопка — над текстом новости, в самом тексте её больше нет (версия 229, Ф3).
+  const inNews = item.locator('[data-news-videos] button');
   await expect(inNews).toContainText(VIDEO.title);
   await noSideScroll(page);
   // Параметр ссылки уходит из адреса чуть позже, чем открывается новость: `watch` сверяет адрес.

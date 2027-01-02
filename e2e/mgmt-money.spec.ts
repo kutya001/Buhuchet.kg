@@ -71,9 +71,11 @@ test.describe('«Учёт»: деньги фирмы', () => {
     const origin = new URL(baseURL!).origin;
     await newOrgOwner(page.request, origin);
     await page.goto('/app/org/policy');
-    await page.locator('[data-ma-pre]').click();
+    // «?» у выключенной функции → «Посмотреть на примере» (доработки 02.01.2027, С5, Ф4).
+    await page.locator('[data-feature-help="mgmt"]').click();
+    await page.locator('[data-feature-help-example]').click();
     const pre = await dialogOf(page, 'Управленческий учёт');
-    await expect(pre).toContainText('Настройка занимает около 10 минут');
+    await expect(pre).toContainText('Что вы получите');
     await pre.locator('[data-ma-pre-on]').click();
     const on = await dialogOf(page, 'Управленческий учёт включён');
     await on.getByRole('button', { name: /Настроить по шагам/ }).click();
@@ -84,6 +86,8 @@ test.describe('«Учёт»: деньги фирмы', () => {
       await expect(win).toBeVisible();
       await win.locator('[data-ma-wiz-next]').click();
     };
+    // Пояснение шага: что это, что сделать, пример (С6).
+    await expect(step('С какой даты вести учёт')).toContainText('Что сделать');
     await next('С какой даты вести учёт');
     await field(step('Счета и касса'), 'cash').fill('50 000');
     await next('Счета и касса');
