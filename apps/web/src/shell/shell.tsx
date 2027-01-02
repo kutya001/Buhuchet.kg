@@ -38,9 +38,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { ProfileLink } from './profile-link';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api } from '../api-client';
-import { ContractorCardHost } from '../contractors/contractor-actions';
 import { forgetConsoleTabs } from '../dm/console-store';
-import { ProjectCardHost } from '../projects/project-actions';
 import { kbStateQuery } from '../kb/kb-data';
 import { KbContext, useKb, useKbRuntime, type KbControls } from '../kb/kb-provider';
 import { useModuleVideos, VideoHelpBlock } from '../kb/video/video-help';
@@ -55,11 +53,9 @@ import {
   type WelcomeControls,
 } from '../onboarding/welcome-provider';
 import { orgLogoQuery } from '../org/org-data';
-import { AiMineDialog, type AiMineTab } from '../ai/ai-mine';
+import type { AiMineTab } from '../ai/ai-mine';
 import { ProposalHost } from '../ai/proposal-host';
-import { OrgProfileWindow } from '../org/org-profile-window';
 import { employeePhotoSrc } from '../profile/profile-photo';
-import { ProfileWindow } from '../profile/profile-window';
 import { QueryProvider } from '../query';
 import { useModuleStats } from '../lists/stats';
 import { ModuleScreen, screenHasPlates } from '../screens/module-screen';
@@ -89,6 +85,14 @@ import {
   visibleTabs,
   type ShellAccess,
 } from './modules';
+import {
+  AiMineDialog,
+  ContractorCardHost,
+  OrgProfileWindow,
+  ProfileWindow,
+  ProjectCardHost,
+  useWindowsAhead,
+} from './lazy-windows';
 import { useTabSub } from './tab-sub';
 import { MaintenanceBar } from './maintenance-bar';
 import { OfflineBar } from './offline-bar';
@@ -427,6 +431,7 @@ function ShellPage({
     open: false,
   });
   const openAi = (tab: AiMineTab) => setAiMine((v) => ({ tab, n: v.n + 1, open: true }));
+  useWindowsAhead();
   const canAi = Boolean(me.employee) && access.can('aiOwn');
   const [orgOpen, setOrgOpen] = useState(false);
   /** Выход ждёт ответа «Выйти без сохранения?»; `replace` — выход из панели «Меню». */

@@ -108,6 +108,14 @@ export function sessionGuard(deps: ApiDeps) {
       c.set('access', ai.access);
       return next();
     }
+    // Счётчик внутри `GET /api/reads`: сеанс, временный пароль и подписку только что проверил внешний запрос.
+    const inner = c.env?.inner;
+    if (inner) {
+      if (c.req.method !== 'GET') return c.json(apiError('forbidden', 'Только чтение'), 403);
+      c.set('session', inner.session);
+      c.set('access', inner.access);
+      return next();
+    }
 
     const token = readSessionToken(c, deps);
     const tokenHash = token ? hashSessionToken(token) : null;

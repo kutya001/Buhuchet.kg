@@ -123,7 +123,10 @@ export function createApp(deps: ApiDeps) {
 
   // Модули подключаются цепочкой: так их маршруты попадают в тип ApiApp для клиента интерфейса.
   const routes = app
-    .route('/', systemModule(deps))
+    .route(
+      '/',
+      systemModule(deps, (request, env) => app.fetch(request, env)),
+    )
     .route('/', l10nModule(deps))
     .route('/', authModule(deps))
     .route('/', telegramModule(deps))

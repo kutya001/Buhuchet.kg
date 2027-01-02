@@ -72,12 +72,18 @@ const freshInn = () =>
  * «0», поэтому сверять только атрибут нельзя) и значок, когда он его показал.
  */
 async function bellPage(page: Page, reload = false) {
-  const counted = page.waitForResponse(
-    (r) => new URL(r.url()).pathname === '/api/bell/count' && r.status() === 200,
-  );
+  // Число приходит вместе с другими числами меню (`/api/reads`, docs/decisions.md п. О-129) или отдельно.
+  const counted = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    const together =
+      url.pathname === '/api/reads' && url.searchParams.get('of')!.split(',').includes('bell');
+    return (together || url.pathname === '/api/bell/count') && r.status() === 200;
+  });
   if (reload) await page.reload();
   else await page.goto('/app/home');
-  const { unseen } = (await (await counted).json()) as { unseen: number };
+  const reply = (await (await counted).json()) as
+    { unseen: number } | { items: { bell: { body: { unseen: number } } } };
+  const { unseen } = 'items' in reply ? reply.items.bell.body : reply;
   const bell = page.locator('[data-bell]');
   await expect(bell).toHaveAttribute('data-unseen', String(unseen));
   const badge = bell.locator('[data-bell-count]');

@@ -2,6 +2,7 @@ import type { ApiApp } from '@buhuchet/api';
 import { ApiError } from '@buhuchet/shared';
 import { hc } from 'hono/client';
 import type { ApiErrorLike } from './l10n/translate';
+import { createShellReads, shellReadKey } from './shell-reads';
 import { skipNextIntro } from './shell/brand-intro';
 
 /**
@@ -76,12 +77,16 @@ export function noteMaintenance(res: Response, path: string): void {
   for (const fn of maintenanceListeners) fn();
 }
 
+const shellReads = createShellReads((path) => fetch(path));
+
 const savingFetch: typeof fetch = async (input, init) => {
-  const res = await fetch(input, init);
-  if (typeof window === 'undefined') return res;
+  if (typeof window === 'undefined') return fetch(input, init);
   const method = (init?.method ?? 'GET').toUpperCase();
-  const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-  const path = new URL(url, window.location.origin).pathname;
+  const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  const url = new URL(href, window.location.origin);
+  const path = url.pathname;
+  const read = shellReadKey(method, url, window.location.origin);
+  const res = await (read ? shellReads(read, () => fetch(input, init)) : fetch(input, init));
   noteMaintenance(res, path);
   if (res.status === 403) void leaveIfClosed(res.clone(), path);
   if (res.ok && method !== 'GET' && method !== 'HEAD') {
