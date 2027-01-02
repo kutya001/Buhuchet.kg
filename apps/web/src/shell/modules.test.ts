@@ -117,6 +117,13 @@ describe('вкладки и «+ Добавить» по правам и учёт
     expect(ids(addActions('fin', access))).toEqual(['service']);
   });
 
+  it('«Учёт»: на подвкладке «Операций» кнопка «+ Добавить» — только про свой вид (v229, Х3)', () => {
+    const access = shellAccess(me({ features: { ...ALL_FEATURES, mgmt: true } }));
+    const at = (sub: string) => ids(addActions('ma', access, tabPart('ma', 'ops', sub)));
+    expect(at('all')).toEqual(['income', 'expense', 'transfer']);
+    expect([at('in'), at('out'), at('tr')]).toEqual([['income'], ['expense'], ['transfer']]);
+  });
+
   it('вкладка «Проекты» в финансах — при плате за обслуживание или праве вести проекты', () => {
     const noProjects = PERMISSION_IDS.filter((p) => p !== 'projects');
     const noFee = { ...ALL_FEATURES, fee: false };

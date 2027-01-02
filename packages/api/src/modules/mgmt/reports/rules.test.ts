@@ -12,6 +12,7 @@ import {
   MgmtRecurringForm,
   MgmtRecurringList,
   MgmtRecurringSaved,
+  MgmtStateList,
   MgmtStateReport,
 } from '@buhuchet/shared';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -326,6 +327,11 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
       const text = await (await call('GET', path, viewer)).text();
       for (const trace of traces) expect(text, path).not.toContain(trace);
     }
+    // Поиск по имени сотрудника тоже ничего не находит: записи обезличены до отбора.
+    const byName = (cookie?: string) =>
+      get(`/reports/state/records?q=${encodeURIComponent(people[0]!)}`, MgmtStateList, cookie);
+    expect((await byName()).total).toBeGreaterThan(0);
+    expect((await byName(viewer)).total).toBe(0);
     for (const path of EXPORT) {
       const res = await call('GET', path, viewer);
       expect(res.status, path).toBe(200);

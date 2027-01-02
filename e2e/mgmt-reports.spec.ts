@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { setPolicy } from './dash';
-import { newOrgOwner, showStats } from './helpers';
+import { newOrgOwner, notNearBishkekMidnight, showStats } from './helpers';
 
 // «Учёт»: платёжный календарь, долги, отчёты (доработки 01.01.2027; прототип v229 mgmt-plan.js, mgmt-rep.js).
 // У каждого теста своя организация: чужих записей в суммах нет.
@@ -59,7 +59,7 @@ async function add(page: Page, item: string) {
 }
 
 test.describe('«Учёт»: календарь, долги, отчёты', () => {
-  test('плановый платёж: добавили, увидели в месяце, «Оплачено» — расход записан, раз закрыт и не повторяется в «Без плана»', async ({
+  test('плановый платёж: добавили, увидели в месяце, «Оплачено» — расход записан, раз закрыт и не повторяется в «Прошло без плана»', async ({
     page,
     baseURL,
   }) => {
@@ -251,6 +251,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     const debt = page.locator('[data-mgmt-debt]');
     // На ПК карточки — под общей кнопкой «Статистика», на телефоне видны всегда.
     const card = debt.locator('[data-plate="out"]');
+    await expect(debt.getByText('Сквозная Аренда').first()).toBeVisible();
     if (!isMobile) await expect(card).toHaveCount(0);
     await showStats(page);
     await expect(card).toContainText(som(4200));
@@ -370,8 +371,26 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
     page,
     baseURL,
   }) => {
+    await notNearBishkekMidnight();
     const { api, origin } = await firm(page, baseURL!);
     const today = bishkekToday();
+    const rep = page.locator('[data-mgmt-rep]');
+    const table = rep.locator('[data-day-table]');
+    const openDays = async () => {
+      await page.goto('/app/ma/rep');
+      await rep.getByRole('button', { name: 'Движение денег' }).click();
+      await rep.locator('[data-rep-year]').selectOption(today.slice(0, 4));
+      await rep.locator('[data-rep-month]').selectOption('');
+      // «По дням» у всего года — последний месяц, идущий.
+      await rep.getByRole('button', { name: 'По дням', exact: true }).click();
+      await expect(rep.locator('[data-rep-month]')).toHaveValue(today.slice(5, 7));
+      await expect(table.locator('[data-day]')).toHaveCount(Number(today.slice(8)));
+    };
+    await openDays();
+    await table.locator(`[data-day="${today}"]`).click();
+    await expect(page.getByText('В этот день движения денег не было')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
     const form = (await (
       await api.get('/api/mgmt/recurring/form', { maxRetries: 2 })
     ).json()) as Firm;
@@ -387,16 +406,7 @@ test.describe('«Учёт»: календарь, долги, отчёты', () =
       },
     });
     expect(made.status(), await made.text()).toBe(201);
-    await page.goto('/app/ma/rep');
-    const rep = page.locator('[data-mgmt-rep]');
-    await rep.getByRole('button', { name: 'Движение денег' }).click();
-    await rep.locator('[data-rep-year]').selectOption(today.slice(0, 4));
-    await rep.locator('[data-rep-month]').selectOption('');
-    // «По дням» у всего года — последний месяц, идущий.
-    await rep.getByRole('button', { name: 'По дням', exact: true }).click();
-    await expect(rep.locator('[data-rep-month]')).toHaveValue(today.slice(5, 7));
-    const table = rep.locator('[data-day-table]');
-    await expect(table.locator('[data-day]')).toHaveCount(Number(today.slice(8)));
+    await openDays();
     await expect(table.locator('[data-day-line="went"]')).toContainText(som(6400));
     await table.locator(`[data-day="${today}"]`).click();
     const list = page.getByRole('dialog');

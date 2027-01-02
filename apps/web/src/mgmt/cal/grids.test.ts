@@ -2,7 +2,7 @@ import type { MgmtPlanRow } from '@buhuchet/shared';
 import { describe, expect, it } from 'vitest';
 import { cellLines, plannedPreset } from './grids';
 
-// Клетка дня и «Запланировать» (прототип v229 `maMonthG`, `maCalPre`; правило Х4).
+// Клетка дня и «Запланировать» (прототип v229 `maMonthG`, `maCalPre`; правила Х5, Х7).
 
 const row = (o: Partial<MgmtPlanRow>) =>
   ({

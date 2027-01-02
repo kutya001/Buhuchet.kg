@@ -339,6 +339,13 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
     );
     expect((await records('2026-10', 'sup', ownerB)).items).toEqual([]);
     expect((await records('2026-10', 'cap0', ownerB)).items).toEqual([]);
+    expect((await get(ownerB, '/reports/state/records?size=100', MgmtStateList)).items).toEqual([]);
+    const days = await get(ownerB, '/reports/cash/days?month=2026-09', MgmtCashDays);
+    expect([...days.end, ...days.expenses, ...days.income].every((x) => !x)).toBe(true);
+    for (const q of ['month=09&date=2026-09-15', 'month=09&account=cash'])
+      expect(
+        (await get(ownerB, `/reports/entries?report=cash&year=2026&${q}`, MgmtEntries)).items,
+      ).toEqual([]);
   });
 
   it('«Движение денег» по дням: тот же месяц по дням, без будущих дней, выходные — по календарю', async () => {
@@ -353,8 +360,21 @@ describe.skipIf(!databaseAvailable())('«Учёт»: календарь, дол�
     expect(d.days[10]!.kind).toBe('work');
     const now = await get(viewer, '/reports/cash/days?month=2026-10', MgmtCashDays);
     expect([now.days.length, now.end.length]).toEqual([31, 18]);
+    // Суббота 7 ноября — праздник производственного календаря, а не просто выходной.
+    await f.t.admin.db
+      .insert(schema.productionCalendar)
+      .values({ day: '2026-11-07', kind: 'holiday', name: 'День истории' });
     const ahead = await get(viewer, '/reports/cash/days?month=2026-11', MgmtCashDays);
+    await f.t.admin.db
+      .delete(schema.productionCalendar)
+      .where(eq(schema.productionCalendar.day, '2026-11-07'));
     expect(ahead.end).toEqual([]);
+    expect(ahead.days[6]).toMatchObject({ date: '2026-11-07', kind: 'holiday' });
+    for (const bad of ['/reports/cash/days', '/reports/cash/days?month=2026-13'])
+      expect(await refused(await call('GET', bad, viewer), 400)).toBeTruthy();
+    expect(
+      await refused(await call('GET', '/reports/state/records?sort=secret.asc', viewer), 400),
+    ).toBeTruthy();
 
     const all = (q: string) =>
       get(viewer, `/reports/entries?report=cash&year=2026&${q}`, MgmtEntries);

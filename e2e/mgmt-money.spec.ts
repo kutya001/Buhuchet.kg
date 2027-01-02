@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { dialogOf, post, read, som, today } from './everyday';
-import { closeFileViewer, newOrgOwner, pickContractor } from './helpers';
+import { closeFileViewer, newOrgOwner, pickContractor, showStats } from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
@@ -212,6 +212,7 @@ test.describe('«Учёт»: деньги фирмы', () => {
   test('«Разложить по месяцам»: пояснение считает деньги и прибыль, в карточке — «В прибыли»', async ({
     page,
     baseURL,
+    isMobile,
   }) => {
     await firm(page, baseURL, 50_000);
     await page.goto('/app/ma/ops');
@@ -224,6 +225,32 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await field(win, 'spread').selectOption('3');
     await expect(note).toContainText('30 000 сом уйдёт со счёта сразу');
     await expect(note).toContainText('по 10 000 сом в каждом из 3 месяцев');
+    await field(win, 'cat').selectOption({ label: 'Аренда' });
+    await field(win, 'acc').selectOption('cash');
+    await field(win, 'note').fill('Квартал вперёд');
+    await win.locator('[data-ma-ok]').click();
+    await expect(win).toBeHidden();
+    await opRow(page, isMobile, 'Квартал вперёд').click();
+    await expect(page.getByRole('dialog').last()).toContainText('по 10 000 сом в месяц');
+  });
+
+  test('карточки «Учёта» открываются кнопкой «Статистика»: «Операции», «Зарплата», «Закрытие месяца»', async ({
+    page,
+    baseURL,
+  }) => {
+    await firm(page, baseURL, 50_000);
+    for (const path of ['ops', 'pay-docs', 'close']) {
+      await page.goto(`/app/ma/${path}`);
+      await showStats(page);
+    }
+    // На подвкладке — свои карточки, кнопка та же.
+    await page.goto('/app/ma/ops');
+    await page
+      .getByRole('group', { name: 'Операции' })
+      .getByRole('button', { name: 'Переводы' })
+      .click();
+    await showStats(page);
+    await expect(page.locator('[data-plates]')).toContainText('Переведено');
   });
 
   test('(П3) счёт поставщика «ещё не оплачен» просрочен и стоит долгом; оплата части — «Оплачен частично», в следующем окне — остаток', async ({
