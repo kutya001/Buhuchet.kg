@@ -16,6 +16,8 @@ export type CountKey =
   | 'report.count'
   | 'staff.count'
   | 'pay.count.doc'
+  | 'pay.count.docp'
+  | 'pay.count.timep'
   | 'pay.count.list'
   | 'pay.count.out'
   | 'pay.count.time'

@@ -3,6 +3,8 @@ import {
   daysInMonth,
   isWorkingDay,
   payMethodsText,
+  PAY_LINE_GROUPS,
+  payGroupSum,
   payNumber,
   payTimesheetRow,
   type IsoDate,
@@ -17,7 +19,7 @@ import type { Tx } from '../../client';
 import { dateOfMonth } from '../../contractors/service-periods';
 import { bonusBalances } from '../../finance/bonuses';
 import { contractors, orgSettings, reports } from '../../schema';
-import { monthLock } from '../closing/month-lock';
+import { monthLock, type MonthLock } from '../closing/month-lock';
 import { PERSON_EXTRA_KEYS, personExtras, type ExtraKey } from '../extra-columns';
 import { computedList, extraOf, type ComputedColumn } from '../money/computed-list';
 import { monthOfDate, type PayBook, type PayOutInfo, type PaySheetInfo } from './book';
@@ -34,12 +36,12 @@ import {
 } from './views';
 
 /*
- * Пять таблиц вкладки «Зарплата» (прототип mgmt-doc.js `maPayDocs`, mgmt-outs.js `maPayOuts`, mgmt-time.js
- * `maPayTime`, mgmt-card.js `maPayPpl`): одинаковая строка `{ id, cells, meta }`, столбцы — здесь, страницу,
+ * Таблицы вкладки «Зарплата» (прототип mgmt-doc.js `maPayDocs`, `maDocPpl`, mgmt-outs.js `maPayOuts`,
+ * mgmt-time.js `maPayTime`, `maTabPpl`, mgmt-card.js `maPayPpl`): одинаковая строка `{ id, cells, meta }`, столбцы — здесь, страницу,
  * фильтры, итоги и Excel делает общий механизм списков.
  */
 
-export const PAY_GRIDS = ['docs', 'pls', 'outs', 'time', 'ppl'] as const;
+export const PAY_GRIDS = ['docs', 'docp', 'pls', 'outs', 'time', 'timep', 'ppl'] as const;
 export type PayGridKind = (typeof PAY_GRIDS)[number];
 
 type Cells = Record<string, string | number | null>;
@@ -139,6 +141,14 @@ const stageCell = (book: PayBook, month: YearMonth, t: PayTexts): Cell => {
   return { v: code, text: t(`pay.stage.${code}`) };
 };
 
+const docsPlates = (rows: readonly PayGridRow[], book: PayBook) => ({
+  count: book.sheets.length,
+  gross: total(rows, (r) => Number(r.v.gross)),
+  net: total(rows, (r) => Number(r.v.net)),
+  left: total(book.sheets, (s) => book.balances.sheetLeft(s.month)),
+  open: book.sheets.filter(sheetOpen).length,
+});
+
 async function docsGrid(tx: Tx, book: PayBook, t: PayTexts): Promise<PayGrid> {
   const lock = await monthLock(tx);
   const rows = book.sheets.map((s) => {
@@ -178,19 +188,85 @@ async function docsGrid(tx: Tx, book: PayBook, t: PayTexts): Promise<PayGrid> {
       },
     );
   });
-  const open = book.sheets.filter(sheetOpen).length;
   return {
     rows,
     columns: DOCS,
     sort: { key: 'month', dir: 'desc' },
     title: 'pay.tab.docs',
-    plates: {
-      count: rows.length,
-      gross: total(rows, (r) => Number(r.v.gross)),
-      net: total(rows, (r) => Number(r.v.net)),
-      left: total(rows, (r) => Number(r.v.left)),
-      open,
-    },
+    plates: docsPlates(rows, book),
+  };
+}
+
+/* ── Начисление по сотрудникам: строка — человек в документе месяца ── */
+
+const DOC_PEOPLE: readonly Column[] = [
+  col('who', 'text'),
+  MONTH,
+  STATE,
+  money('gross'),
+  money('held'),
+  money('net'),
+  money('given'),
+  money('left'),
+  money('cost'),
+  col('title', 'text'),
+  ...PAY_LINE_GROUPS.map((k) => money(`k_${k}`, `pay.wk.${k}`)),
+  money('soc', 'pay.how.soc'),
+  money('tax'),
+  money('adv'),
+  money('paid'),
+  money('firm'),
+  money('top'),
+  ...personColumns(),
+];
+
+async function docPeopleGrid(tx: Tx, book: PayBook, t: PayTexts): Promise<PayGrid> {
+  const inside = book.sheets.flatMap((s) => sheetRowsNow(s).map((r) => ({ s, r })));
+  const extras = await personExtras(
+    tx,
+    inside.map((x) => x.r.personId),
+    book.today,
+    t,
+  );
+  const b = book.balances;
+  const rows = inside.map(({ s, r }) =>
+    row(
+      `${s.id}:${r.personId}`,
+      {
+        who: r.name,
+        month: monthCell(s.month),
+        state: stageCell(book, s.month, t),
+        gross: r.gross,
+        held: r.soc + r.tax,
+        net: r.net,
+        given: b.paid(r.personId, s.month),
+        left: b.left(r, s.month),
+        cost: r.cost,
+        title: t('pay.doc.no', { n: String(s.no) }),
+        ...Object.fromEntries(PAY_LINE_GROUPS.map((k) => [`k_${k}`, payGroupSum(r.lines, k)])),
+        soc: r.soc,
+        tax: r.tax,
+        adv: b.paid(r.personId, s.month, 'adv'),
+        paid: b.paid(r.personId, s.month, 'pay'),
+        firm: r.firm,
+        top: r.top,
+        ...extras.get(r.personId),
+      },
+      {
+        sheetId: s.id,
+        personId: r.personId,
+        month: s.month,
+        state: sheetStage(book, s, s.month),
+        fixing: !!s.fix,
+      },
+    ),
+  );
+  return {
+    rows,
+    columns: DOC_PEOPLE,
+    sort: { key: 'month', dir: 'desc' },
+    title: 'pay.tab.docs',
+    plates: docsPlates(rows, book),
   };
 }
 
@@ -339,16 +415,35 @@ const TIME: readonly Column[] = [
   col('names', 'text'),
 ];
 
+const timeState = (lock: MonthLock, book: PayBook, m: YearMonth) => {
+  const s = book.sheet(m);
+  return lock.shut('pay', m) ? 'closed' : s && !sheetOpen(s) ? 'approved' : 'open';
+};
+const workDays = (book: PayBook, m: YearMonth): number =>
+  Array.from({ length: daysInMonth(m) }, (_, i) =>
+    isWorkingDay(book.calendar, `${m}-${String(i + 1).padStart(2, '0')}`),
+  ).filter(Boolean).length;
+const editsOf = (p: { hours: Readonly<Record<string, unknown>> }, m: YearMonth): number =>
+  Object.keys(p.hours).filter((d) => monthOfDate(d) === m).length;
+/** «Статистика» табелей — по самому новому месяцу. */
+function timePlates(book: PayBook): Record<string, number> {
+  const m = book.months[0];
+  const sums = m ? book.inMonth(m).map((p) => payTimesheetRow(p, book.calendar, m)) : [];
+  return {
+    people: sums.length,
+    days: total(sums, (x) => x.days),
+    vac: total(sums, (x) => x.absences.vac),
+    sick: total(sums, (x) => x.absences.sick),
+  };
+}
+
 async function timeGrid(tx: Tx, book: PayBook, t: PayTexts): Promise<PayGrid> {
   const lock = await monthLock(tx);
   const rows = book.months.map((m) => {
     const people = book.inMonth(m);
     const sums = people.map((p) => payTimesheetRow(p, book.calendar, m));
-    const s = book.sheet(m);
-    const state = lock.shut('pay', m) ? 'closed' : s && !sheetOpen(s) ? 'approved' : 'open';
-    const norm = Array.from({ length: daysInMonth(m) }, (_, i) =>
-      isWorkingDay(book.calendar, `${m}-${String(i + 1).padStart(2, '0')}`),
-    ).filter(Boolean).length;
+    const state = timeState(lock, book, m);
+    const norm = workDays(book, m);
     const hours = total(sums, (x) => x.hours);
     return row(
       m,
@@ -364,25 +459,75 @@ async function timeGrid(tx: Tx, book: PayBook, t: PayTexts): Promise<PayGrid> {
         free: total(sums, (x) => x.absences.free),
         norm,
         normh: norm * 8,
-        fix: total(people, (p) => Object.keys(p.hours).filter((d) => monthOfDate(d) === m).length),
+        fix: total(people, (p) => editsOf(p, m)),
         doc: stageCell(book, m, t),
         names: people.map((p) => p.short).join(', '),
       },
       { month: m, state },
     );
   });
-  const now = rows[0]?.v;
   return {
     rows,
     columns: TIME,
     sort: { key: 'month', dir: 'desc' },
     title: 'pay.tab.time',
-    plates: {
-      people: Number(now?.people ?? 0),
-      days: Number(now?.days ?? 0),
-      vac: Number(now?.vac ?? 0),
-      sick: Number(now?.sick ?? 0),
-    },
+    plates: timePlates(book),
+  };
+}
+
+/* ── Табель по сотрудникам: строка — человек за месяц ── */
+
+const count = (key: string) => col(key, 'int', { total: true });
+const TIME_PEOPLE: readonly Column[] = [
+  col('who', 'text'),
+  MONTH,
+  STATE,
+  count('days'),
+  col('hours', 'int', { text: true, total: true }),
+  count('vac'),
+  count('sick'),
+  count('free'),
+  col('norm', 'int'),
+  col('fix', 'int'),
+  ...personColumns(),
+];
+
+async function timePeopleGrid(tx: Tx, book: PayBook, t: PayTexts): Promise<PayGrid> {
+  const lock = await monthLock(tx);
+  const inside = book.months.flatMap((m) => book.inMonth(m).map((p) => ({ m, p })));
+  const extras = await personExtras(
+    tx,
+    inside.map((x) => x.p.id),
+    book.today,
+    t,
+  );
+  const norms = new Map(book.months.map((m) => [m, workDays(book, m)]));
+  return {
+    rows: inside.map(({ m, p }) => {
+      const x = payTimesheetRow(p, book.calendar, m);
+      const state = timeState(lock, book, m);
+      return row(
+        `${m}:${p.id}`,
+        {
+          who: p.name,
+          month: monthCell(m),
+          state: { v: state, text: t(`pay.time.${state}`) },
+          days: x.days,
+          hours: { v: Math.round(x.hours), text: payNumber(x.hours) },
+          vac: x.absences.vac,
+          sick: x.absences.sick,
+          free: x.absences.free,
+          norm: norms.get(m),
+          fix: editsOf(p, m),
+          ...extras.get(p.id),
+        },
+        { personId: p.id, month: m, state },
+      );
+    }),
+    columns: TIME_PEOPLE,
+    sort: { key: 'month', dir: 'desc' },
+    title: 'pay.tab.time',
+    plates: timePlates(book),
   };
 }
 
@@ -531,16 +676,16 @@ export async function payGrid(
   const now = monthOfDate(book.today);
   const from = period.from < first ? first : period.from;
   const to = period.to > now ? now : period.to < from ? from : period.to;
-  const grid =
-    kind === 'docs'
-      ? await docsGrid(tx, book, t)
-      : kind === 'pls'
-        ? await listsGrid(tx, book, t)
-        : kind === 'outs'
-          ? await outsGrid(tx, book, t)
-          : kind === 'time'
-            ? await timeGrid(tx, book, t)
-            : await peopleGrid(tx, book, t, from, to);
+  const GRIDS: Record<PayGridKind, () => Promise<PayGrid>> = {
+    docs: () => docsGrid(tx, book, t),
+    docp: () => docPeopleGrid(tx, book, t),
+    pls: () => listsGrid(tx, book, t),
+    outs: () => outsGrid(tx, book, t),
+    time: () => timeGrid(tx, book, t),
+    timep: () => timePeopleGrid(tx, book, t),
+    ppl: () => peopleGrid(tx, book, t, from, to),
+  };
+  const grid = await GRIDS[kind]();
   const list = computedList(grid.rows, grid.columns, grid.sort);
   return {
     title: grid.title,

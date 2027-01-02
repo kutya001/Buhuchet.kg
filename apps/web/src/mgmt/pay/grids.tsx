@@ -3,6 +3,7 @@
 import {
   formatDateRu,
   formatSom,
+  PAY_LINE_GROUPS,
   type GridKey,
   type ListColumnType,
   type ListFilterValue,
@@ -47,8 +48,9 @@ import { usePersonActions } from './person';
 import { usePayWin } from './wins';
 
 /*
- * Таблицы вкладки: документы, ведомости, выплаты, табели, сотрудники (прототип v229 `maPayDocs`,
- * `maPayOuts`, `maPayTime`, `maPayPpl`). Строка — готовые ячейки с сервера, «Статистика» — общей кнопкой.
+ * Таблицы вкладки: начисление и табель — по документам и по сотрудникам (С2, С3), ведомости, выплаты, табели, сотрудники (прототип v229 `maPayDocs`,
+ * `maDocPpl`, `maPayOuts`,
+ * `maPayTime`, `maTabPpl`, `maPayPpl`). Строка — готовые ячейки с сервера, «Статистика» — общей кнопкой.
  */
 
 type Row = PayGridRowData;
@@ -106,7 +108,12 @@ interface GridProps {
   initialFilters?: Filters;
 }
 
-const money = (key: string, width = 125): Col => [key, 'money', width, { total: true }];
+const money = (key: string, width = 125, label?: UiTextKey): Col => [
+  key,
+  'money',
+  width,
+  { total: true, ...(label ? { label } : {}) },
+];
 
 function PayGrid(p: GridProps) {
   const t = useT();
@@ -125,7 +132,9 @@ function PayGrid(p: GridProps) {
         label: t(o?.label ?? (`pay.c.${key}` as UiTextKey)),
         text: (r) => textOf(type, r.cells[key]),
         ...(o?.cell ? { cell: o.cell } : {}),
-        ...(o?.total ? { total: (v: number) => formatSom(v) } : {}),
+        ...(o?.total
+          ? { total: (v: number) => (type === 'money' ? formatSom(v) : String(v)) }
+          : {}),
       })),
     [cols, t],
   );
@@ -235,11 +244,30 @@ const isOnly = (f: Filters, key: string, values: string[]) => {
   const x = f[key];
   return x?.type === 'enum' && x.vals.join() === values.join();
 };
+/** «По документам» / «По сотрудникам» над таблицами «Начисление» и «Табель» (С2, С3). */
+function useDocView() {
+  const t = useT();
+  const [people, setPeople] = useState(false);
+  const node = (
+    <div>
+      <Segments
+        label={t('pay.w.outs_view')}
+        value={people ? 'people' : 'docs'}
+        options={[
+          { value: 'docs', label: t('pay.w.by_docs') },
+          { value: 'people', label: t('pay.w.by_persons') },
+        ]}
+        onChange={(v) => setPeople(v === 'people')}
+      />
+    </div>
+  );
+  return { people, above: () => node };
+}
 const MONTH_DESC: ListSort = { key: 'month', dir: 'desc' };
 const DATE_DESC: ListSort = { key: 'date', dir: 'desc' };
 const monthOf = (r: Row) => String(r.meta.month) as YearMonth;
 
-/* ── Документы начисления ── */
+/* ── Начисление ── */
 
 const DOCS: readonly Col[] = [
   ['title', 'text', 140],
@@ -262,6 +290,26 @@ const DOCS: readonly Col[] = [
   ['interns', 'int', 105],
   ['names', 'text', 280],
 ];
+const DOC_PEOPLE: readonly Col[] = [
+  ['who', 'text', 210],
+  ['month', 'date', 130],
+  ['state', 'enum', 145, { cell: state }],
+  money('gross', 120),
+  money('held', 115),
+  money('net', 120),
+  money('given', 120),
+  money('left', 110),
+  money('cost', 120),
+  ['title', 'text', 140],
+  ...PAY_LINE_GROUPS.map((k) => money(`k_${k}`, 150, `pay.wk.${k}`)),
+  money('soc', 150, 'pay.how.soc'),
+  money('tax', 145),
+  money('adv', 150),
+  money('paid', 160),
+  money('firm', 150),
+  money('top', 155),
+  ...PERSON,
+];
 const LEFT = ['approved', 'partial'];
 const DRAFT = ['draft', 'fixing'];
 
@@ -270,34 +318,55 @@ export function DocsTab({ options }: { options: PayOptions }) {
   const win = usePayWin();
   const create = usePayCreate();
   const actions = useSheetActions();
+  const { people, above } = useDocView();
+  const how = (r: Row) =>
+    win.open({
+      w: 'how',
+      personId: String(r.meta.personId),
+      month: monthOf(r),
+      fix: !!r.meta.fixing,
+    });
+  const cols = people ? DOC_PEOPLE : DOCS;
   return (
     <PayGrid
-      grid="docs"
-      cols={DOCS}
-      visible={DOCS.slice(0, 10).map(([k]) => k)}
+      key={people ? 'people' : 'docs'}
+      grid={people ? 'docp' : 'docs'}
+      cols={cols}
+      visible={cols.slice(0, people ? 9 : 10).map(([k]) => k)}
       sort={MONTH_DESC}
-      titleKey="title"
-      count="pay.count.doc"
+      titleKey={people ? 'who' : 'title'}
+      count={people ? 'pay.count.docp' : 'pay.count.doc'}
       title={t('pay.tab.docs')}
-      empty={{ icon: 'file', title: t('pay.w.docs_empty') }}
+      above={above}
+      empty={{ icon: 'file', title: t(people ? 'pay.w.docp_empty' : 'pay.w.docs_empty') }}
       onAdd={options.can.run ? () => void create.sheet() : undefined}
       addLabel={t('pay.w.step_create')}
-      onOpen={(r) => win.open({ w: 'sheet', id: r.id })}
+      onOpen={(r) => (people ? how(r) : win.open({ w: 'sheet', id: r.id }))}
       actions={(r) =>
-        actions(
-          {
-            id: r.id,
-            title: String(r.cells.title),
-            month: monthOf(r),
-            version: Number(r.meta.version),
-            open: !!r.meta.open,
-            approved: r.meta.state !== 'draft',
-            fixing: !!r.meta.fixing,
-            shut: !!r.meta.shut,
-            hasOuts: !!r.meta.hasOuts,
-          },
-          true,
-        )
+        people
+          ? [
+              { id: 'how', label: t('pay.w.how'), icon: 'coins', run: () => how(r) },
+              {
+                id: 'doc',
+                label: t('pay.w.open_sheet'),
+                icon: 'file',
+                run: () => win.open({ w: 'sheet', id: String(r.meta.sheetId) }),
+              },
+            ]
+          : actions(
+              {
+                id: r.id,
+                title: String(r.cells.title),
+                month: monthOf(r),
+                version: Number(r.meta.version),
+                open: !!r.meta.open,
+                approved: r.meta.state !== 'draft',
+                fixing: !!r.meta.fixing,
+                shut: !!r.meta.shut,
+                hasOuts: !!r.meta.hasOuts,
+              },
+              true,
+            )
       }
       plates={({ data, filters, setFilters }) => (
         <>
@@ -503,6 +572,21 @@ const TIME: readonly Col[] = [
   ['names', 'text', 280],
 ];
 
+const int = (key: string, width: number): Col => [key, 'int', width, { total: true }];
+const TIME_PEOPLE: readonly Col[] = [
+  ['who', 'text', 230],
+  ['month', 'date', 130],
+  ['state', 'enum', 130, { cell: state }],
+  int('days', 125),
+  int('hours', 95),
+  int('vac', 115),
+  int('sick', 140),
+  int('free', 165),
+  ['norm', 'int', 170],
+  ['fix', 'int', 150],
+  ...PERSON,
+];
+
 export function TimeTab({ options }: { options: PayOptions }) {
   const t = useT();
   const win = usePayWin();
@@ -510,26 +594,46 @@ export function TimeTab({ options }: { options: PayOptions }) {
   const exporter = useListExport(() => payRequest('get', `/timesheets/${exported.current}/export`));
   const now = options.months[0]?.month;
   const sub = now ? monthText(now) : '';
+  const { people, above } = useDocView();
+  const cols = people ? TIME_PEOPLE : TIME;
+  const open = (r: Row) => win.open({ w: 'time', month: monthOf(r) });
   return (
     <>
       <PayGrid
-        grid="time"
-        cols={TIME}
-        visible={TIME.slice(0, 9).map(([k]) => k)}
+        key={people ? 'people' : 'docs'}
+        grid={people ? 'timep' : 'time'}
+        cols={cols}
+        visible={cols.slice(0, people ? 8 : 9).map(([k]) => k)}
         sort={MONTH_DESC}
-        titleKey="sheet"
-        count="pay.count.time"
+        titleKey={people ? 'who' : 'sheet'}
+        count={people ? 'pay.count.timep' : 'pay.count.time'}
         title={t('pay.tab.time')}
+        above={above}
         empty={{ icon: 'table', title: t('pay.w.times_empty') }}
-        onOpen={(r) => win.open({ w: 'time', month: monthOf(r) })}
+        onOpen={open}
         actions={(r) => [
           {
             id: 'open',
-            label: t('pay.w.open'),
+            label: t(people ? 'pay.w.open_time' : 'pay.w.open'),
             icon: 'table',
-            run: () => win.open({ w: 'time', month: monthOf(r) }),
+            run: () => open(r),
           },
-          ...(options.can.export
+          ...(people
+            ? [
+                {
+                  id: 'absence',
+                  label: t('add.ma.absence'),
+                  icon: 'calendar' as const,
+                  ...(r.meta.state !== 'open'
+                    ? { disabled: true, reason: t('pay.w.time_shut') }
+                    : options.can.run
+                      ? {}
+                      : { disabled: true, reason: t('pay.w.time_no_right') }),
+                  run: () => win.open({ w: 'absence', personId: String(r.meta.personId) }),
+                },
+              ]
+            : []),
+          ...(options.can.export && !people
             ? [
                 {
                   id: 'excel',

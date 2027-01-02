@@ -1,6 +1,6 @@
 import { formatDateRu } from '../../common/dates';
 import { pluralForm } from '../../common/list';
-import { formatSomWithUnit as som } from '../../common/money';
+import { formatSomWithUnit as som, type Tyiyn } from '../../common/money';
 import type { Translate } from '../../l10n/texts';
 import { payRound } from './rates';
 import type { PayTermMethods } from '../constants';
@@ -91,3 +91,26 @@ export function payMethodsText(m: PayTermMethods, t: Translate): string {
       .join(' + ') || t('pay.term.only_premium')
   );
 }
+
+/** Виды начислений столбцами: «Подробнее» в документе и «Начисление» → «По сотрудникам» (прототип `MA_WK`). */
+export const PAY_LINE_GROUPS = [
+  'salary',
+  'fee',
+  'cp',
+  'rep',
+  'vac',
+  'sick',
+  'comp',
+  'prem',
+  'corr',
+] as const;
+export type PayLineGroup = (typeof PAY_LINE_GROUPS)[number];
+
+/** Сумма строк одного вида: возврат отчётов — вместе с отчётами, «премия не меньше нуля» — с премией. */
+export const payGroupSum = (
+  lines: readonly { k: string; sum: Tyiyn }[],
+  group: PayLineGroup,
+): Tyiyn =>
+  lines
+    .filter((l) => (l.k === 'repBack' ? 'rep' : l.k === 'premFloor' ? 'prem' : l.k) === group)
+    .reduce((a, l) => a + l.sum, 0);

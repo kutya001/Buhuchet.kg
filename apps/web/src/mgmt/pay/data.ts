@@ -104,7 +104,7 @@ export const mySlipQuery = (month: YearMonth) => read(PayHow, `/my/slips/${month
 
 /* ── Таблицы ── */
 
-export type PayGridName = 'docs' | 'pls' | 'outs' | 'time' | 'ppl';
+export type PayGridName = 'docs' | 'docp' | 'pls' | 'outs' | 'time' | 'timep' | 'ppl';
 export type PayGridData = ReturnType<typeof PayGridPage.parse>;
 export type PayGridRowData = PayGridData['items'][number];
 

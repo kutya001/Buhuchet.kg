@@ -149,6 +149,7 @@ export function MethodsPart({ setup }: { setup: Setup }) {
                     })
                   : t(`ma.met.${k}_x`)}
               </Hint>
+              <Hint>{t('ma.met.example', { text: t(`ma.met.${k}_e`) })}</Hint>
             </CheckRow>
             {k === 'prem' ? null : field(k)}
           </div>
