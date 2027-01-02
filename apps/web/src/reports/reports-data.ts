@@ -218,6 +218,7 @@ export const responsibleOptionsQuery = queryOptions({
 export function refreshReports(client: QueryClient) {
   void client.invalidateQueries({ queryKey: ['reports', 'summary'] });
   void client.invalidateQueries({ queryKey: ['reports', 'card'] });
+  void client.invalidateQueries({ queryKey: ['reports', 'past'] });
   void client.invalidateQueries({ queryKey: ['reports', 'matrix'] });
   void client.invalidateQueries({ queryKey: ['reports', 'months'] });
   void client.invalidateQueries({ queryKey: ['files', 'report'] });

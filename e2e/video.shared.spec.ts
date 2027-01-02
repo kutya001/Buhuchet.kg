@@ -760,7 +760,7 @@ test.describe('Видео платформы (прототип v79)', () => {
     }
   });
 
-  test('(версия 229, Ф7) «Вкладка» в форме видео: список — по модулю, у модуля без вкладок поля нет, выбранное сохраняется; сменили модуль — вкладка сброшена', async ({
+  test('(версия 229, Ф7) «Вкладка» в форме видео: список — по модулю, без модуля поле недоступно, выбранное сохраняется; сменили модуль — вкладка сброшена', async ({
     page,
     baseURL,
     isMobile,
@@ -783,8 +783,9 @@ test.describe('Видео платформы (прототип v79)', () => {
       await stillElement(form);
       const tab = form.getByLabel('Вкладка');
       await expect(tab).toHaveValue('pay');
-      await form.getByLabel('Модуль').selectOption('home');
+      await form.getByLabel('Модуль').selectOption('');
       await expect(tab).toHaveValue('');
+      await expect(tab).toBeDisabled();
       await form.getByLabel('Модуль').selectOption('ma');
       await tab.selectOption('on');
       await form.getByRole('button', { name: 'Сохранить' }).click();

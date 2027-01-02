@@ -65,6 +65,7 @@ function PastReportsWindow({ request }: { request: PastReportsRequest }) {
   const query = useQuery({
     queryKey: ['reports', 'past', request.n],
     queryFn: pastReportsQuery.queryFn,
+    enabled: request.open,
     staleTime: Infinity,
     gcTime: 0,
   });

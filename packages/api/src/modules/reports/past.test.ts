@@ -103,6 +103,7 @@ describe.skipIf(!databaseAvailable())('«Закрыть прошлые отчё�
       })
       .where(eq(schema.orgSettings.orgId, f.a.orgId));
     await f.t.admin.db.delete(schema.monthClosings);
+    await f.t.admin.db.delete(schema.moneyOperations);
     await f.t.admin.db.delete(schema.reports).where(eq(schema.reports.orgId, f.a.orgId));
     ids.both = await report({
       reportTypeCode: 'nds',
@@ -291,6 +292,20 @@ describe.skipIf(!databaseAvailable())('«Закрыть прошлые отчё�
       .from(schema.reports)
       .where(and(eq(schema.reports.orgId, f.a.orgId), eq(schema.reports.revision, 1)));
     expect(next).toMatchObject({ paid: 50_000, closedPaid: 30_000, closedPay: false });
+    // Сдали с меньшей суммой: контрагенту возвращается только то, что оплачено деньгами (20 000), не «без операции».
+    await ok(
+      await call('POST', `/api/reports/${next!.id}/submit`, owner, {
+        version: next!.version,
+        date: '2026-10-18',
+        amount: 20_000,
+      }),
+    );
+    expect(await row(next!.id)).toMatchObject({ paid: 20_000, closedPaid: 20_000 });
+    const ops = await f.t.admin.db
+      .select()
+      .from(schema.moneyOperations)
+      .where(eq(schema.moneyOperations.reportId, next!.id));
+    expect(ops.map((o) => [o.kind, Number(o.amount)])).toEqual([['back', 20_000]]);
     await f.t.admin.db
       .update(schema.reports)
       .set({ paid: 10_000 })
