@@ -150,6 +150,23 @@ describe.skipIf(!databaseAvailable())('доступ закрыт по подпи
     expect((await apiRequest(app, 'GET', '/api/auth/me', accCookie)).status).toBe(401);
   });
 
+  // Внутренние вызовы `/api/reads` подписку не проверяют — её держит внешний запрос (п. О-129).
+  it('чтения оболочки одним запросом закрыты так же: сотруднику — с концом сеанса, владельцу — 403', async () => {
+    const reads = '/api/reads?of=bell,staff';
+    const owner = (await login('owner-a')).headers.get('set-cookie')!.split(';')[0]!;
+    const refused = await apiRequest(app, 'GET', reads, owner);
+    expect(refused.status).toBe(403);
+    expect((await errorOf(refused)).code).toBe('sub_closed_owner');
+    await paidUntil('2099-12-31');
+    const worker = (await login('hr-a')).headers.get('set-cookie')!.split(';')[0]!;
+    expect((await apiRequest(app, 'GET', reads, worker)).status).toBe(200);
+    await paidUntil('2026-10-18');
+    const closed = await apiRequest(app, 'GET', reads, worker);
+    expect(closed.status).toBe(403);
+    expect((await errorOf(closed)).code).toBe('sub_closed');
+    expect((await apiRequest(app, 'GET', reads, worker)).status).toBe(401);
+  });
+
   it('владелец входит: в меню только «Моя организация», остальное — 403, «Подписка» открыта', async () => {
     const res = await login('owner-a');
     expect(res.status).toBe(200);

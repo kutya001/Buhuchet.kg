@@ -52,7 +52,8 @@ describe('чтения оболочки одним запросом (docs/decisi
 
   it('общий запрос отказал, пришёл не тот ответ или без ключа — каждый повторяется сам', async () => {
     for (const reply of [
-      json({ error: { code: 'unauthorized', message: '' } }, 401),
+      json({ error: { code: 'sub_closed_owner', message: '' } }, 403),
+      json({ error: { code: 'internal_error', message: '' } }, 500),
       json({ error: { code: 'not_found', message: '' } }, 404),
       new Response('<html>', { status: 200 }),
       json({ items: {} }),
@@ -63,6 +64,23 @@ describe('чтения оболочки одним запросом (docs/decisi
         read('news', async () => json('news')),
       ]);
       expect(await Promise.all(got.map((r) => r.json()))).toEqual(['bell', 'news']);
+    }
+  });
+
+  it('сеанс закрыт или входа нет — тот же отказ каждому, без повтора', async () => {
+    for (const [code, status] of [
+      ['sub_closed', 403],
+      ['blocked', 403],
+      ['unauthorized', 401],
+    ] as const) {
+      const alone = vi.fn(async () => json({}));
+      const read = createShellReads(async () => json({ error: { code, message: 'x' } }, status));
+      const got = await Promise.all([read('bell', alone), read('news', alone)]);
+      expect(alone).not.toHaveBeenCalled();
+      for (const res of got) {
+        expect(res.status).toBe(status);
+        expect(await res.json()).toEqual({ error: { code, message: 'x' } });
+      }
     }
   });
 

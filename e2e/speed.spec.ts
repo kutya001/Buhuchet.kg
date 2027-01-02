@@ -35,14 +35,45 @@ test('общий скрипт экрана — в пределе', async ({ page
 for (const { path, max } of SCREENS) {
   test(`запросов при открытии ${path} — не больше ${max}`, async ({ page }) => {
     const calls: string[] = [];
+    let last = Date.now();
     page.on('request', (r) => {
       const url = new URL(r.url());
-      if (url.pathname.startsWith('/api/')) calls.push(url.pathname);
+      // Отчёт браузера о CSP — не запрос экрана.
+      if (!url.pathname.startsWith('/api/') || url.pathname === '/api/csp-report') return;
+      calls.push(url.pathname);
+      last = Date.now();
     });
-    const counted = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/reads');
     await page.goto(path);
-    expect((await counted).status()).toBe(200);
-    await page.waitForLoadState('networkidle');
+    await expect(page.locator('[data-bell]')).toBeVisible();
+    // Экран открылся: запросов не было полторы секунды (`networkidle` ждёт и недочитанный ответ 404 логотипа).
+    await expect
+      .poll(() => calls.includes('/api/reads') && Date.now() - last > 1_500, { timeout: 20_000 })
+      .toBe(true);
     expect(calls.length, calls.join('\n')).toBeLessThanOrEqual(max);
   });
 }
+
+test('код окон не загрузился — экран остаётся, окно открывается, когда связь вернулась', async ({
+  page,
+}) => {
+  await page.goto('/app/cps/all');
+  await expect(page.locator('[data-bell]')).toBeVisible();
+  // Код окон уже мог прийти в паузе: новая страница, где части скрипта после показа экрана не приходят.
+  let blocked = true;
+  await page.addInitScript(() => {
+    window.requestIdleCallback = () => 0;
+  });
+  await page.reload();
+  await expect(page.locator('[data-bell]')).toBeVisible();
+  await expect(page.locator('[data-screen-loading]')).toHaveCount(0);
+  await page.route('**/_next/static/**', (route) =>
+    blocked ? route.abort('internetdisconnected') : route.continue(),
+  );
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/app/cps/all?profile=1');
+  });
+  await expect(page.getByText('Нет связи с сервером').first()).toBeVisible();
+  await expect(page.locator('[data-bell]')).toBeVisible();
+  blocked = false;
+  await expect(page.getByRole('dialog', { name: 'Мой профиль' })).toBeVisible({ timeout: 15_000 });
+});

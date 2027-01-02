@@ -82,7 +82,8 @@ async function bellPage(page: Page, reload = false) {
   if (reload) await page.reload();
   else await page.goto('/app/home');
   const reply = (await (await counted).json()) as
-    { unseen: number } | { items: { bell: { body: { unseen: number } } } };
+    { unseen: number } | { items: { bell: { status: number; body: { unseen: number } } } };
+  if ('items' in reply) expect(reply.items.bell.status).toBe(200);
   const { unseen } = 'items' in reply ? reply.items.bell.body : reply;
   const bell = page.locator('[data-bell]');
   await expect(bell).toHaveAttribute('data-unseen', String(unseen));

@@ -22,6 +22,9 @@ export const readsRoute = createRoute({
   },
 });
 
+/** Сколько методов сразу: у экземпляра сайта 6 соединений с базой, остальные — другим запросам. */
+const AT_ONCE = 4;
+
 /**
  * Каждый метод вызывается в этом же процессе целиком, со своей проверкой права и области: здесь прав
  * нет и быть не должно. Сеанс и права, которые только что проверил `sessionGuard`, передаются дальше,
@@ -36,13 +39,15 @@ export function readsHandler(
     const session = c.get('session')!;
     const env = { inner: { session, access: c.get('access') } };
     const headers = { 'x-request-id': c.get('requestId') };
-    const entries = await Promise.all(
-      c.req.valid('query').of.map(async (key) => {
+    const queue = [...c.req.valid('query').of];
+    const items: ShellReads['items'] = {};
+    const worker = async () => {
+      for (let key = queue.shift(); key; key = queue.shift()) {
         const res = await fetchApp(new Request(`${base}${SHELL_READS[key]}`, { headers }), env);
-        const body: unknown = await res.json().catch(() => null);
-        return [key, { status: res.status, body }] as const;
-      }),
-    );
-    return c.json({ items: Object.fromEntries(entries) }, 200);
+        items[key] = { status: res.status, body: await res.json().catch(() => null) };
+      }
+    };
+    await Promise.all(Array.from({ length: AT_ONCE }, worker));
+    return c.json({ items }, 200);
   };
 }
