@@ -54,7 +54,7 @@ import { useViewSettings } from '../lists/view-settings';
 import { useShell } from '../shell/context';
 import { useKbAdmAdd } from './kbadm-add';
 import { KbAdmHistory } from './kbadm-history';
-import { VideoEditDialog } from './video-form';
+import { VideoEditDialog, videoTabOptions } from './video-form';
 import { guideSummary, VideoGuideDialog } from './video-guide-form';
 
 /** Недавно изменённые сверху (прототип `sort:{key:'upd',dir:-1}`). */
@@ -709,6 +709,13 @@ function VideoAdminCardDialog({
             v.duration ? videoTime(v.duration) : t('video.adm.duration_later'),
           )}
           {row(t('video.col.module'), v.moduleTitle)}
+          {v.tab
+            ? row(
+                t('video.form.f.tab'),
+                videoTabOptions(t, v.module ?? '', v.tab).find(([id]) => id === v.tab)?.[1] ??
+                  v.tab,
+              )
+            : null}
           {row(t('video.adm.article'), card.articleTitle ?? '—')}
           {row(t('video.col.ord'), v.ord)}
           {row(t('video.col.audience'), t(`video.aud.${v.audience}`))}

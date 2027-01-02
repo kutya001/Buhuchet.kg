@@ -172,6 +172,11 @@ export interface ModalProps {
   sticky?: boolean;
   /** Без «На весь экран» (окно видео: у плеера своя кнопка, прототип `noMax`). */
   noMax?: boolean;
+  /**
+   * Содержимому нужно больше места (документ начисления «Подробнее»): true разворачивает окно, false
+   * возвращает вид, который выбран кнопкой «На весь экран». Сам выбор не сохраняется.
+   */
+  expand?: boolean;
   /** На телефоне тянуть вниз только за ручку и шапку (в окне свои жесты по содержимому). */
   swipeHead?: boolean;
   /** На телефоне — на весь экран, а не шторкой (окна подбора: прототип `.modal.pickm`). */
@@ -294,6 +299,7 @@ export function Modal({
   dirty,
   sticky = false,
   noMax = false,
+  expand,
   swipeHead = false,
   phoneFull = false,
   touch = false,
@@ -320,6 +326,13 @@ export function Modal({
     setAsking(false);
     setTouched(false);
     setTyped(false);
+  }
+
+  const [expanded, setExpanded] = useState(expand);
+  if (expanded !== expand) {
+    setExpanded(expand);
+    if (expand !== undefined && canMax)
+      setMax(expand || windows.max[kind as keyof typeof windows.max]);
   }
 
   const frame = useRef<HTMLDivElement>(null);

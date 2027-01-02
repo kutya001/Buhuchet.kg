@@ -19,7 +19,7 @@ import { VideoMdButton } from '../kb/video/video-parts';
  * Ссылка на видео (`#video:<код>`, прототип v79) — кнопка «▶ <название> · 3:25», открывает окно видео.
  */
 
-/** Ссылка внутри платформы: модуль (вкладка), статья Базы знаний или видео. */
+/** Ссылка внутри платформы: модуль (вкладка), статья Базы знаний, настройка функции или видео. */
 export type NewsInnerLink = Exclude<NewsLink, { kind: 'url' }>;
 
 type TextSpan = Extract<NewsSpan, { text: string }>;
@@ -173,7 +173,7 @@ function Spans({ spans, onLink }: { spans: NewsSpan[]; onLink: (link: NewsInnerL
         <a
           key={i}
           href="#"
-          data-news-link={link.kind === 'art' ? `art:${link.id}` : `mod:${link.module}`}
+          data-news-link={link.kind === 'mod' ? `mod:${link.module}` : `${link.kind}:${link.id}`}
           onClick={(e: MouseEvent) => {
             e.preventDefault();
             onLink(link);
@@ -233,7 +233,7 @@ function ListView({ node, onLink }: { node: ListNode; onLink: (link: NewsInnerLi
  * Ссылка на видео в тексте новости — кнопка «▶ <название> · 3:25» (прототип `vidMdBtn`). Видео нет или человеку
  * закрыто — кнопки нет (версия 224, П4): кнопка без видео только сбивает.
  */
-function NewsVideoButton({ id, onOpen }: { id: string; onOpen: () => void }) {
+export function NewsVideoButton({ id, onOpen }: { id: string; onOpen: () => void }) {
   const video = useLinkedVideo(id);
   return video ? <VideoMdButton video={video} onOpen={onOpen} /> : null;
 }

@@ -10,6 +10,7 @@ import {
   VIDEO_FILE_MAX_BYTES,
   VIDEO_FIRST_ROLES,
   VIDEO_MESSAGES,
+  VIDEO_TAB_ON,
   VIDEO_TITLE_MAX,
   videoContentType,
   videoFormProblems,
@@ -40,6 +41,7 @@ import { fileSizeText } from '../files/files-data';
 import { videoCoverUrl } from '../kb/video/video-data';
 import { PlayerHost } from '../kb/video/video-player';
 import { settled } from '../l10n/fail-text';
+import { isModuleId, MODULES } from '../shell/modules';
 import { useErrorText, useFailText, useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
 import { kbAdminMetaQuery } from './kbadm-data';
@@ -69,6 +71,7 @@ interface FormState {
   yt: string;
   description: string;
   module: string;
+  tab: string;
   article: string;
   ord: string;
   audience: VideoAudience;
@@ -85,7 +88,9 @@ interface FormState {
 const withAudience = (f: FormState, audience: VideoAudience): FormState => ({
   ...f,
   audience,
-  ...(audience === 'client' ? { kind: 'pres', module: '', article: '', landing: false } : {}),
+  ...(audience === 'client'
+    ? { kind: 'pres', module: '', tab: '', article: '', landing: false }
+    : {}),
   ...(audience === 'all' ? {} : { first: '' }),
 });
 
@@ -96,6 +101,7 @@ const stateOf = (v: VideoAdminItem | null, next: { ord: number; landing: number 
   yt: v?.ytId ? `https://youtu.be/${v.ytId}` : '',
   description: v?.description ?? '',
   module: v?.module ?? '',
+  tab: v?.tab ?? '',
   article: v?.article ?? '',
   ord: String(v?.ord ?? next.ord),
   audience: v?.audience ?? 'all',
@@ -118,6 +124,23 @@ function moduleOptions(t: Translate): [string, string][] {
     ]),
     ['kb', t(KB_MODULE_TITLES.kb)],
   ];
+}
+
+/**
+ * Вкладки модуля для ролика (прототип v229 `vidTabL`): «Включение и настройка» — у модуля, который
+ * включают в «Учётной политике»; у модуля без вкладок — пусто. `keep` — сохранённая вкладка, которой уже
+ * нет: остаётся в списке своим кодом.
+ */
+export function videoTabOptions(t: Translate, module: string, keep = ''): [string, string][] {
+  const business = MENU_MODULES.find((m) => m.id === module);
+  const tabs = business && isModuleId(module) ? (MODULES[module].tabs ?? []) : [];
+  if (tabs.length < 2) return [];
+  const out: [string, string][] = [
+    ...(business?.feature ? [[VIDEO_TAB_ON, t('video.tabs.on')] as [string, string]] : []),
+    ...tabs.map((x): [string, string] => [x.id, t(x.label)]),
+  ];
+  if (keep && !out.some(([id]) => id === keep)) out.push([keep, keep]);
+  return out;
 }
 
 /** Текст ошибки формы по коду (словарь `video.msg.*`); нет в словаре — текст сервера. */
@@ -452,6 +475,7 @@ export function VideoEditDialog({
       cover: coverInputOf(),
       description: form.description.trim().slice(0, VIDEO_DESC_MAX),
       module: form.module || null,
+      tab: form.tab || null,
       article: form.article || null,
       ord: Math.max(0, Math.floor(Number(shownForm.ord) || 0)),
       audience: form.audience,
@@ -877,12 +901,31 @@ export function VideoEditDialog({
                 value={form.module}
                 disabled={forClient}
                 onChange={(e) => {
-                  set('module', e.target.value);
+                  // Вкладки — свои у каждого модуля.
+                  setForm((x) => ({ ...x, module: e.target.value, tab: '' }));
                   setErrors((x) => ({ ...x, module: undefined }));
                 }}
                 className={`${inputClass()} cursor-pointer`}
               >
                 {moduleOptions(t).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field id={f('tab')} label={t('video.form.f.tab')} hint={t('video.form.f.tab_hint')}>
+            {(c) => (
+              <select
+                {...c}
+                value={form.tab}
+                disabled={forClient || !videoTabOptions(t, form.module).length}
+                onChange={(e) => set('tab', e.target.value)}
+                className={`${inputClass()} cursor-pointer`}
+              >
+                <option value="">{t('video.tabs.all')}</option>
+                {videoTabOptions(t, form.module, form.tab).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>

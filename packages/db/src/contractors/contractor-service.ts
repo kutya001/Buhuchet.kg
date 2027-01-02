@@ -45,7 +45,7 @@ import {
   type TariffPeriod,
   type YearMonth,
 } from '@buhuchet/domain';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, sql, type SQL } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { Tx } from '../client';
 import { feeSubject, saveFeeLate } from '../fees/fees';
 import { writeHistory } from '../history';
@@ -1059,7 +1059,8 @@ async function submittedOf(tx: Tx, contractorId: string): Promise<ServiceImpact[
       and(
         eq(reports.contractorId, contractorId),
         eq(reports.superseded, false),
-        isNotNull(reports.submittedOn),
+        // У закрытого владельцем («Закрыть прошлые отчёты») даты сдачи нет.
+        or(isNotNull(reports.submittedOn), isNotNull(reports.closedAt)),
       ),
     )
     .orderBy(reports.periodStart, reportTypes.shortName);

@@ -1,5 +1,6 @@
 import {
   KB_HOWS,
+  KB_LINK,
   KB_KNOWN_BATCH,
   KB_KNOWN_KEY_MAX,
   KB_SHOW_AUTOS,
@@ -154,13 +155,22 @@ export const KbArticleItem = z.object({
   module: z.string().nullable(),
   text: z.string(),
   read: z.boolean(),
+  /** Только владельцу: статья выключенной функции — открывается по ссылке и из «?», в списке её нет. */
+  off: z.boolean(),
 });
 export type KbArticleItem = z.infer<typeof KbArticleItem>;
 
 export const KbArticleList = z.object({ items: z.array(KbArticleItem) });
 export type KbArticleList = z.infer<typeof KbArticleList>;
 
-const KbInline = z.array(z.object({ text: z.string(), bold: z.literal(true).optional() }));
+const KbInline = z.array(
+  z.object({
+    text: z.string(),
+    bold: z.literal(true).optional(),
+    /** Ссылка внутри платформы: `#art:…`, `#mod:…` или `#feat:…`. */
+    link: z.string().regex(KB_LINK).optional(),
+  }),
+);
 
 /**
  * Блок статьи: заголовок, абзац, цитата, список (пункты с глубиной), описание экрана модуля или

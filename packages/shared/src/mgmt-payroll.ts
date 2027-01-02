@@ -37,7 +37,9 @@ export const PayStageCode = z.enum(['none', 'draft', 'fixing', 'approved', 'part
 
 /* ── Таблицы ── */
 
-export const PayGridParam = z.object({ grid: z.enum(['docs', 'pls', 'outs', 'time', 'ppl']) });
+export const PayGridParam = z.object({
+  grid: z.enum(['docs', 'docp', 'pls', 'outs', 'time', 'timep', 'ppl']),
+});
 const Period = { from: PayMonth.optional(), to: PayMonth.optional() };
 export const PayGridQuery = ListQueryParams.extend(Period);
 export const PayGridValuesQuery = ListValuesQuery.extend(Period);
@@ -110,8 +112,12 @@ export const PayRowView = z.object({
   advance: Tyiyn,
   due: Tyiyn,
   paid: Tyiyn,
+  /** Удержано лишнее прошлых месяцев: входит в `advance`, в `paid` — нет. */
+  withheld: Tyiyn,
   left: Tyiyn,
   over: Tyiyn,
+  firm: Tyiyn,
+  top: Tyiyn,
   cost: Tyiyn,
   noContract: z.boolean(),
 });

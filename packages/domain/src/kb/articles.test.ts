@@ -74,6 +74,28 @@ describe('статья по блокам', () => {
     ]);
   });
 
+  it('ссылки внутри платформы: статья, модуль, настройка функции; чужой адрес — только текст', () => {
+    expect(
+      kbArticleBlocks(
+        '<p>См. <a href="#art:a_ma9"><b>закрытие</b> месяца</a>, <a href="#feat:mgmt">настройку</a>, <a href="#mod:org.policy">модуль</a> и <a href="javascript:alert(1)">это</a>.</p>',
+      ),
+    ).toEqual([
+      {
+        type: 'p',
+        inline: [
+          { text: 'См. ' },
+          { text: 'закрытие', bold: true, link: '#art:a_ma9' },
+          { text: ' месяца', link: '#art:a_ma9' },
+          { text: ', ' },
+          { text: 'настройку', link: '#feat:mgmt' },
+          { text: ', ' },
+          { text: 'модуль', link: '#mod:org.policy' },
+          { text: ' и это.' },
+        ],
+      },
+    ]);
+  });
+
   it('картинка из хранилища — отдельным блоком, другие адреса пропускаются (задача 2.39)', () => {
     const id = '0b6f1c2e-3a4d-4e5f-8a9b-0c1d2e3f4a5b';
     const blocks = kbArticleBlocks(

@@ -150,12 +150,12 @@ function vidDone(v){const l=typeof ckAll==='function'?ckAll().filter(i=>i.learn&
 /* ═════════════ Окно видео ═════════════ */
 // Одно окно для всех видео: База знаний, «?» модуля, статьи, новости, шаги уроков, лендинг. Крестик и Esc закрывают, нажатие мимо окна — нет
 function vidOpen(id,o={}){const v=vidById(id);const guest=!!o.guest;
-  const can_=v&&!v.del&&(guest?vidLive(v)&&(o.client?v.aud==='client':v.land&&v.aud!=='client'):isAdmin()||vidOk(v));
+  const can_=v&&!v.del&&(guest?vidLive(v)&&(o.client?v.aud==='client':v.land&&v.aud!=='client'):isAdmin()||vidSee(v));
   if(!can_){if(v&&!v.del&&vidLive(v)&&!guest)return toast('Это видео вам недоступно: модуль выключен или нет прав','lock');
     return openModal({noMax:true,render:()=>({title:'Видео снято с публикации',body:`<div class="state" style="padding:18px 8px">${ic('film','lg')}<b>Видео снято с публикации</b><span>Это видео больше не показывается. Другие видео — во вкладке «Видео» Базы знаний.</span></div>`,foot:`${!guest&&S.loggedIn!==false?`<button class="btn ghost" id="vx-kb">${ic('film','sm')}Все видео</button>`:''}<div class="grow"></div><button class="btn cta" data-close>Закрыть</button>`,mount(el,m){const b=$('#vx-kb',el);if(b)b.onclick=()=>{m.close();go('kb','video')}}})})}
   MODALS.filter(m=>m.vid).forEach(m=>m.close());
   const track=guest?'guest':isAdmin()?null:'user',gd=vidHasGuide(v);let ctl=null;
-  const art=!guest&&v.art?kbArts().find(a=>a.id===v.art):null;const modOk=!guest&&v.kind==='instr'&&v.mod&&v.mod!==S.mod&&mods().some(m=>m.id===v.mod);
+  const art=!guest&&v.art?artSee(v.art):null;const modOk=!guest&&v.kind==='instr'&&v.mod&&v.mod!==S.mod&&mods().some(m=>m.id===v.mod);
   const line=r=>{if(guest)return '';if(!track)return `<span class="muted">${ic('info','sm')} Просмотры администратора платформы в статистику не попадают</span>`;if(r&&r.done)return `<span class="vprog done">${ic('ok','sm')}Просмотрено</span>`;const p=vidPct(v,r);return `<span class="vprog"><span class="bar" aria-hidden="true"><i style="width:${p}%"></i></span><span>Вы посмотрели ${p} %</span></span>`};
   const m=openModal({size:'wide',sticky:true,noMax:true,swipeHead:true,render:()=>({title:esc(v.t),sub:`${o.client?'Видео':VID_K[v.kind]}${v.mod?' · '+esc(vidModT(v)):''}${v.dur?' · '+vidT(v.dur):''}${v.status==='Черновик'?' · <span class="pill sm faint">Черновик</span>':v.off?' · <span class="pill sm red">Снято с публикации</span>':''}`,
     body:`<div class="vid-w${gd?' vid-g':''}"><div class="vid-p"></div><div class="vid-i"><div class="row vid-r"><div class="vid-l">${line(vidRec(v.id))}</div>${vidCues(v).length?vidSubSw('vid-sub'):''}</div>${v.desc?`<div class="vid-ab"><b>О чём видео</b><p class="vid-d">${esc(v.desc)}</p></div>`:''}</div>${gd?vidGuideHtml(v):''}</div>`,
@@ -172,7 +172,7 @@ function vidRoute(){const x=/^#video\/([\w-]+)$/.exec(location.hash);if(!x)retur
 function vidPendGo(){if(!VID.pend||S.loggedIn===false)return;const id=VID.pend;VID.pend=null;setTimeout(()=>{go('kb','video');setTimeout(()=>vidOpen(id),80)},120)}
 // Кнопка «▶ <название> · 3:25» в тексте статьи и новости
 // Видео, которого нет или которое человеку закрыто, в статье и новости не показывается: кнопка без видео только сбивает
-function vidMdBtn(id,lab){const v=vidById(id);if(!v||S.loggedIn!==false&&!isAdmin()&&!vidOk(v))return '';return `<button type="button" class="md-vid" data-vopen="${esc(id)}">${ic('pl','sm')}<span>${v?esc(v.t):lab||'Видео'}${v&&v.dur?' · '+vidT(v.dur):''}</span></button>`}
+function vidMdBtn(id,lab){const v=vidById(id);if(!v||S.loggedIn!==false&&!isAdmin()&&!vidSee(v))return '';return `<button type="button" class="md-vid" data-vopen="${esc(id)}">${ic('pl','sm')}<span>${v?esc(v.t):lab||'Видео'}${v&&v.dur?' · '+vidT(v.dur):''}</span></button>`}
 document.addEventListener('click',e=>{const b=e.target.closest('[data-vopen],[data-vall]');if(!b)return;e.preventDefault();
   if(b.dataset.vopen){const t=b.dataset.vat;vidOpen(b.dataset.vopen,t==null||t===''?{}:{start:+t});return}
   const mod=b.dataset.vall;MODALS.slice().forEach(m=>m.close());VID.vf=mod;go('kb','video',{mod:{type:'enum',vals:[kbModT(mod)]}})});
@@ -181,7 +181,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-vopen],[da
 // В окне «?» первой стоит карточка видео (до трёх) и «Все видео модуля», если их больше одного
 function vidHelpHtml(mod){const l=vidOfMod(mod);if(!l.length)return '';return `<div class="vh"><div class="vh-h"><b>${ic('film','sm')}${l.length>1?'Видеоинструкции модуля':'Видеоинструкция модуля'}</b>${l.length>1?`<button type="button" class="linkbtn" data-vall="${esc(mod)}">Все видео модуля · ${l.length}</button>`:''}</div><div class="vh-l">${l.slice(0,3).map(v=>`<button type="button" class="vh-c" data-vopen="${v.id}">${vidCover(v,{cls:'sm',isNew:vidNew(v)})}<span class="vh-t"><b>${esc(v.t)}</b><span class="muted">${vidT(v.dur)}</span>${vidProg(v)}</span></button>`).join('')}</div></div>`}
 // На ПК у модуля с видеоинструкцией слева от «?» — «▶»: сразу открывает первую видеоинструкцию модуля; на телефоне видео — только в окне «?»
-function vidTopSync(){const b=$('#vhelp');if(!b)return;const l=S.loggedIn===false?[]:vidOfMod(S.mod);b.hidden=!l.length;if(!l.length)return;const v=l[0];b.innerHTML=ic('film');b.title=`Видеоинструкция: ${v.t}`;b.setAttribute('aria-label',`Видеоинструкция: ${v.t}`);b.onclick=()=>vidOpen(v.id)}
+function vidTopSync(){const b=$('#vhelp');if(!b)return;const l=S.loggedIn===false?[]:vidOfMod(S.mod);b.hidden=!l.length;if(!l.length)return;const v=l[0];b.innerHTML=ic('film');b.title=`Видеоинструкция: ${v.t}`;b.setAttribute('aria-label',`Видеоинструкция: ${v.t}`);b.onclick=()=>vidModGo(S.mod)}
 
 /* ═════════════ База знаний: «Видео» ═════════════ */
 function renderKbVideo(body,fresh){const l=vidList();const tr=!isAdmin();

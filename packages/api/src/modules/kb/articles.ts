@@ -10,6 +10,7 @@ import {
   type KbAccess,
   type KbBlock,
   type PermissionId,
+  type KbArticleDef,
 } from '@buhuchet/domain';
 import {
   ApiError,
@@ -22,7 +23,14 @@ import {
 import type { ApiDeps } from '../../deps';
 import type { AppEnv } from '../../env';
 import { apiFail } from '../../errors';
-import { asLearner, markSteps, programContext, visibleArticles } from './state';
+import {
+  asLearner,
+  markSteps,
+  offArticles,
+  programContext,
+  visibleArticles,
+  type KbLearner,
+} from './state';
 
 const error = { 'application/json': { schema: ApiError } };
 const params = z.object({ id: KbCode });
@@ -55,14 +63,19 @@ export function kbArticlesHandler(deps: ApiDeps): RouteHandler<typeof kbArticles
   return async (c) => {
     const items = await asLearner(deps, c, async (tx, learner) => {
       const read = await kbReadArticles(tx, learner.userId);
-      return (await visibleArticles(tx, learner.access)).map((a) => ({
+      const item = (a: KbArticleDef, off: boolean) => ({
         id: a.id,
         section: a.sec,
         title: a.t,
         module: a.mod ?? null,
-        text: kbArticleText(a.html),
+        text: off ? '' : kbArticleText(a.html),
         read: read.has(a.id),
-      }));
+        off,
+      });
+      return [
+        ...(await visibleArticles(tx, learner.access)).map((a) => item(a, false)),
+        ...(await offArticles(tx, learner)).map((a) => item(a, true)),
+      ];
     });
     return c.json({ items }, 200);
   };
@@ -84,6 +97,12 @@ export const kbArticleRoute = createRoute({
   },
 });
 
+/** Что открывается окном: видные статьи, а владельцу — и статьи выключенных функций. */
+const openArticles = async (tx: Tx, learner: KbLearner): Promise<KbArticleDef[]> => [
+  ...(await visibleArticles(tx, learner.access)),
+  ...(await offArticles(tx, learner)),
+];
+
 /**
  * Окно статьи (прототип kbArtDlg): текст — блоками, разметку из справочника на страницу не вставляем;
  * метка описания экрана разворачивается из `kbUi` (как в «Показать как»).
@@ -92,7 +111,7 @@ export function kbArticleHandler(deps: ApiDeps): RouteHandler<typeof kbArticleRo
   return async (c) => {
     const { id } = c.req.valid('param');
     const body = await asLearner(deps, c, async (tx, learner) => {
-      const article = (await visibleArticles(tx, learner.access)).find((a) => a.id === id);
+      const article = (await openArticles(tx, learner)).find((a) => a.id === id);
       if (!article) apiFail(404, 'not_found', 'Статья не найдена');
       const read = await kbReadArticles(tx, learner.userId);
       return articleBody(tx, article, read.has(article.id), learner.access);
@@ -178,7 +197,7 @@ export function kbArticleReadHandler(
     const { id } = c.req.valid('param');
     const { stepId } = c.req.valid('json');
     const body = await asLearner(deps, c, async (tx, learner) => {
-      const articles = await visibleArticles(tx, learner.access);
+      const articles = await openArticles(tx, learner);
       const article = articles.find((a) => a.id === id);
       if (!article) apiFail(404, 'not_found', 'Статья не найдена');
       const first = await kbMarkArticleRead(tx, article.id);

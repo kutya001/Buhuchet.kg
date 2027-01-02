@@ -1,6 +1,6 @@
 'use client';
 
-import { FIRM_SETUP_STEPS, formatDateRu } from '@buhuchet/domain';
+import { FIRM_SETUP_STEPS, formatDateRu, type FirmSetupStep } from '@buhuchet/domain';
 import { Box, buttonClass, Hint, KeyValues, Modal, Note } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -11,6 +11,7 @@ import { firmSettingsQuery } from '../money-data';
 import { GoRow } from '../ops/parts';
 import { PayExample } from '../pay/setup-steps';
 import { SettingsDialog } from './settings-dialog';
+import { PrepNote, StepList } from './step-guide';
 import { METHODS } from './use-setup';
 import { SetupWizard } from './wizard';
 
@@ -91,6 +92,12 @@ export function MgmtOnDialog({ open, onClose }: { open: boolean; onClose: () => 
   const t = useT();
   const learn = useFeatureLesson('mgmt');
   const [next, setNext] = useState<'wizard' | 'example' | null>(null);
+  const [start, setStart] = useState<FirmSetupStep | null>(null);
+  const passed = useQuery({ ...firmSettingsQuery, enabled: open }).data?.steps;
+  const steps = (from: FirmSetupStep | null) => {
+    setStart(from);
+    setNext('wizard');
+  };
   return (
     <>
       <Modal
@@ -100,46 +107,54 @@ export function MgmtOnDialog({ open, onClose }: { open: boolean; onClose: () => 
         size="mid"
         title={t('ma.on.title')}
         footer={
-          <button type="button" className={`${buttonClass('ghost')} ml-auto`} onClick={onClose}>
-            {t('ma.on.later')}
-          </button>
+          <>
+            <button type="button" className={buttonClass('ghost')} onClick={onClose}>
+              {t('ma.on.later')}
+            </button>
+            <div className="grow" />
+            <button
+              type="button"
+              data-ma-go="steps"
+              className={buttonClass('cta')}
+              onClick={() => steps(null)}
+            >
+              {t('ma.on.steps')}
+            </button>
+          </>
         }
       >
         <p className="m-0 text-muted">{t('ma.on.text')}</p>
+        <StepList title={t('ma.on.will')} passed={passed} onGo={steps} />
+        <PrepNote />
         <div data-ma-on="">
-          <GoRow
-            icon="sliders"
-            color="blue"
-            attr="steps"
-            title={t('ma.on.steps')}
-            hint={t('ma.on.steps_x')}
-            onClick={() => setNext('wizard')}
-          />
-          {learn ? (
+          <Box title={t('ma.on.look')}>
+            {learn ? (
+              <GoRow
+                icon="grad"
+                color="green"
+                attr="lesson"
+                title={t('ma.on.lesson')}
+                hint={t('ma.on.lesson_x')}
+                onClick={() => {
+                  onClose();
+                  learn();
+                }}
+              />
+            ) : null}
             <GoRow
-              icon="grad"
-              color="green"
-              attr="lesson"
-              title={t('ma.on.lesson')}
-              hint={t('ma.on.lesson_x')}
-              onClick={() => {
-                onClose();
-                learn();
-              }}
+              icon="eye"
+              color="yellow"
+              attr="example"
+              title={t('ma.on.example')}
+              hint={t('ma.on.example_x')}
+              onClick={() => setNext('example')}
             />
-          ) : null}
-          <GoRow
-            icon="eye"
-            color="yellow"
-            attr="example"
-            title={t('ma.on.example')}
-            hint={t('ma.on.example_x')}
-            onClick={() => setNext('example')}
-          />
+          </Box>
         </div>
       </Modal>
       <SetupWizard
         open={next === 'wizard'}
+        start={start}
         onClose={() => {
           setNext(null);
           onClose();
@@ -196,6 +211,18 @@ export function MgmtPreDialog({
         }
       >
         <p className="m-0 text-muted">{t('ma.pre.text')}</p>
+        <Box title={t('ma.pre.get')}>
+          <ul className="m-0 grid list-disc gap-1 pl-[18px] text-[13px] leading-normal">
+            {(['money', 'profit', 'pay', 'debts'] as const).map((k) => (
+              <li key={k}>
+                <b>{t(`ma.pre.get_${k}`)}</b> {t(`ma.pre.get_${k}_x`)}
+              </li>
+            ))}
+          </ul>
+        </Box>
+        <StepList title={t('ma.pre.ask')} />
+        <PrepNote />
+        <Note icon="lock">{t('ma.pre.safe')}</Note>
         <GoRow
           icon="coins"
           color="yellow"

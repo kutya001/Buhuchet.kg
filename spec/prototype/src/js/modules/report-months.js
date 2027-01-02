@@ -11,10 +11,10 @@ const rmTitle=m=>`За ${MONTHS[+m.slice(5,7)-1]} ${m.slice(0,4)}`;
 // Строка плана: что по отчёту нужно сделать и что уже сделано. «Сдать» — у всех, кроме видов «только уплата»; «уплатить» — у видов с суммой,
 // если сумма не нулевая (не указана — тоже «уплатить»: её ещё нужно рассчитать). Без «Учёта оплаты налогов» оплата не отмечается, поэтому месяц закрывает одна сдача
 function rmItem(r){const t=tR(r),tp=feat('taxpay'),sub=!t.payOnly,pay=!!t.sum&&r.sum!==0;
-  const subDone=!sub||r.status==='Сдан',payDone=!pay||!tp||(r.sum>0&&r.paid>=r.sum);
+  const subDone=!sub||r.status==='Сдан',payDone=!pay||!tp||clP(r)||(r.sum>0&&r.paid>=r.sum);
   const sum=pay&&r.sum>0?r.sum:0,paid=sum?Math.min(r.paid||0,sum):0;
   const open=[sub&&!subDone?r.due:null,pay&&!payDone?r.payDue:null].filter(Boolean).sort();
-  return {r,sub,pay,subDone,payDone,noSum:pay&&r.sum==null,sum,paid,left:Math.round((sum-paid)*100)/100,late:!!(r.overdue||r.payOverdue),when:open[0]||r.due}}
+  return {r,sub,pay,subDone,payDone,noSum:pay&&r.sum==null&&!clP(r),sum,paid,left:Math.round((sum-paid)*100)/100,late:!!(r.overdue||r.payOverdue),when:open[0]||r.due}}
 // План по месяцам: прежние версии отчётов и «Не требуется» в него не входят. Внутри месяца — от ближайшего срока
 function rmPlan(rs){const by={};rs.forEach(r=>{if(r.superseded||r.status==='Не требуется')return;const m=rmYm(r);(by[m]=by[m]||[]).push(rmItem(r))});
   return Object.keys(by).sort().map(m=>rmGroup(m,by[m]))}
@@ -111,7 +111,7 @@ const rmNow=()=>addMonths(ym(TODAY),-1);
 function rmRender(body,fresh){if(!S.rmM)S.rmM=rmNow();const m=S.rmM,q=S.repAct||'all';
   const base=()=>visReports().filter(r=>!r.superseded&&r.status!=='Не требуется'&&rmYm(r)===m);
   const rs=base(),g=rmGroup(m,rs.map(rmItem)),cps=new Set(rs.map(r=>r.cp)).size;
-  body.innerHTML=`${txNote()}<div class="calhead rm-head"><button class="icon-btn raised" data-rmm="-1" aria-label="Предыдущий месяц">${ic('left')}</button><h3>${rmTitle(m)}</h3><button class="icon-btn raised" data-rmm="1" aria-label="Следующий месяц">${ic('right')}</button>${m===rmNow()?'':`<button class="btn sm ghost" data-rmm="0" title="Месяц, отчёты за который сдаются сейчас">${ic('calendar','sm')}Прошлый месяц</button>`}<div class="grow" style="flex:1"></div><span class="hint">Что сдать и оплатить за месяц: по каким контрагентам и к какому сроку</span></div>
+  body.innerHTML=`${txNote()}<div class="calhead rm-head"><button class="icon-btn raised" data-rmm="-1" aria-label="Предыдущий месяц">${ic('left')}</button><h3>${rmTitle(m)}</h3><button class="icon-btn raised" data-rmm="1" aria-label="Следующий месяц">${ic('right')}</button>${m===rmNow()?'':`<button class="btn sm ghost" data-rmm="0" title="Месяц, отчёты за который сдаются сейчас">${ic('calendar','sm')}Прошлый месяц</button>`}${rpBtn(m)}<div class="grow" style="flex:1"></div><span class="hint">Что сдать и оплатить за месяц: по каким контрагентам и к какому сроку</span></div>
     ${rmOvHtml(m,q)}
     ${rs.length?`<div class="rm-total"><span class="muted">${cps} ${plural(cps,'контрагент','контрагента','контрагентов')}</span>${rmSumHtml(g)}</div>`:''}
     <div id="rg"></div>`;

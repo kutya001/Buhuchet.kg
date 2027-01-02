@@ -47,6 +47,7 @@ import {
   useValues,
   type WindowProps,
 } from './parts';
+import { WideRows } from './sheet-wide';
 import { usePayWin, type PayWinApi, type PayWin } from './wins';
 
 /*
@@ -277,11 +278,16 @@ function SheetRows({
   month,
   edit,
   fix,
+  wide,
+  onWide,
 }: {
   rows: readonly PayRowView[];
   month: YearMonth;
   fix: boolean;
   edit: boolean;
+  /** «Подробнее»: полная таблица по группам (С1). */
+  wide: boolean;
+  onWide: (wide: boolean) => void;
 }) {
   const t = useT();
   const win = usePayWin();
@@ -320,102 +326,139 @@ function SheetRows({
       run: () => win.open({ w: 'person', id: personId }),
     },
   ];
-  const table = (title: string, list: readonly PayRowView[], interns: boolean) =>
-    list.length ? (
+  const pencil = (r: PayRowView) => (
+    <button
+      type="button"
+      data-pay-adjust={r.personId}
+      className={iconButtonClass('sm')}
+      title={t('pay.w.adjust')}
+      aria-label={t('pay.w.adjust_of', { name: r.name })}
+      onClick={(e) => {
+        e.stopPropagation();
+        menu.show(e.currentTarget, actions(r.personId));
+      }}
+    >
+      <Icon name="edit" size="sm" />
+    </button>
+  );
+  const bare = (r: PayRowView) =>
+    r.noContract ? (
+      <span className="text-[12px] text-caution-label">{t('pay.w.no_contract_short')}</span>
+    ) : null;
+  const open = (personId: string) => win.open({ w: 'how', personId, month, fix });
+  const first = rows.some((r) => r.kind !== 'st');
+  const box = (
+    title: string,
+    interns: boolean,
+    node: (title: string, list: readonly PayRowView[], interns: boolean) => ReactNode,
+  ) => {
+    const list = rows.filter((r) => (r.kind === 'st') === interns);
+    if (!list.length) return null;
+    return (
       <Box
         title={title}
-        actions={<span className="text-[12px] font-normal text-muted">{t('pay.w.row_hint')}</span>}
+        actions={
+          <>
+            <span className="text-[12px] font-normal text-muted max-md:hidden">
+              {t('pay.w.row_hint')}
+            </span>
+            {interns !== first ? (
+              <button
+                type="button"
+                data-pay-wide-toggle=""
+                aria-pressed={wide}
+                className={buttonClass('default', 'sm')}
+                onClick={() => onWide(!wide)}
+              >
+                <Icon name={wide ? 'up' : 'table'} size="sm" />
+                {t(wide ? 'pay.wide.less' : 'pay.wide.more')}
+              </button>
+            ) : null}
+          </>
+        }
       >
-        <MiniTable
-          label={title}
-          empty=""
-          columns={[
-            { key: 'name', label: t('pay.c.who') },
-            { key: 'gross', label: t('pay.c.gross'), numeric: true },
-            ...(interns
-              ? []
-              : [
-                  { key: 'soc', label: t('pay.how.soc_short'), numeric: true },
-                  { key: 'tax', label: t('pay.how.tax_short'), numeric: true },
-                ]),
-            { key: 'advance', label: t('pay.out.adv'), numeric: true },
-            { key: 'due', label: t('pay.doc.due'), numeric: true },
-            { key: 'left', label: t('pay.c.left'), numeric: true },
-            { key: 'cost', label: t('pay.c.cost'), numeric: true },
-            ...(edit ? [{ key: 'edit', label: '', actions: true, width: 40 }] : []),
-          ]}
-          rows={[
-            ...list.map((r) => ({
-              key: r.personId,
-              cells: {
-                name: (
-                  <>
-                    {r.name}
-                    <div className="max-w-[360px] text-[12px] whitespace-normal text-muted">
-                      {text(r)}
-                    </div>
-                    {r.noContract ? (
-                      <span className="text-[12px] text-caution-label">
-                        {t('pay.w.no_contract_short')}
-                      </span>
-                    ) : null}
-                  </>
-                ),
-                gross: fmt(r.gross),
-                soc: fmt(r.soc),
-                tax: fmt(r.tax),
-                advance: fmt(r.advance),
-                due: <b>{fmt(r.due)}</b>,
-                left: fmt(r.left),
-                cost: fmt(r.cost),
-                edit: (
-                  <button
-                    type="button"
-                    data-pay-adjust={r.personId}
-                    className={iconButtonClass('sm')}
-                    title={t('pay.w.adjust')}
-                    aria-label={t('pay.w.adjust_of', { name: r.name })}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      menu.show(e.currentTarget, actions(r.personId));
-                    }}
-                  >
-                    <Icon name="edit" size="sm" />
-                  </button>
-                ),
-              },
-            })),
-            {
-              key: 'total',
-              total: true,
-              cells: {
-                name: t('pay.w.total'),
-                gross: fmt(sum(list, 'gross')),
-                soc: fmt(sum(list, 'soc')),
-                tax: fmt(sum(list, 'tax')),
-                advance: fmt(sum(list, 'advance')),
-                due: fmt(sum(list, 'due')),
-                left: fmt(sum(list, 'left')),
-                cost: fmt(sum(list, 'cost')),
-              },
-            },
-          ]}
-          onOpen={(personId) => win.open({ w: 'how', personId, month, fix })}
-        />
+        {node(title, list, interns)}
       </Box>
-    ) : null;
+    );
+  };
+  const full = (title: string, list: readonly PayRowView[], interns: boolean) => (
+    <WideRows
+      label={title}
+      rows={list}
+      interns={interns}
+      name={(r) => (
+        <>
+          {r.name} {bare(r)}
+        </>
+      )}
+      edit={edit ? pencil : undefined}
+      onOpen={open}
+    />
+  );
+  const table = (title: string, list: readonly PayRowView[], interns: boolean) => (
+    <MiniTable
+      label={title}
+      empty=""
+      columns={[
+        { key: 'name', label: t('pay.c.who') },
+        { key: 'gross', label: t('pay.c.gross'), numeric: true },
+        ...(interns
+          ? []
+          : [
+              { key: 'soc', label: t('pay.how.soc_short'), numeric: true },
+              { key: 'tax', label: t('pay.how.tax_short'), numeric: true },
+            ]),
+        { key: 'advance', label: t('pay.out.adv'), numeric: true },
+        { key: 'due', label: t('pay.doc.due'), numeric: true },
+        { key: 'left', label: t('pay.c.left'), numeric: true },
+        { key: 'cost', label: t('pay.c.cost'), numeric: true },
+        ...(edit ? [{ key: 'edit', label: '', actions: true, width: 40 }] : []),
+      ]}
+      rows={[
+        ...list.map((r) => ({
+          key: r.personId,
+          cells: {
+            name: (
+              <>
+                {r.name}
+                <div className="max-w-[360px] text-[12px] whitespace-normal text-muted">
+                  {text(r)}
+                </div>
+                {bare(r)}
+              </>
+            ),
+            gross: fmt(r.gross),
+            soc: fmt(r.soc),
+            tax: fmt(r.tax),
+            advance: fmt(r.advance),
+            due: <b>{fmt(r.due)}</b>,
+            left: fmt(r.left),
+            cost: fmt(r.cost),
+            edit: pencil(r),
+          },
+        })),
+        {
+          key: 'total',
+          total: true,
+          cells: {
+            name: t('pay.w.total'),
+            gross: fmt(sum(list, 'gross')),
+            soc: fmt(sum(list, 'soc')),
+            tax: fmt(sum(list, 'tax')),
+            advance: fmt(sum(list, 'advance')),
+            due: fmt(sum(list, 'due')),
+            left: fmt(sum(list, 'left')),
+            cost: fmt(sum(list, 'cost')),
+          },
+        },
+      ]}
+      onOpen={open}
+    />
+  );
   return (
     <>
-      {table(
-        t('pay.tab.ppl'),
-        rows.filter((r) => r.kind !== 'st'),
-        false,
-      )}
-      {table(
-        t('pay.w.interns'),
-        rows.filter((r) => r.kind === 'st'),
-        true,
-      )}
+      {box(t('pay.tab.ppl'), false, wide ? full : table)}
+      {box(t('pay.w.interns'), true, wide ? full : table)}
       {menu.node}
     </>
   );
@@ -514,23 +557,33 @@ export function SheetWindow({ open, onClose, id }: WindowProps & { id: string })
   const t = useT();
   const query = useQuery(paySheetQuery(id));
   const s = query.data;
+  const [wide, setWide] = useState(false);
   return (
     <Modal
       open={open}
       onClose={onClose}
       size="wide"
+      expand={wide}
       title={s ? t('pay.doc.no', { n: s.no }) : t('pay.c.doc')}
       sub={s ? t('pay.w.for_month', { month: monthText(s.month) }) : undefined}
       footer={s ? <SheetFooter s={s} /> : <DoneFooter onClose={onClose} />}
     >
-      <Gate query={query}>{(x) => <SheetBody s={x} />}</Gate>
+      <Gate query={query}>{(x) => <SheetBody s={x} wide={wide} onWide={setWide} />}</Gate>
     </Modal>
   );
 }
 
 const leftOf = (s: PaySheetView) => (s.open ? 0 : sum(s.rows, 'left'));
 
-function SheetBody({ s }: { s: PaySheetView }) {
+function SheetBody({
+  s,
+  wide,
+  onWide,
+}: {
+  s: PaySheetView;
+  wide: boolean;
+  onWide: (wide: boolean) => void;
+}) {
   const t = useT();
   const toast = useToast();
   const win = usePayWin();
@@ -660,7 +713,14 @@ function SheetBody({ s }: { s: PaySheetView }) {
       {configured ? (
         <Note icon="sliders">{t('pay.w.configured', { what: configured })}</Note>
       ) : null}
-      <SheetRows rows={s.rows} month={s.month} edit={edit} fix={!!s.fix} />
+      <SheetRows
+        rows={s.rows}
+        month={s.month}
+        edit={edit}
+        fix={!!s.fix}
+        wide={wide}
+        onWide={onWide}
+      />
       {s.unpaid.length ? (
         <Fold
           box

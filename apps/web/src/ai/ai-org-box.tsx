@@ -7,7 +7,6 @@ import {
   buttonClass,
   CheckRow,
   ConfirmDialog,
-  HelpTip,
   Hint,
   Icon,
   Modal,
@@ -22,12 +21,12 @@ import { api, callApi } from '../api-client';
 import { useCopyText } from '../kb/video/video-copy';
 import { useErrorText, useT } from '../l10n/provider';
 import { BOX_LINK_CLASS } from '../kb/kb-parts';
+import { FeatureHelp } from '../org/feature-help';
 import { tabHref } from '../shell/modules';
 import { AiCan } from './ai-can';
 import { aiConnectionsQuery } from './ai-data';
 import { DayLimit, type AiPolicySave } from './ai-acts';
 import { AiTestTag } from './ai-test';
-import { AiVideoLinks } from './ai-video';
 
 /**
  * «Моя организация» → «Настройки» → «Подключение ИИ» (доработки 25.12.2026, П1; прототип v221 `aiOrgBox`,
@@ -75,7 +74,7 @@ export function AiOrgBox({
           disabled={!own || busy}
           onChange={(on) => void toggle(on)}
           label={t('ai.org.label')}
-          tip={<HelpTip label={t('ai.org.title')} text={t('ai.org.tip')} />}
+          tip={<FeatureHelp feature="ai" on={policy.aiEnabled} />}
         >
           <Hint>
             {t(own ? 'ai.org.own' : 'ai.org.other')}
@@ -85,7 +84,6 @@ export function AiOrgBox({
         {info.data && !info.data.platformOn ? (
           <Note tone="warn">{t('ai.org.platform_off')}</Note>
         ) : null}
-        <AiVideoLinks />
         {own && policy.aiEnabled && info.data ? (
           <>
             <AiAddress url={info.data.url} test={info.data.test} />

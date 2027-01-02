@@ -23,6 +23,7 @@ import {
   type BoardValue,
   type GridBulkAction,
 } from '@buhuchet/ui';
+import { openPastReports } from './past-store';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useCallback,
@@ -413,6 +414,7 @@ export function useReportActions(): {
     rollback: (r) => askBack(r),
     cancel_pay: (r) => void openCancelPay(r),
     not_required: (r) => void openNotRequired(r),
+    past_undo: (r) => openPastReports({ undo: true, ids: [r.id] }),
   };
 
   // Быстрые кнопки списка зовут свежие обработчики: столбцы держат один и тот же объект `quick`.

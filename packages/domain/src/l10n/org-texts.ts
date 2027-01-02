@@ -191,9 +191,6 @@ export const ORG_TEXTS = {
     section: S,
   },
   'org.feature.needs': { ru: 'требует «{name}»', section: S },
-  'org.feature.benefit_line': { ru: 'Что даёт: {text}', section: S },
-  'org.feature.needs_tip': { ru: 'Требует «{name}».', section: S },
-  'org.feature.more': { ru: 'Подробнее: {name}', section: S },
   'org.feature.requires': { ru: 'Сначала включите «{name}»', section: S },
   'org.feature.required_by': {
     ru: 'Сначала отключите «{name}» — она работает только вместе с этой функцией',

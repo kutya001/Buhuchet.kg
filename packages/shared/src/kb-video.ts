@@ -106,6 +106,8 @@ export const VideoItem = z.object({
   module: z.string().nullable(),
   /** Название группы модуля: «Контрагенты», «Админка · Организации» или «Общее». */
   moduleTitle: z.string(),
+  /** Вкладка модуля, о которой ролик; `on` — «Включение и настройка»; null — весь модуль. */
+  tab: z.string().nullable(),
   article: z.string().nullable(),
   ord: z.number().int(),
   description: z.string(),
@@ -126,6 +128,8 @@ export type VideoItem = z.infer<typeof VideoItem>;
 /** Все видео, доступные пользователю, по порядку групп модулей. */
 export const VideoCatalog = z.object({
   items: z.array(VideoItem),
+  /** Только владельцу: видео модулей, скрытых выключенной функцией, — для «?» и ссылок, не для списков. */
+  off: z.array(VideoItem),
   /** Учитываются ли просмотры (не администратор платформы). */
   tracked: z.boolean(),
   /** «Начните с видео» при первом входе (прототип v220 `vidFirst`): код из `items`; null — не предлагать. */
@@ -295,6 +299,8 @@ export const VideoAdminItem = z.object({
   description: z.string(),
   module: z.string().nullable(),
   moduleTitle: z.string(),
+  /** Вкладка модуля, о которой ролик; `on` — «Включение и настройка»; null — весь модуль. */
+  tab: z.string().nullable(),
   article: z.string().nullable(),
   ord: z.number().int(),
   audience: VideoAudienceSchema,
@@ -359,6 +365,11 @@ export const VideoAdminFields = z.object({
   cover: VideoCoverInput,
   description: z.string().max(VIDEO_DESC_MAX * 2),
   module: z.string().max(40).nullable(),
+  /** Вкладка модуля или `on` — «Включение и настройка»; без модуля не сохраняется. */
+  tab: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,39}$/i)
+    .nullable(),
   article: z.string().max(64).nullable(),
   ord: z.number().int().min(0).max(100000),
   audience: VideoAudienceSchema,

@@ -44,6 +44,24 @@ function problemOf(item: StandVideoItem): string | null {
   return cue ? `фраза ${cue.index + 1}` : null;
 }
 
+/**
+ * Вкладки «Учёта» у его роликов (прототип v229, `refDB.videos[].tab`): в списке, с которым ролики уже
+ * загружены на стенд, вкладок нет, а на рабочий сайт он пойдёт тем же коммитом. Те же коды — в миграции
+ * 0227 для записей, которые уже есть.
+ */
+const STAND_VIDEO_TABS: Readonly<Record<string, string>> = {
+  'vd-ma-on': 'on',
+  'vd-ma-main': 'main',
+  'vd-ma-ops': 'ops',
+  'vd-ma-pay1': 'pay',
+  'vd-ma-pay2': 'pay',
+  'vd-ma-cal': 'cal',
+  'vd-ma-debt': 'debt',
+  'vd-ma-rep': 'rep',
+  'vd-ma-close': 'close',
+  'vd-ma-dict': 'dict',
+};
+
 /** «Предлагать при первом входе» — у роли одно видео: с прежнего отметка снимается, как в Админке. */
 async function releaseFirst(tx: Tx, role: VideoFirstRole, keepId: string): Promise<void> {
   const rows = await tx
@@ -141,6 +159,7 @@ export async function seedStandVideos(
         guideCheck: false,
         ytBad: false,
         module: item.module,
+        tab: item.tab !== undefined ? item.tab : (STAND_VIDEO_TABS[item.id] ?? null),
         ord: item.ord,
         audience: item.audience ?? 'all',
         // Связанную статью задаёт Админка; у видео для контрагентов её не бывает.

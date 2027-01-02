@@ -55,7 +55,7 @@ async function reportItems(ctx: AiToolContext, me: string, till: string): Promis
     cells: [
       r.overdue
         ? t('ai.day.late')
-        : r.act === 'both' && r.amount === null
+        : r.act === 'both' && r.amount === null && !r.closedPay
           ? t('ai.day.no_sum')
           : t('ai.day.submit'),
       `${r.type.shortName || r.type.name}, ${r.contractor.name}`,

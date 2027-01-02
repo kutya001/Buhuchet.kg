@@ -44,6 +44,12 @@ const StandVideoItem = z.object({
   description: z.string(),
   kind: z.enum(['instr', 'pres']),
   module: z.string().nullable(),
+  /** Вкладка модуля (прототип v229); нет — берётся по коду ролика (`STAND_VIDEO_TABS`). */
+  tab: z
+    .string()
+    .regex(/^[a-z][a-z0-9_-]{0,39}$/i)
+    .nullable()
+    .optional(),
   duration: z.number().int().positive().max(VIDEO_DURATION_MAX),
   // Пределы — как у столбцов `videos`: негодный список виден до первого файла.
   ord: z.number().int().min(0).max(100_000),

@@ -33,7 +33,7 @@ function tgRepDoneWhy(r){const v={отчёт:tgRepFull(r)};
 // «Сдан» сегодняшней датой — та же запись, что делает окно «Отметить отчёт сданным» на сайте; f — файл, присланный боту, note — подпись к нему
 function tgRepSubmit(r,f,note){const o=r.status;
   if(f){r.files.push(f.name);FUP.add(f.name);fNoteAdd(r.cp,[f],note);tgLog('r',r.id,'Прикреплены файлы: '+f.name+fNoteLog(fNoteClean(note)),r.cp)}
-  Object.assign(r,{status:'Сдан',subDate:TODAY,subAt:nowStamp(),subBy:S.me,confAt:null,confBy:null,confNote:'',fixWhy:'',fixBy:null,fixAt:null});
+  clDrop(r);Object.assign(r,{status:'Сдан',subDate:TODAY,subAt:nowStamp(),subBy:S.me,confAt:null,confBy:null,confNote:'',fixWhy:'',fixBy:null,fixAt:null});
   tgLog('r',r.id,`Статус: ${o} → Сдан${r.sum!=null&&tR(r).sum?`, сумма к уплате ${som(r.sum)}`:''}${f?`, файлы: ${f.name}`:''}`,r.cp);
   return {done:'✓ Сдан',off:['repWork'],text:tplFill(repWait(r)?'tgActRepWait':'tgActRepDone',{отчёт:tgRepFull(r)})}}
 tgAct('repDone',{change:true,perm:'changeStatus',scope:tgRepIn,stale:(u,id)=>!tgRepOpen(tgRepOf(id)),
@@ -102,7 +102,7 @@ function tgMine(u){const days=r=>{const o=ORG.types[r.t];return Math.max(0,...((
   // Налоги к оплате: срок оплаты впереди, в пределах дней напоминания (задача Т3: раздел «Оплата налогов» утренней таблицы)
   const pay=visReports().filter(r=>depNow(r.resp)===u.id&&tgPayOpen(r)&&!cpMute(CPM[r.cp])&&r.payDue>TODAY&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:a.payDue>b.payDue?1:a.id-b.id);
   // П5 (аудит 06.12.2026): «Уплата» без суммы (извещение не пришло) — по сроку уплаты и после него напоминание «Укажите сумму к уплате»
-  const ns=feat('taxpay')?visReports().filter(r=>depNow(r.resp)===u.id&&tR(r).payOnly&&r.sum==null&&!r.superseded&&r.status!=='Не требуется'&&!cpMute(CPM[r.cp])&&!!r.payDue&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:1):[];
+  const ns=feat('taxpay')?visReports().filter(r=>depNow(r.resp)===u.id&&tR(r).payOnly&&r.sum==null&&!clP(r)&&!r.superseded&&r.status!=='Не требуется'&&!cpMute(CPM[r.cp])&&!!r.payDue&&diffDays(r.payDue,TODAY)<=days(r)).sort((a,b)=>a.payDue<b.payDue?-1:1):[];
   return {mine,pay,ns,ov:mine.filter(r=>r.due<TODAY),td:mine.filter(r=>r.due===TODAY),bf:mine.filter(r=>r.due>TODAY)}}
 function tgStaffList(u){const at=tgnAt(),L=[{day:'Сегодня'}],list=rs=>rs.map(r=>`${tgRepName(r)} — ${CPM[r.cp].name}`).join(', ');
   if(feat('telegram')){

@@ -39,6 +39,7 @@ import { dropAddressParam, linkedRecordId } from '../record-link';
 import { useShell } from '../shell/context';
 import { moduleHref, tabHref } from '../shell/modules';
 import { withActing } from '../staff/acting';
+import { PastReportsButton } from './past-button';
 import { useMassAssign } from './mass-assign';
 import { useReportActions, useReportAddRequest } from './report-actions';
 import { isPlateFilter, plateFilters, type PlateFilter } from './report-plates';
@@ -426,6 +427,7 @@ export function ReportsList({ tab }: { tab: ReportListTab }) {
           ))}
         </Plates>
       ) : null}
+      {tab === 'overdue' ? <PastReportsButton hint /> : null}
       <DataGrid
         toolLead={<ReportQuickChips quick={quick} counts={quickCounts} />}
         columns={columns}

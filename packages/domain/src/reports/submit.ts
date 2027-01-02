@@ -1,3 +1,4 @@
+import type { IsoDate } from '../common/dates';
 import type { Tyiyn } from '../common/money';
 import { scaleBack } from '../common/status';
 import { singleTaxRateParts, type SingleTaxRateText } from '../dicts/value-guide';
@@ -239,6 +240,9 @@ export interface ReportFacts {
   confirmed: boolean;
   /** Кто отметил «Сдан» (учётная запись); у отмеченных при назначении — тот, кто назначил. */
   submittedBy: string | null;
+  /** «Сдан» и «Оплачено» поставил владелец окном «Закрыть прошлые отчёты» (версия 229): обычного отката нет. */
+  closedSubmit?: boolean;
+  closedPay?: boolean;
 }
 
 /**
@@ -294,16 +298,60 @@ export function reportConfirmRefusal(
  * «Требует исправления» — в «Сдан»; «В работе» и «Не требуется» — в «К сдаче».
  */
 export function reportBack(
-  r: Pick<ReportFacts, 'status' | 'act' | 'confirmed' | 'superseded'>,
+  r: Pick<ReportFacts, 'status' | 'act' | 'confirmed' | 'superseded' | 'closedSubmit'>,
   confirmOn: boolean,
   inWork: boolean,
-): { to: string } | { refusal: 'report_rollback_superseded' } | null {
+): { to: string } | { refusal: 'report_rollback_superseded' | 'report_rollback_closed' } | null {
   if (r.superseded && r.status !== 'not_required') return { refusal: 'report_rollback_superseded' };
+  if (r.closedSubmit && r.status === 'submitted') return { refusal: 'report_rollback_closed' };
   const to = scaleBack('report', r.status, {
     confirmed: confirmOn && r.confirmed && r.act !== 'pay',
     inWork,
   });
   return to ? { to } : null;
+}
+
+/** Отчётов в окне «Закрыть прошлые отчёты» — не больше. */
+export const PAST_REPORTS_MAX = 5000;
+/** И в одном запросе: больше окно отправляет частями, чтобы база не держала строки долго. */
+export const PAST_REPORTS_STEP = 500;
+
+/** Отчёт глазами окна «Закрыть прошлые отчёты». Суммы — тыйыны. */
+export interface PastReport {
+  act: ReportAct;
+  status: ReportStatus;
+  superseded: boolean;
+  archived: boolean;
+  dueDate: IsoDate;
+  /** Срок последнего платежа графика: пока он не прошёл, оплата не закрывается (будущие доли). */
+  lastPayDue: IsoDate | null;
+  amount: number | null;
+  paid: number;
+  closedPay: boolean;
+}
+
+/**
+ * Что закроет владелец у отчёта (версия 229, Р1, Р2; прототип report-past.js `rpPlan`): «Сдан» — у несданного
+ * со сроком раньше сегодняшнего; «Оплачено» — при «Учёте оплаты налогов» у вида с суммой, если налог не оплачен
+ * полностью (или суммы нет) и прошли все сроки оплаты. Не закрываются прежняя версия, «Не требуется» и отчёты
+ * архивного контрагента; null — закрывать нечего.
+ */
+export function pastReportPlan(
+  r: PastReport,
+  today: IsoDate,
+  taxpay: boolean,
+): { submit: boolean; pay: boolean } | null {
+  if (r.superseded || r.archived || r.status === 'not_required') return null;
+  const submit = r.act !== 'pay' && OPEN_REPORT_STATUSES.has(r.status) && r.dueDate < today;
+  const unpaid = r.amount === null || (r.amount > 0 && r.paid < r.amount);
+  const pay =
+    taxpay &&
+    r.act !== 'sub' &&
+    !r.closedPay &&
+    unpaid &&
+    r.lastPayDue !== null &&
+    r.lastPayDue < today;
+  return submit || pay ? { submit, pay } : null;
 }
 
 /** Настройки вида отчёта в организации: «Файл при сдаче обязателен», «Квитанция о приёме обязательна». */
@@ -336,10 +384,11 @@ export const reportSubmittable = (r: Pick<ReportFacts, 'status' | 'act' | 'super
  * окончательно — сданный, но ждущий подтверждения, отметить можно.
  */
 export const reportNotRequiredAllowed = (
-  r: Pick<ReportFacts, 'status' | 'act' | 'confirmed' | 'superseded'>,
+  r: Pick<ReportFacts, 'status' | 'act' | 'confirmed' | 'superseded' | 'closedPay'>,
   confirmOn: boolean,
 ) =>
   !r.superseded &&
+  !r.closedPay &&
   r.status !== 'not_required' &&
   !(r.status === 'submitted' && !reportWaiting(r, confirmOn));
 

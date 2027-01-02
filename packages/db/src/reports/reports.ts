@@ -2293,10 +2293,10 @@ const noMoney = sql`not exists (select 1 from ${moneyOperations} o where o.repor
  * Движение по отчёту, которое не даёт его удалить (прототип `pkDropOk`): дата сдачи, «Оплачено» больше
  * нуля, разнесённые деньги, файлы. Сумма к уплате и изменённый вручную срок движением не считаются. Строже
  * прототипа (п. О-142): держат отчёт и оплата или возврат по нему, даже отменённые (строка операции
- * ссылается на отчёт внешним ключом), и файл контрагента, прикреплённый ссылкой. То же правило — у новых
+ * ссылается на отчёт внешним ключом), отметка «Закрыть прошлые отчёты» и файл контрагента, прикреплённый ссылкой. То же правило — у новых
  * периодичности или срока в назначении (п. О-150).
  */
-const noMovementSql = sql<boolean>`(${reports.submittedOn} is null and ${reports.paid} = 0 and ${noFiles} and ${noLinkedFiles} and ${noMoney})`;
+const noMovementSql = sql<boolean>`(${reports.submittedOn} is null and ${reports.closedAt} is null and ${reports.paid} = 0 and ${noFiles} and ${noLinkedFiles} and ${noMoney})`;
 
 /**
  * Какие отчёты убирает снятие вида — одно правило для прошлых, текущего и будущих периодов (П2; прототип
@@ -3594,6 +3594,7 @@ export async function createRevision(
       payDue: follows ? due : r.payDue,
       // Оплаченное переходит в уточнённую версию (прототип createRevision: копия отчёта без суммы).
       paid: r.paid,
+      closedPaid: r.closedPaid,
       responsibleEmployeeId: r.responsibleEmployeeId,
       createdBy: sql`app.current_user_id()`,
       updatedBy: sql`app.current_user_id()`,

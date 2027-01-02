@@ -35,6 +35,7 @@ export const MODULE_RULES = [
   [/^app\.contractor_/, 'contractors'],
   [/^app\.(employee_substitutions|acting_for$)/, 'staff'],
   [/^app\.(site_|org_slug_)/, 'site'],
+  [/^app\.reports_/, 'reports'],
   [/^app\.money_/, 'money'],
   [/^app\.projects_/, 'projects'],
   [/^app\.task_/, 'tasks'],

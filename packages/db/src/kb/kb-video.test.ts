@@ -45,6 +45,7 @@ const values = (patch: Partial<VideoValues> = {}): VideoValues => ({
   cover: null,
   description: '',
   module: 'reports',
+  tab: null,
   article: null,
   ord: 1,
   audience: 'all',

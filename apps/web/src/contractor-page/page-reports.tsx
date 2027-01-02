@@ -158,12 +158,12 @@ export function useReportsSection(
             <span>
               {r.sum !== null ? (
                 richText(t('pub.rep.tax', { sum: '{sum}' }), { sum: b(r.sum) })
-              ) : (
+              ) : r.payStatus ? null : (
                 <span className="text-faint">{t('pub.rep.no_amount')}</span>
               )}
             </span>
           ) : null}
-          {r.hasSum && taxpay && r.payStatus && (r.sum ?? 0) > 0 ? (
+          {r.hasSum && taxpay && r.payStatus ? (
             <StatusPill {...statusPillView(t, 'payment', r.payStatus)} size="sm" />
           ) : null}
         </div>

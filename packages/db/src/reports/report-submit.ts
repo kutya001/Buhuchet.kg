@@ -497,6 +497,18 @@ const CLEAR_SUBMIT = {
 } as const;
 const CLEAR_CONFIRM = { confirmedAt: null, confirmedBy: null, confirmNote: '' } as const;
 
+/**
+ * Отчёт сдали заново обычным путём — отметка «закрыт владельцем» со сдачи снимается (прототип `clDrop`); на
+ * оплате остаётся.
+ */
+const DROP_CLOSED_SUBMIT = {
+  closedSubmit: false,
+  closedFrom: null,
+  closedAt: sql`case when ${reports.closedPay} then ${reports.closedAt} end`,
+  closedBy: sql`case when ${reports.closedPay} then ${reports.closedBy} end`,
+  closedWhy: sql`case when ${reports.closedPay} then ${reports.closedWhy} else '' end`,
+};
+
 const bump = () => ({
   version: sql`${reports.version} + 1`,
   updatedAt: sql`now()`,
@@ -562,6 +574,7 @@ export async function submitReport(
       submittedAt: sql`now()`,
       submittedBy: sql`app.current_user_id()`,
       ...CLEAR_CONFIRM,
+      ...DROP_CLOSED_SUBMIT,
       // Сумма из окна — уже не повторяющаяся из назначения, даже без изменений (прототип submitDlg:
       // r.auto = false).
       ...(sum ? { amount: sum.amount, amountAuto: false } : {}),
@@ -774,6 +787,7 @@ export async function submitReports(
         submittedAt: sql`now()`,
         submittedBy: sql`app.current_user_id()`,
         ...CLEAR_CONFIRM,
+        ...DROP_CLOSED_SUBMIT,
         ...(amount !== before ? { amount, amountAuto: false } : {}),
         ...bump(),
       })
@@ -1480,6 +1494,8 @@ export async function reportSubmitView(
               eq(statusHistory.scale, 'report'),
               eq(statusHistory.entityId, id),
               eq(statusHistory.toStatus, 'needs_fix'),
+              // «Отменить закрытие» вернуло статус: причина исправления — прежняя.
+              eq(statusHistory.isRollback, false),
             ),
           )
           .orderBy(desc(statusHistory.at), desc(statusHistory.id))

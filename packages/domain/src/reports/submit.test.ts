@@ -6,6 +6,7 @@ import fixture from './__fixtures__/tax-lines.json';
 import type { ReportStatus } from './rules';
 import {
   lineTax,
+  pastReportPlan,
   reportBack,
   reportConfirmRefusal,
   reportFileRequired,
@@ -283,5 +284,59 @@ describe('Шаги сдачи', () => {
     expect(reportNotRequiredAllowed(r('submitted', { confirmed: true }), true)).toBe(false);
     expect(reportNotRequiredAllowed(r('submitted'), false)).toBe(false);
     expect(reportNotRequiredAllowed(r('not_required'), true)).toBe(false);
+  });
+});
+
+describe('«Закрыть прошлые отчёты» (версия 229, Р1–Р3)', () => {
+  const report = {
+    act: 'both' as ReportAct,
+    status: 'todo' as ReportStatus,
+    superseded: false,
+    archived: false,
+    dueDate: '2026-12-15',
+    lastPayDue: '2026-12-15',
+    amount: null,
+    paid: 0,
+    closedPay: false,
+  };
+  const plan = (patch: Partial<Parameters<typeof pastReportPlan>[0]> = {}, taxpay = true) =>
+    pastReportPlan({ ...report, ...patch }, '2027-01-02', taxpay);
+
+  it('просроченный: «Сдача + уплата» — оба, «Сдача» — сдан, «Уплата» — оплачен', () => {
+    expect(plan()).toEqual({ submit: true, pay: true });
+    expect(plan({ act: 'sub' })).toEqual({ submit: true, pay: false });
+    expect(plan({ act: 'pay' })).toEqual({ submit: false, pay: true });
+    expect(plan({}, false)).toEqual({ submit: true, pay: false });
+  });
+
+  it('срок сегодня или позже, прежняя версия, «Не требуется» и архивный контрагент — нечего закрывать', () => {
+    expect(plan({ dueDate: '2027-01-02', lastPayDue: '2027-01-02' })).toBeNull();
+    expect(plan({ superseded: true })).toBeNull();
+    expect(plan({ archived: true })).toBeNull();
+    expect(plan({ status: 'not_required' })).toBeNull();
+  });
+
+  it('оплата: не прошёл последний платёж графика, оплачен или нулевой — не закрывается', () => {
+    expect(plan({ lastPayDue: '2027-03-31' })).toEqual({ submit: true, pay: false });
+    expect(plan({ status: 'submitted', amount: 500, paid: 500 })).toBeNull();
+    expect(plan({ status: 'submitted', amount: 0 })).toBeNull();
+    expect(plan({ status: 'submitted', amount: 500, paid: 100 })).toEqual({
+      submit: false,
+      pay: true,
+    });
+    expect(plan({ status: 'submitted', closedPay: true })).toBeNull();
+  });
+
+  it('закрытый владельцем отчёт обычной кнопкой «Назад» не откатывается', () => {
+    const closed = {
+      status: 'submitted' as const,
+      act: 'both' as const,
+      confirmed: true,
+      superseded: false,
+    };
+    expect(reportBack({ ...closed, closedSubmit: true }, true, true)).toEqual({
+      refusal: 'report_rollback_closed',
+    });
+    expect(reportBack({ ...closed, closedSubmit: false }, true, true)).toHaveProperty('to');
   });
 });

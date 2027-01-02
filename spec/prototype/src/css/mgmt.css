@@ -58,10 +58,24 @@ button.ma-go{width:100%;border:0;border-bottom:1px solid var(--border);backgroun
 button.ma-go:last-child{border-bottom:0}
 button.ma-go:hover{background:var(--row-hover)}
 button.ma-go span.t2,button.ma-go b.t1{display:block;white-space:normal}
-.ma-wz{display:flex;gap:6px;margin-bottom:12px;align-items:center}
-.ma-wz button{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:var(--raised);color:var(--muted);font-size:12px;font-weight:600;cursor:pointer;display:grid;place-items:center;flex:none;padding:0}
-.ma-wz .ok{background:var(--green-bg);color:var(--green);border-color:transparent}
-.ma-wz .on{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.ma-wz{display:flex;gap:4px 14px;margin-bottom:12px;align-items:center;flex-wrap:wrap}
+.ma-wz button{display:flex;align-items:center;gap:6px;border:0;background:none;color:var(--muted);font:inherit;font-size:13px;cursor:pointer;padding:0}
+.ma-wz i{width:28px;height:28px;border-radius:50%;border:1px solid var(--border);background:var(--raised);font-style:normal;font-size:12px;font-weight:600;display:grid;place-items:center;flex:none}
+.ma-wz .ok i{background:var(--green-bg);color:var(--green);border-color:transparent}
+.ma-wz .on i{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.ma-wz .on{color:var(--text);font-weight:650}
+.ma-wzg{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.ma-wzm{display:grid;gap:12px;min-width:0}
+.ma-wzi{margin:0}
+.ma-wzi>summary{font-weight:650;font-size:13px;cursor:pointer}
+.ma-wzi>.ma-wr1{margin-top:12px}
+.ma-stp .t1,.ma-stp .t2{display:block;white-space:normal}
+.ma-stp .pl-dot b{font-size:12px}
+.ma-wr1{display:grid;grid-template-columns:18px minmax(0,1fr);gap:8px;font-size:13px;line-height:1.5}
+.ma-wr1>svg{color:var(--accent);margin-top:2px}
+.ma-wr1 p{margin:0;color:var(--muted)}
+.ma-wr1 ol{margin:0;padding-left:16px;color:var(--muted);display:grid;gap:3px}
+.ma-ul{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13px;line-height:1.5}
 .ma-wr{white-space:normal}
 .ma-wrap{flex-wrap:wrap;gap:6px}
 .ma-in{min-width:0}
@@ -333,3 +347,17 @@ button.ma-k:hover{border-color:var(--border-strong)}
 .mc-ac .check-row.on{background:var(--yellow-bg,rgba(200,150,0,.1))}
 @media(max-width:767px){.mc-ac{grid-template-columns:1fr}}
 .ma-h3{margin:14px 0 8px}
+/* «Подробнее» в документе начисления: группы столбцов, имя остаётся на месте при прокрутке вбок */
+@media(min-width:768px){
+  .ma-wd{border-collapse:separate;border-spacing:0}
+  .ma-wd th.num,.ma-wd td.num{padding-inline:5px}
+  .ma-wd thead tr:last-child th{white-space:normal;vertical-align:bottom;min-width:58px}
+  .ma-wd td:first-child,.ma-wd th:first-child:not(.num){min-width:140px}
+  .ma-wd .ma-gh{text-align:center}
+  .ma-wd .g1{border-left:1px solid var(--border)}
+  .ma-wd tr>:first-child:not(.num){position:sticky;left:0;z-index:1;background:var(--raised)}
+  .ma-wd tbody tr.clk:hover td{background:var(--row-hover)}
+  .ma-wd tbody tr.clk:hover td:first-child{background:linear-gradient(var(--row-hover),var(--row-hover)),var(--raised)}
+}
+@media(max-width:767px){.ma-wh{display:none}}
+@media(max-width:767px){.ma-wzg{grid-template-columns:minmax(0,1fr)}.ma-wzi{order:-1}.ma-wz{gap:6px}.ma-wz span{display:none}.ma-wz .on span{display:block}}

@@ -67,5 +67,3 @@ const aiViewHtml=()=>`<div class="aiv"><span class="hint">Показать пр�
 const aiViewBind=(el,done)=>$$('[data-aiv]',el).forEach(b=>b.onchange=()=>{AIV[b.dataset.aiv]=b.dataset.aiv==='win'?!b.checked:b.checked;done()});
 
 /* ── П3. «Как подключить: видео»: работает и при выключенном ИИ ── */
-const aiVidHtml=()=>`<div class="row ai-vid">${vidLive(vidById('vd-claude'))?`<button type="button" class="btn sm" data-vopen="vd-claude">${ic('pl','sm')}Как подключить: видео</button>`:''}<button type="button" class="linkbtn" data-aiart>${ic('book','sm')}Статья «Подключение ИИ»</button></div>`;
-document.addEventListener('click',e=>{const b=e.target.closest('[data-aiart]');if(!b)return;const a=KB_ARTS.find(x=>x.id==='a_ai');if(a)kbArtDlg(a)});

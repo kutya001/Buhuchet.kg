@@ -136,7 +136,4 @@ export const AI_CHAT_TEXTS = {
     ru: 'Данные здесь тестовые, {ии} увидит сервер «Buhuchet.kg ТЕСТ».',
     section: S,
   },
-  // Видео и статья рядом с настройками.
-  'ai.vid.open': { ru: 'Как подключить: видео', section: S },
-  'ai.vid.article': { ru: 'Статья «Подключение ИИ»', section: S },
 } as const satisfies Record<string, UiTextDefault>;

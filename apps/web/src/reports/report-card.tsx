@@ -860,7 +860,8 @@ function CardBody({
   // Сумма ссылкой «Изменить сумму к уплате» (прототип v195 шаг `sum`, `st`).
   const off = !!r.superseded || r.status === 'not_required';
   const amount =
-    r.amount === null ? null : !off && actor?.can.changeSum ? (
+    r.amount === null && !(r.closedPay && !off && actor?.can.changeSum) ? null : !off &&
+      actor?.can.changeSum ? (
       <button
         type="button"
         data-report-amount-edit=""
@@ -868,19 +869,21 @@ function CardBody({
         className={`${linkButtonClass()} [font:inherit] tabular-nums`}
         onClick={() => onStep('amount')}
       >
-        {formatSomWithUnit(r.amount)}
+        {r.amount === null ? t('report.amount.none') : formatSomWithUnit(r.amount)}
       </button>
     ) : (
-      formatSomWithUnit(r.amount)
+      formatSomWithUnit(r.amount ?? 0)
     );
   const kv = cardItems(t, r, { sums, amount, sumStep: sums ? null : step('sum') }, onTerm);
   const sub = stepOf(steps, 'sub');
   const conf = stepOf(steps, 'conf');
   const waiting = reportWaiting(reportFacts(r), true);
   const confText = conf?.done
-    ? r.confirmedBy
-      ? t('report.line.confirmed_by', { who: r.confirmedBy.shortName })
-      : t('report.line.confirmed')
+    ? r.closedSubmit
+      ? t('report.past.mark')
+      : r.confirmedBy
+        ? t('report.line.confirmed_by', { who: r.confirmedBy.shortName })
+        : t('report.line.confirmed')
     : waiting
       ? confirmMarkLabel(t, events, 'waiting', now)
       : t('report.line.unconfirmed');
@@ -915,6 +918,12 @@ function CardBody({
                   },
                 )}
               </span>
+            </>
+          ) : r.closedSubmit && r.status === 'submitted' ? (
+            // Закрыл владелец (версия 229): даты сдачи нет.
+            <>
+              <Icon name="check" size="sm" />
+              <span data-report-status="submitted">{statusName(t, 'report', 'submitted')}</span>
             </>
           ) : (
             <DueOf t={t} r={r} today={today} />
@@ -966,6 +975,17 @@ function CardBody({
           }
           steps={{ sum: step('sum'), got: step('got'), pay: step('pay') }}
         />
+      ) : null}
+      {r.closing ? (
+        <div data-report-closing="">
+          <Note icon="check">
+            {t('report.past.note', {
+              who: r.closing.by ?? '—',
+              at: formatMomentRu(new Date(r.closing.at)),
+              why: r.closing.why,
+            })}
+          </Note>
+        </div>
       ) : null}
       <OpsBox t={t} r={r} onOpen={onOpenOp} />
       {needPay ? <PayFirstNote t={t} r={r} /> : null}

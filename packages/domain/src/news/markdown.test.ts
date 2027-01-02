@@ -4,6 +4,7 @@ import {
   newsMdImageIds,
   newsMdSpans,
   newsMdText,
+  newsMdVideos,
   newsMdTrim,
   type NewsMdBlock,
 } from './markdown';
@@ -156,5 +157,25 @@ describe('newsMdText и newsMdTrim', () => {
       ),
     ).toBe('## Что нового\n- Пункт\n\n## Где найти\n- Тут');
     expect(newsMdTrim('Вступление\n## Изменено\n- ')).toBe('Вступление');
+  });
+});
+
+describe('доработки 02.01.2027: настройка функции и видео над текстом', () => {
+  it('#feat:<код> — ссылка на настройку; с точкой — только текст', () => {
+    expect(newsMdSpans('[Открыть](#feat:mgmt) [не так](#feat:mgmt.x)')).toEqual([
+      { text: 'Открыть', link: { kind: 'feat', id: 'mgmt' } },
+      { text: ' ' },
+      { text: 'не так' },
+    ]);
+  });
+
+  it('видео отдельной строкой — в кнопки над текстом; видео посреди текста и «нет видео» не трогаются', () => {
+    const md =
+      '## Что нового\n- Раз, [ролик](#video:vd-a)\n\n[▶ Обзор](#video:vd-b)\n  [▶ Обзор](#video:vd-b)';
+    const { videos, text } = newsMdVideos(md);
+    expect(videos).toEqual(['vd-b']);
+    expect(text).toContain('[ролик](#video:vd-a)');
+    expect(text).not.toContain('vd-b');
+    expect(newsMdVideos('Без видео')).toEqual({ videos: [], text: 'Без видео' });
   });
 });

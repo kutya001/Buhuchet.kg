@@ -1,11 +1,12 @@
 'use client';
 
 import type { OrgPolicy } from '@buhuchet/shared';
-import { Box, CheckRow, ConfirmDialog, HelpTip, Hint } from '@buhuchet/ui';
+import { Box, CheckRow, ConfirmDialog, Hint } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { orgDashLinksQuery } from '../dm/links-data';
 import { useT } from '../l10n/provider';
+import { FeatureHelp } from './feature-help';
 
 /**
  * «Моя организация» → «Настройки» → «Дашборды по ссылке» (доработки 11.12.2026: дашборды, блок 5,
@@ -57,7 +58,7 @@ export function DashLinksBox({
           disabled={off}
           onChange={(on) => void toggle(on)}
           label={t('dm.dl.switch')}
-          tip={<HelpTip label={t('dm.dl.title')} text={t('dm.dl.tip')} />}
+          tip={<FeatureHelp feature="dash" on={policy.dashLinks} />}
         >
           <Hint>
             {t(demo ? 'dm.dl.demo' : own ? 'dm.dl.owner' : 'dm.dl.not_owner')}

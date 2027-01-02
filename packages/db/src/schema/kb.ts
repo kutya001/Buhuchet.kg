@@ -269,6 +269,8 @@ export const videos = pgTable(
     guideCheck: boolean('guide_check').notNull().default(false),
     /** Модуль меню; пусто — «Общее». */
     module: text('module'),
+    /** Вкладка модуля, о которой ролик (прототип v229 `tab`): `on` — «Включение и настройка»; null — весь модуль. */
+    tab: text('tab'),
     /** «Связанная статья» Базы знаний. */
     article: text('article'),
     /** «Порядок» — место в группе модуля. */

@@ -127,6 +127,17 @@ test('(доработки 01.01.2027, П5, П7, П11, К5, К6) документ
     .click();
   await expect(doc).toContainText('Утверждена');
 
+  // «Подробнее»: те же суммы столбцами — начислено, удержано, на руки; «Кратко» возвращает список.
+  // На телефоне вместо таблицы — карточки: сверяется общее для обоих видов.
+  const wide = doc.locator('[data-pay-wide-toggle]');
+  await expect(wide).toHaveText('Подробнее');
+  await wide.click();
+  await expect(wide).toHaveText('Кратко');
+  await expect(doc).toContainText(sum('9 400,00'));
+  await expect(doc).toContainText(sum('1 125,00'));
+  await wide.click();
+  await expect(wide).toHaveText('Подробнее');
+
   // Ведомость: одна операция на каждого, повторно выплатить нельзя.
   await page.locator('[data-pay-out]').click();
   const list = page.locator('[data-pay-list]');
@@ -150,6 +161,16 @@ test('(доработки 01.01.2027, П5, П7, П11, К5, К6) документ
       ),
     )
     .toBe(false);
+
+  // «Начисление» → «По сотрудникам»: строка на человека и месяц, нажатие — «Как посчитано».
+  await sub(page, 'Начисление');
+  await page.getByRole('button', { name: 'По сотрудникам' }).click();
+  const person = page.locator('[data-pay-grid]').getByText('Окладова Айнура Сквозная').first();
+  await expect(person).toBeVisible();
+  await person.click();
+  await expect(how).toContainText(sum('4 400 сом'));
+  await page.keyboard.press('Escape');
+  await expect(how).toBeHidden();
 
   // Сотрудник: раздела «Зарплата» нет, методы закрыты, свой листок — в профиле.
   await page.goto('about:blank');
@@ -224,6 +245,15 @@ test('(доработки 01.01.2027, П6, И4, К6, Л6) премия и таб
   await expect(cell).toHaveText('БС');
   await expect(table.locator('[data-pay-days]').first()).toHaveText(String(before.days - 1));
 
+  // «Табель» → «По сотрудникам» (С3): строка человека открывает табель своего месяца.
+  await page.goto('/app/ma/pay');
+  await sub(page, 'Табель');
+  await page.getByRole('button', { name: 'По сотрудникам' }).click();
+  const people = page.locator('[data-pay-grid]');
+  await expect(people.getByText('Табелева Жанара')).toHaveCount(2);
+  await people.getByText('Табелева Жанара').nth(1).click();
+  await expect(table.locator('[data-pay-days]').first()).toHaveText(String(before.days - 1));
+
   const made = await send('post', '/api/mgmt/pay/sheets', {});
   const sheet = await read<{ rows: { gross: number; lines: { k: string; sum: number }[] }[] }>(
     `/api/mgmt/pay/sheets/${made.id}`,
@@ -296,7 +326,7 @@ test('(доработки 01.01.2027, К4, Т1–Т7) исправление в�
 
   // Ошибочное удержание отменяют кнопкой в «Как посчитано», пока месяц открыт.
   await page.reload();
-  await sub(page, 'Документы начисления');
+  await sub(page, 'Начисление');
   await page
     .locator('[data-pay-grid]')
     .getByText(/^Начисление №/)
@@ -417,7 +447,7 @@ test('(доработки 01.01.2027, П9, К5, Л5) ведомость част
   await expect.poll(stage).toBe('paid');
   await page.keyboard.press('Escape');
   await expect(list).toBeHidden();
-  await sub(page, 'Документы начисления');
+  await sub(page, 'Начисление');
   await expect(page.locator('[data-pay-grid]')).toContainText('Выплачена');
   expect((await paid()).sort()).toEqual(['Второй Бакыт', 'Первая Айжан']);
 });

@@ -23,13 +23,23 @@ import {
   WhoPart,
   type RoleRights,
 } from './setup-parts';
+import { StepGuide } from './step-guide';
 import { useSetup, type SetupPart } from './use-setup';
 
 /**
  * Семь шагов настройки (доработки 01.01.2027, П15; прототип v229 maWizard): каждый сохраняется сразу,
  * выйти можно на любом. Настройку проходит владелец — другим метод API отвечает отказом.
  */
-export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SetupWizard({
+  open,
+  start,
+  onClose,
+}: {
+  open: boolean;
+  /** Открыть на этом шаге; без него — на первом непройденном. */
+  start?: FirmSetupStep | null;
+  onClose: () => void;
+}) {
   const t = useT();
   const settings = useQuery({ ...firmSettingsQuery, enabled: open });
   const roles = useQuery({ ...allRolesQuery, enabled: open });
@@ -44,7 +54,14 @@ export function SetupWizard({ open, onClose }: { open: boolean; onClose: () => v
         <WindowState error={error} />
       </Modal>
     );
-  return <Steps view={settings.data} roles={full.map((q) => q.data!)} onClose={onClose} />;
+  return (
+    <Steps
+      view={settings.data}
+      roles={full.map((q) => q.data!)}
+      start={start ?? null}
+      onClose={onClose}
+    />
+  );
 }
 
 const PART: Partial<Record<FirmSetupStep, SetupPart>> = { since: 'since', acc: 'acc', met: 'met' };
@@ -57,10 +74,12 @@ const rightsOf = (roles: readonly Role[]): RoleRights =>
 function Steps({
   view,
   roles,
+  start,
   onClose,
 }: {
   view: FirmSettingsView;
   roles: readonly Role[];
+  start: FirmSetupStep | null;
   onClose: () => void;
 }) {
   const t = useT();
@@ -77,7 +96,7 @@ function Steps({
   const [at, setAt] = useState(() =>
     Math.max(
       0,
-      FIRM_SETUP_STEPS.findIndex((s) => !view.steps.includes(s)),
+      FIRM_SETUP_STEPS.findIndex((s) => (start ? s === start : !view.steps.includes(s))),
     ),
   );
   const [rights, setRights] = useState<RoleRights>(() => rightsOf(roles));
@@ -204,7 +223,7 @@ function Steps({
       }
     >
       <div data-ma-wiz={step} className="flex min-w-0 flex-col gap-3.5">
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 max-md:gap-x-1.5">
           {FIRM_SETUP_STEPS.map((s, i) => {
             const done = view.steps.includes(s);
             const name = t('ma.wiz.step', { n: i + 1, title: t(`ma.wiz.${s}`) });
@@ -218,33 +237,50 @@ function Steps({
                 title={name}
                 disabled={busy}
                 onClick={() => void go(i)}
-                className={`inline-grid h-8 w-8 cursor-pointer place-items-center rounded-full border text-[13px] font-semibold max-md:h-11 max-md:w-11 ${
-                  i === at
-                    ? 'border-accent bg-accent text-on-accent'
-                    : done
-                      ? 'border-transparent bg-ok-bg text-ok'
-                      : 'border-line-strong bg-raised text-muted'
-                }`}
+                className={`inline-flex cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-[13px] max-md:min-h-11 ${i === at ? 'font-[650] text-ink' : 'text-muted'}`}
               >
-                {done ? <Icon name="check" size="sm" /> : i + 1}
+                <span
+                  className={`inline-grid h-7 w-7 flex-none place-items-center rounded-full border text-[12px] font-semibold ${
+                    i === at
+                      ? 'border-accent bg-accent text-on-accent'
+                      : done
+                        ? 'border-transparent bg-ok-bg text-ok'
+                        : 'border-line-strong bg-raised text-muted'
+                  }`}
+                >
+                  {done ? <Icon name="check" size="sm" /> : i + 1}
+                </span>
+                <span className={i === at ? '' : 'max-md:hidden'}>{t(`ma.guide.${s}.name`)}</span>
               </button>
             );
           })}
         </div>
-        {step === 'since' ? <SincePart setup={setup} /> : null}
-        {step === 'acc' ? <AccountsPart setup={setup} /> : null}
-        {step === 'met' ? <MethodsPart setup={setup} /> : null}
-        {step === 'ppl' ? <SetupPeople /> : null}
-        {step === 'who' ? (
-          <WhoPart
-            roles={roles}
-            names={Object.fromEntries(catalog.map((p) => [p.id, p.name]))}
-            rights={rights}
-            onChange={setRights}
-          />
-        ) : null}
-        {step === 'rec' ? <SetupRecurring /> : null}
-        {step === 'try' ? <SetupTry /> : null}
+        <div className="grid items-start gap-4 md:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="flex min-w-0 flex-col gap-3">
+            {step === 'since' ? <SincePart setup={setup} /> : null}
+            {step === 'acc' ? <AccountsPart setup={setup} /> : null}
+            {step === 'met' ? <MethodsPart setup={setup} /> : null}
+            {step === 'ppl' ? <SetupPeople /> : null}
+            {step === 'who' ? (
+              <WhoPart
+                roles={roles}
+                names={Object.fromEntries(catalog.map((p) => [p.id, p.name]))}
+                rights={rights}
+                onChange={setRights}
+              />
+            ) : null}
+            {step === 'rec' ? <SetupRecurring /> : null}
+            {step === 'try' ? <SetupTry /> : null}
+          </div>
+          <div className="min-w-0 max-md:order-first">
+            <StepGuide
+              key={step}
+              step={step}
+              month={view.month}
+              passed={view.steps.includes(step)}
+            />
+          </div>
+        </div>
       </div>
     </Modal>
   );

@@ -272,6 +272,7 @@ describe.skipIf(!databaseAvailable())(
       expect(s).toEqual({
         acting: 0,
         overdue: 1,
+        past: true,
         week: 1,
         thisMonth: 2,
         waiting: 2,

@@ -32,6 +32,7 @@ import { closeSlot, openSlot, type DialogSlot } from '../../dialog-slot';
 import { useErrorText, useFailText, useT } from '../../l10n/provider';
 import { useKpiEntry } from '../../kpi/kpi-entry';
 import { useReportActions } from '../../reports/report-actions';
+import { PastReportsButton } from '../../reports/past-button';
 import { tabHref } from '../../shell/modules';
 import { tabSubStore } from '../../shell/tab-sub';
 import { useTaskActions } from '../../tasks/task-actions';
@@ -388,6 +389,9 @@ export function ClosingCardDialog({
                           >
                             {act.label}
                           </button>
+                        ) : null}
+                        {c.key === 'rep' && !c.ok ? (
+                          <PastReportsButton dueMonth={d.month.slice(0, 7)} />
                         ) : null}
                       </li>
                     );

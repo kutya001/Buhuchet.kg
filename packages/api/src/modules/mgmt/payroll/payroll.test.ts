@@ -550,6 +550,25 @@ describe.skipIf(!databaseAvailable())('«Учёт» — зарплата фир�
     expect((await call('GET', '/grids/ppl/values?col=net_secret', owner)).status).toBe(400);
   });
 
+  it('«По сотрудникам»: строка на человека и месяц, суммы — как в документе; дни и часы табеля', async () => {
+    const sheet = await sheetOf('2026-08');
+    const people = await get('/grids/docp?limit=50', PayGridPage);
+    expect(people.total).toBeGreaterThan(0);
+    expect(new Set(people.items.map((r) => r.id)).size).toBe(people.items.length);
+    const xls = await sheetText(await call('GET', '/grids/docp/export?cols=month,who', owner));
+    expect(xls).toContain(sheet.rows[0]!.name);
+    for (const r of sheet.rows) {
+      const mine = people.items.find((x) => x.id === `${sheet.id}:${r.personId}`)!;
+      expect(mine.cells, r.name).toMatchObject({ gross: r.gross, held: r.soc + r.tax, net: r.net });
+    }
+    const days = await get('/grids/timep?limit=50', PayGridPage);
+    expect(days.total).toBeGreaterThan(0);
+    for (const g of ['docp', 'timep']) {
+      expect((await call('GET', `/grids/${g}?limit=50`, none)).status, g).toBe(403);
+      expect((await get(`/grids/${g}?limit=50`, PayGridPage, ownerB)).total, g).toBe(0);
+    }
+  });
+
   it('чужая организация: ни людей, ни документов, ни ведомостей', async () => {
     const sheet = (await sheetOf('2026-08')).id;
     const first = async (g: string) =>

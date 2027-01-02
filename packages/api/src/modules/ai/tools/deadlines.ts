@@ -60,7 +60,9 @@ export const deadlinesTool = defineAiTool({
           r.contractor.name,
           `${r.type.shortName}, ${r.periodFull}`,
           formatDateRu(r.dueDate) + (r.overdue ? ` (${t('ai.due.over')})` : ''),
-          r.act === 'both' && r.amount === null ? t('ai.due.no_sum') : t('ai.due.ready'),
+          r.act === 'both' && r.amount === null && !r.closedPay
+            ? t('ai.due.no_sum')
+            : t('ai.due.ready'),
         ]),
         ...pageNote(found, t),
       },

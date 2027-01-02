@@ -34,12 +34,12 @@ function derive(){
   const recv={},selfP={};OPS.forEach(o=>{if(o.kind==='in')(o.alloc||[]).forEach(x=>{recv[x.r]=(recv[x.r]||0)+x.a});if(o.kind==='pay'&&o.self&&o.report)selfP[o.report]=(selfP[o.report]||0)+o.amount});
   const fadv={};FEEPAYS.forEach(f=>{if(f.del)return;const a=fpAdv(f);if(a)fadv[f.cp]=(fadv[f.cp]||0)+a});
   const by={};
-  REPORTS.forEach(r=>{const t=tR(r);
+  REPORTS.forEach(r=>{const t=tR(r);clTop(r);
     const sch=schedule(r);const u=sch.find(x=>x.paid<x.amount);r.payDue=t.sum?(u?u.due:(sch.length?sch[sch.length-1].due:r.due)):null;
-    r.payStatus=!t.sum||r.status==='Не требуется'?'Не требуется':r.sum==null?'Не оплачено':r.sum===0?'Не требуется':r.paid>=r.sum?'Оплачено':r.paid>0?'Оплачено частично':'Не оплачено';
-    if(t.payOnly&&r.status!=='Не требуется')r.status=r.sum>0&&r.paid>=r.sum?'Сдан':'К сдаче';
+    r.payStatus=!t.sum||r.status==='Не требуется'?'Не требуется':r.sum==null?clP(r)?'Оплачено':'Не оплачено':r.sum===0?'Не требуется':r.paid>=r.sum?'Оплачено':r.paid>0?'Оплачено частично':'Не оплачено';
+    if(t.payOnly&&r.status!=='Не требуется')r.status=clP(r)||r.sum>0&&r.paid>=r.sum?'Сдан':'К сдаче';
     // r.got — «Получено от контрагента» (решение заказчика 25.10.2026): его деньги, уже оплаченные по отчёту, и отложенные под него из поступлений; «Оплатил контрагент сам» (r.selfPaid) сюда не входит
-    r.recv=recv[r.id]||0;r.selfPaid=selfP[r.id]||0;r.got=Math.max(0,Math.round((r.paid-r.selfPaid)*100)/100);r.ear=0;const cpP=CPM[r.cp].paused;
+    r.recv=recv[r.id]||0;r.selfPaid=selfP[r.id]||0;r.got=Math.max(0,Math.round((r.paid-r.selfPaid-(r.clPaid||0))*100)/100);r.ear=0;const cpP=CPM[r.cp].paused;
     r.overdue=!cpP&&!r.superseded&&!t.payOnly&&OPEN.has(r.status)&&r.due<TODAY;
     // П5 (аудит 06.12.2026): у отчёта «Уплата» без суммы срок оплаты тоже прошёл — «Оплата просрочена»
     r.payOverdue=!cpP&&!r.superseded&&feat('taxpay')&&['Не оплачено','Оплачено частично'].includes(r.payStatus)&&(r.sum>0||r.sum==null&&!!t.payOnly&&r.status!=='Не требуется')&&!!r.payDue&&r.payDue<TODAY;

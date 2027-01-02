@@ -147,6 +147,12 @@ export const KB_VIDEO_TEXTS = {
   'video.step_btn_at': { ru: 'Видео · {time}', section: S },
   'video.step_title': { ru: 'Видео к шагу: {title}', section: S },
   'video.step_title_at': { ru: 'Видео к шагу: {title}, с {time}', section: S },
+  // «Видео» в «?» модуля: ролики по вкладкам (прототип v229 `vidModGo`)
+  'video.tabs.title': { ru: 'Видео: {title}', section: S },
+  'video.tabs.sub': { ru: 'Первым — ролик вкладки, которая открыта', section: S },
+  'video.tabs.all': { ru: 'Весь модуль', section: S },
+  'video.tabs.on': { ru: 'Включение и настройка', section: S },
+  'video.tabs.here': { ru: 'эта вкладка', section: S },
   // Видео первого входа: «С чего начать» и окно «Что нового» (прототип v220 `vidFirstHtml`)
   'video.first_card': { ru: 'Начните с видео', section: S },
   // Окно видео из «Помощи» на странице контрагента
@@ -417,6 +423,11 @@ export const KB_VIDEO_TEXTS = {
   'video.form.f.module': { ru: 'Модуль', section: S },
   'video.form.f.module_hint': {
     ru: 'У видеоинструкции обязательно; у модуля может быть несколько видео',
+    section: S,
+  },
+  'video.form.f.tab': { ru: 'Вкладка', section: S },
+  'video.form.f.tab_hint': {
+    ru: 'Необязательно. В «?» модуля первым стоит ролик открытой вкладки',
     section: S,
   },
   'video.form.f.article': { ru: 'Связанная статья', section: S },

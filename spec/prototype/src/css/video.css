@@ -165,3 +165,7 @@
 .vh-1{width:100%;max-width:440px;margin:0 0 14px;padding:10px}.vh-c.vh-1 .vcv{width:132px}
 body.wl-open .cover{z-index:99}
 @media (max-width:767px){.ck-i .ck-act{flex-wrap:wrap}}
+/* «?» у функций: шаги «Как подключить»; список видео модуля по вкладкам */
+.fh-h{font-size:13.5px;line-height:1.5}.fh-h ol{margin:4px 0 0;padding-left:18px;display:grid;gap:3px}
+.nw-vid{margin:0 0 10px}
+.fh-vl{grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}

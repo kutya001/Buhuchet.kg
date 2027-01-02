@@ -5,6 +5,7 @@ import {
   ContractorMonthPay,
   DueChangeReasons,
   ManualReportOptions,
+  PastReports,
   ReportCard,
   ReportIpSelf,
   ReportList,
@@ -217,6 +218,7 @@ export const responsibleOptionsQuery = queryOptions({
 export function refreshReports(client: QueryClient) {
   void client.invalidateQueries({ queryKey: ['reports', 'summary'] });
   void client.invalidateQueries({ queryKey: ['reports', 'card'] });
+  void client.invalidateQueries({ queryKey: ['reports', 'past'] });
   void client.invalidateQueries({ queryKey: ['reports', 'matrix'] });
   void client.invalidateQueries({ queryKey: ['reports', 'months'] });
   void client.invalidateQueries({ queryKey: ['files', 'report'] });
@@ -241,3 +243,9 @@ export function useReportsRefresh() {
   const client = useQueryClient();
   return useCallback(() => refreshReports(client), [client]);
 }
+
+/** «Закрыть прошлые отчёты»: что закрыть и что отменить — по всей организации, только владельцу. */
+export const pastReportsQuery = {
+  queryKey: ['reports', 'past'],
+  queryFn: async () => json(await api.api.reports.past.$get(), (v) => PastReports.parse(v)),
+};

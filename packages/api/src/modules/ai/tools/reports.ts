@@ -40,9 +40,9 @@ const FILTERS: Record<Show, object> = {
 
 /** Чего не хватает до сдачи. */
 function missing(r: ReportRow, t: Tr): string {
-  if (r.act === 'pay') return r.amount === null ? t('ai.due.no_sum') : '';
+  if (r.act === 'pay') return r.amount === null && !r.closedPay ? t('ai.due.no_sum') : '';
   if (!OPEN_REPORT_STATUSES.has(r.status)) return '';
-  if (r.act === 'both' && r.amount === null) return t('ai.due.no_sum');
+  if (r.act === 'both' && r.amount === null && !r.closedPay) return t('ai.due.no_sum');
   return r.needFile && !r.hasFiles ? t('ai.rep.no_file') : t('ai.due.ready');
 }
 

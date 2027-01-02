@@ -108,7 +108,8 @@ async function submitNeed(
   if (reportFileRequired(type, ctx) && !(await reportReadyFiles(tx, record.id)).length) {
     return need('ai.rep.need.file');
   }
-  if (reportHasAmount(record.act) && r.amount === null) return need('ai.rep.need.sum');
+  if (reportHasAmount(record.act) && r.amount === null && !record.closedPay)
+    return need('ai.rep.need.sum');
   return refundDue(record, r.amount) ? need('ai.rep.need.refund') : undefined;
 }
 

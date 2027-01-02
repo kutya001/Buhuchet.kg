@@ -30,9 +30,9 @@ const payFirstOn=()=>feat('taxpay')&&ORG.payFirst!==false;
 const repWorkOn=()=>ORG.workSt===true;
 const partPayOn=()=>ORG.partPay===true;
 const PARTPAY_ERR='Оплатите всю сумму: частичная оплата выключена в учётной политике';
-const subNeedPay=(r,sum)=>{if(!payFirstOn()||!r||r.superseded||r.status==='Не требуется'||actOf(r)!=='both')return false;const n=sum===undefined?r.sum:sum;return n>0&&!(r.paid>0)};
+const subNeedPay=(r,sum)=>{if(!payFirstOn()||!r||r.superseded||r.status==='Не требуется'||actOf(r)!=='both'||clP(r))return false;const n=sum===undefined?r.sum:sum;return n>0&&!(r.paid>0)};
 // Доработки 04.12.2026: при тех же условиях «Сдан» — только после суммы к уплате (0 — нулевой отчёт). Отчёты, уже сданные без суммы, остаются сданными
-const subNoSum=(r,sum)=>{if(!payFirstOn()||!r||r.superseded||r.status==='Не требуется'||actOf(r)!=='both'||!tR(r).sum)return false;return (sum===undefined?r.sum:sum)==null};
+const subNoSum=(r,sum)=>{if(!payFirstOn()||!r||r.superseded||r.status==='Не требуется'||actOf(r)!=='both'||!tR(r).sum||clP(r))return false;return (sum===undefined?r.sum:sum)==null};
 const SUB_NOSUM='Сначала укажите сумму к уплате';
 const subPayWhy=(r,sum)=>subNoSum(r,sum)?SUB_NOSUM:subNeedPay(r,sum)?`Сначала оплатите налог: к уплате ${som(sum===undefined?r.sum:sum)}, оплачено ${som(r.paid||0)}`:'';
 // Рядом с причиной — «Принять деньги» и «Отметить оплаченным»
@@ -42,7 +42,7 @@ document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest
 // Кто ждёт: сотрудник видит свои отчёты, с правом «Подтверждать сдачу отчётов» — все в пределах области
 const repWaitList=()=>repConfOn()?visReports().filter(r=>repWait(r)&&(can('repConfirm')||isMine(r.resp))):[];
 function repConfWhy(r){if(!repWait(r))return 'Отчёт не ждёт подтверждения';if(!can('repConfirm'))return 'Нужно право «Подтверждать сдачу отчётов»';if(r.subBy===S.me&&me().role!=='owner')return 'Свой сданный отчёт подтвердить нельзя: подтверждает другой сотрудник с правом';return ''}
-const repConfTxt=r=>{const k=repMark(r);return !k?'':k===REP_MK.wait?`${stl(k)} · ${repWaitDays(r)} дн.`:r.confBy&&EMP.some(e=>e.id===r.confBy)?'Подтвердил '+empName(r.confBy):stl(k)};
+const repConfTxt=r=>{const k=repMark(r);return !k?'':clS(r)?'Закрыл владелец':k===REP_MK.wait?`${stl(k)} · ${repWaitDays(r)} дн.`:r.confBy&&EMP.some(e=>e.id===r.confBy)?'Подтвердил '+empName(r.confBy):stl(k)};
 // Шкала задачи с подтверждением: 1 К выполнению → 2 В работе → 3 На подтверждении → 4 Подтверждена; без подтверждения — 1 → 2 → 3 Выполнена
 const taskConfSt=new Set(['На подтверждении','Подтверждена','На доработке']);
 function scSteps(k,o,st){const D=SCALES[k];if(k==='rep'&&repWorkOn())return ['К сдаче','В работе','Сдан'];if(k==='pay'&&partPayOn())return ['Не оплачено','Оплачено частично','Оплачено'];return D.stepsC&&((o&&o.confirm)||taskConfSt.has(st))?D.stepsC:D.steps}
@@ -76,6 +76,7 @@ function scNext(k,st,o){
   if(k==='ind')return st==='Заполнено'?['Проверено']:[];
   if(k==='lead')return st==='Новая'?['В работе']:st==='В работе'?['Подключена']:[];return []}
 function scBack(k,st,o){const mc=mcObj(k,o);if(mc)return {no:mc};
+  if((k==='rep'&&st==='Сдан'&&clS(o))||(k==='pay'&&clP(o)))return {no:CL_BACK};
   if(k==='rep')return o&&o.superseded&&st!=='Не требуется'?{no:'Сначала откатите уточнённую версию отчёта'}:st==='Сдан'?(o&&o.confAt&&repConfOn()&&!tR(o).payOnly?REP_MK.wait:'В работе'):st==='Требует исправления'?'Сдан':st==='В работе'?'К сдаче':st==='Не требуется'?'К сдаче':null;
   if(k==='pay'&&o){const l0=OPS.filter(x=>x.kind==='pay'&&x.report===o.id).sort((a,b)=>a.date<b.date?1:-1)[0];if(l0&&monShut(ym(l0.date),'fin'))return {no:mcDate(l0.date,'fin')||`${ymLabel(ym(l0.date))} закрыт отчётом о списаниях: отменить оплату нельзя, нужна корректирующая запись`}}
   if(k==='pay'){if(!o)return null;const l=OPS.filter(x=>x.kind==='pay'&&x.report===o.id).sort((a,b)=>a.date<b.date?1:-1)[0];if(!l)return null;const rest=o.paid-l.amount;return rest<=0?'Не оплачено':'Оплачено частично'}
@@ -159,7 +160,9 @@ function statusHist(k,o){const out=[];const add=(at,from,to,who,note,file,via)=>
   if(k==='rep'){add(o._ca,'','К сдаче',o._cb||'system','Отчёт создан по назначению');parse('r',o.id).forEach(h=>{const m=h.what.match(rx);
     if(!m){const c=h.what.match(/^Сдача подтверждена\s*(?:\((.*?)\))?(?:,\s*файл[ыа]?:\s*(.+))?$/),u=h.what.match(/^Подтверждение сдачи снято\s*\((.*)\)$/);if(c)add(h.at,'Сдан',REP_MK.ok,h.who,c[1],c[2],h.via);else if(u)add(h.at,REP_MK.ok,REP_MK.wait,h.who,u[1]);return}const rest=[m[3],m[4]].filter(Boolean).join(', ');const f=(rest.match(/файл[ыа]?:\s*(.+)$/)||[])[1];add(h.at,m[1],m[2].trim(),h.who,f?rest.replace(/,?\s*файл[ыа]?:.*$/,''):rest,f,h.via)})}
   if(k==='pay'){add(o._ca,'','Не оплачено',o._cb||'system','');let paid=0,cur='Не оплачено';const ev=[];OPS.filter(x=>(x.kind==='pay'||x.kind==='pay_x')&&x.report===o.id).forEach(x=>{ev.push({at:x._ca||x.date,a:x.amount,who:x.by,note:'Оплата в бюджет '+som(x.amount),f:(x.files||[])[0]});if(x.kind==='pay_x')ev.push({at:x.xAt,a:-x.amount,who:x.xBy,note:(x.xDel?'удалена оплата ':'откат: отменена оплата ')+som(x.amount)+(x.xWhy?'. '+x.xWhy:'')})});
-    ev.sort((a,b)=>a.at<b.at?-1:1).forEach(e=>{paid+=e.a;const nx=paid<=0?'Не оплачено':paid>=(o.sum||0)?'Оплачено':'Оплачено частично';add(e.at,cur,nx,e.who,e.note,e.f);cur=nx})}
+    // Закрытие прошлых отчётов ставит «Оплачено» без операции: шаг берётся из истории отчёта
+    parse('r',o.id).forEach(h=>{const m=h.what.match(/^Оплата: (.+?) → (.+?) \((.*)\)$/);if(m)ev.push({at:h.at,a:0,set:m[2],who:h.who,note:m[3]})});
+    ev.sort((a,b)=>a.at<b.at?-1:1).forEach(e=>{paid+=e.a;const nx=e.set||(paid<=0?'Не оплачено':paid>=(o.sum||0)?'Оплачено':'Оплачено частично');add(e.at,cur,nx,e.who,e.note,e.f);cur=nx})}
   if(k==='task'){let cur='К выполнению';add(o._ca||o.created,'',cur,o.by,'Задача поставлена');if(o._st0){add(o.doneAt?o.doneAt+' 17:30':(o._ca||o.created),cur,o._st0,o.exec,'');cur=o._st0}parse('t',o.id).forEach(h=>{let to=null,note='',f='';const m=h.what.match(rx);if(m){to=m[2].trim();note=[m[3],m[4]].filter(Boolean).join(', ');const fm=note.match(/,?\s*файл:\s*(.+)$/);if(fm){f=fm[1];note=note.slice(0,fm.index)}}else if(/^Задача выполнена/.test(h.what)){to='Выполнена';f=(h.what.match(/файл: (.+)$/)||[])[1]||''}else if(/^Не выполнена: /.test(h.what)){to='Не выполнена';note=h.what.slice(14)}else if(/^Задача отменена/.test(h.what)){to='Отменена'}if(to){add(h.at,cur,to,h.who,note,f,h.via);cur=to}});if(cur!==o.status)add(o._ua||o._ca,cur,o.status,o._ub||o.by,'')}
   if(k==='svc'){let cur='Обслуживается';add(o._ca||o.start,'',cur,o._cb||'system','Начало обслуживания');parse('cp',o.id).forEach(h=>{let to=/приостановлено/.test(h.what)?'Приостановлен':/возобновлено|Возвращён из архива|Приостановка отменена/.test(h.what)?'Обслуживается':/Отправлен в архив/.test(h.what)?'В архиве':null;if(to){const rb=h.what.match(/\(откат: (.*?)\)/);add(h.at,cur,to,h.who,rb?'откат: '+rb[1]:h.what.replace(/^Обслуживание приостановлено\s*/,'').replace(/^\.\s*/,''));cur=to}});if(cur!==o.status)add(o._ua||o._ca,cur,o.status,o._ub||'system','')}
   if(k==='ind'){let cur='Не заполнено';add(o._ca,'',cur,o._cb||'system','Месяц открыт для заполнения');parse('km',o.id).forEach(h=>{const m=h.what.match(rx);if(!m)return;const to=m[2].trim();add(h.at,cur,to,h.who,[m[3],m[4]].filter(Boolean).join(', '));cur=to})}
@@ -174,7 +177,7 @@ function setStatus(r,st){if(!mcRej(r,st)&&mcNo(mcRep(r)))return;const o=r.status
 const needF0=r=>{const o=ORG.types[r.t];return !!(o&&(o.needFile||(!repConfOn()&&o.needReceipt)))};
 const needF=r=>needF0(r)&&!(r.files||[]).length;
 // Запись «Сдан» — одна для окна и для предложений ИИ (доработки 25.12.2026, П14)
-function repSubDo(r,d,files=[],ln){const o=r.status;Object.assign(r,{status:'Сдан',subDate:d,subAt:nowStamp(),subBy:S.me,confAt:null,confBy:null,confNote:'',fixWhy:'',fixBy:null,fixAt:null});r.files.push(...files);
+function repSubDo(r,d,files=[],ln){const o=r.status;clDrop(r);Object.assign(r,{status:'Сдан',subDate:d,subAt:nowStamp(),subBy:S.me,confAt:null,confBy:null,confNote:'',fixWhy:'',fixBy:null,fixAt:null});r.files.push(...files);
   log('r',r.id,`Статус: ${o} → Сдан${r.sum!=null&&tR(r).sum?`, сумма к уплате ${som(r.sum)}`:''}${ln?`; строки: ${linesTxt(ln)}`:''}${files.length?`, файлы: ${files.join(', ')}`:''}${mcTag(r)}`,r.cp);revBack(r,d)}
 // pre — дата и сумма, которые уже стоят в окне: {d, sum}
 function submitDlg(rows,done,pre={}){
@@ -201,10 +204,10 @@ function submitDlg(rows,done,pre={}){
 // часть «Оплатил контрагент сам» на счёт не попадает — в карточке «Переплата контрагента в бюджет» (r.overSelf). Возврат — на счёт последней оплаты (П8)
 function revBack(r,d){if(!(r.ver&&r.paid>(r.sum||0)))return;const diff=Math.round((r.paid-(r.sum||0))*100)/100;const c=CPM[r.cp];
   const ids=new Set(REPORTS.filter(x=>x.cp===r.cp&&x.t===r.t&&x.pkey===r.pkey&&samePl(x,r.pl)).map(x=>x.id)),pays=OPS.filter(o=>o.kind==='pay'&&ids.has(o.report));
-  const self=pays.filter(o=>o.self).reduce((a,o)=>a+o.amount,0),acc=Math.max(0,r.paid-self),back=Math.round(Math.min(diff,acc)*100)/100,over=Math.round((diff-back)*100)/100;
+  const self=pays.filter(o=>o.self).reduce((a,o)=>a+o.amount,r.clPaid||0),acc=Math.max(0,r.paid-self),back=Math.round(Math.min(diff,acc)*100)/100,over=Math.round((diff-back)*100)/100;
   const lp=pays.filter(o=>!o.self).pop();
   if(back>0)OPS.push({id:OPID++,cp:c.id,kind:'back',amount:back,date:d,by:S.me,holder:lp&&lp.holder||cpPayAcc(c),report:r.id,note:`Возврат по уточнённому расчёту (версия ${r.ver})`});
-  r.paid=r.sum||0;if(over>0)r.overSelf=Math.round(((r.overSelf||0)+over)*100)/100;
+  r.paid=r.sum||0;if(r.clPaid)r.clPaid=Math.min(r.clPaid,r.paid);if(over>0)r.overSelf=Math.round(((r.overSelf||0)+over)*100)/100;
   log('r',r.id,`${back>0?`Возврат по уточнённому расчёту (версия ${r.ver}): ${som(back)} в остаток контрагента`:''}${back>0&&over>0?'; ':''}${over>0?`Переплата контрагента в бюджет: ${som(over)} — платил сам, на счёт не зачисляется`:''}`,r.cp)}
 // Счета, где лежат деньги контрагента (П8): организация и сотрудники, куда их перевели; первым — счёт сотрудника
 function cpAccs(c){const m={};OPS.forEach(o=>{if(o.cp!==c.id||!OPK[o.kind]||o.self)return;const a=o.amount;
@@ -295,7 +298,7 @@ function payDlg(r){const c=CPM[r.cp];const need=r.sum-r.paid;const sch=schedule(
 function fileDlg(r){openModal({form:true,render:()=>({title:'Прикрепить файлы',sub:`${esc(repTitle(r))} · ${esc(CPM[r.cp].name)} · ${esc(r.phuman)}`,body:fld('Файлы: отчёт, квитанция, скриншот',`<input class="inp" type="file" id="fl-f" multiple>`,{id:'fl-f'})+fld('Примечание',`<textarea class="inp f-note-i" id="fl-note" maxlength="${FNOTE_MAX}" placeholder="Необязательно: что это за документ"></textarea>`,{id:'fl-note',hint:fNoteHint(r.cp)}),
   foot:'<button class="btn ghost" data-close>Отмена</button><button class="btn cta" id="fl-ok">Прикрепить</button>',mount(el,m){$('#fl-ok',el).onclick=()=>{const fs=[...$('#fl-f',el).files],f=fs.map(x=>x.name);if(!setErr(el,'fl-f',f.length?'':'Выберите хотя бы один файл'))return;const note=fNoteClean(val(el,'fl-note'));f.forEach(n=>FUP.add(n));r.files.push(...f);fNoteAdd(r.cp,fs,note);log('r',r.id,'Прикреплены файлы: '+f.join(', ')+fNoteLog(note),r.cp);m.close();refreshAll();toast('Файлы прикреплены','clip')}}})})}
 const revDue=r=>shiftWork(maxIso(r.due,addDays(TODAY,10)));// срок на нерабочий день — сразу на рабочий (продукт п. Д-18)
-function revDo(r){const n=Object.assign({},r,{id:RID++,ver:r.ver+1,status:'К сдаче',subDate:null,subAt:null,subBy:null,confAt:null,confBy:null,confNote:'',fixWhy:'',fixBy:null,fixAt:null,sum:null,files:[],superseded:false,dueBase:maxIso(r.due,addDays(TODAY,10))});n.due=revDue(r);
+function revDo(r){const n=Object.assign({},r,{id:RID++,ver:r.ver+1,status:'К сдаче',subDate:null,subAt:null,subBy:null,confAt:null,confBy:null,confNote:'',fixWhy:'',fixBy:null,fixAt:null,sum:null,files:[],superseded:false,dueBase:maxIso(r.due,addDays(TODAY,10))});n.due=revDue(r);delete n.cl;
   born(n);r.superseded=true;REPORTS.push(n);log('r',r.id,`Создан уточнённый отчёт, версия ${n.ver}`,r.cp);log('r',n.id,`Уточнённый отчёт создан на основе версии ${r.ver||'первичной'}`,r.cp);return n}
 function createRevision(r){
   confirmDlg({title:`Создать уточнённый отчёт ${r.ver+1}?`,text:`Прежняя версия останется в истории. Новая пройдёт путь до «Сдан» заново.`,ok:'Создать',run:()=>{

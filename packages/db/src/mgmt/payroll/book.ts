@@ -730,6 +730,8 @@ export async function payFactsOf(
             and(
               eq(reports.status, 'submitted'),
               eq(reports.superseded, false),
+              // Закрытый владельцем за прошлое («Закрыть прошлые отчёты») в сданные за месяц не входит.
+              eq(reports.closedSubmit, false),
               // С запасом в сутки: день считается по Бишкеку ниже.
               or(
                 sql`${reports.submittedAt} between ${addDays(from, -1)}::date and ${addDays(to, 2)}::date`,

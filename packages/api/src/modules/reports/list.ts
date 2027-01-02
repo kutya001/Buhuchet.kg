@@ -236,6 +236,7 @@ export function reportTabCountsHandler(
         today,
         waiting: waitingView(subject, policy.confirm),
         taxpay: settings.features.taxpay,
+        past: subject.isOwner,
       });
       const week = reportWeek(today);
       return {

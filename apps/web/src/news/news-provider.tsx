@@ -1,6 +1,6 @@
 'use client';
 
-import { newsMdText, newsTitleHasVersion, type MenuModuleId } from '@buhuchet/domain';
+import { newsMdText, newsMdVideos, newsTitleHasVersion, type MenuModuleId } from '@buhuchet/domain';
 import type { NewsItem, NewsLinkSchema, WhatsNew } from '@buhuchet/shared';
 import { buttonClass, Icon, Modal, Note, Tag, useToast, useWindow } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -20,12 +20,13 @@ import { closeSlot, openSlot, type DialogSlot } from '../dialog-slot';
 import type { ArticleView } from '../kb/kb-article';
 import { kbArticlesQuery } from '../kb/kb-data';
 import { videoCatalogQuery } from '../kb/video/video-data';
-import { FirstVideoCard } from '../kb/video/video-help';
+import { FirstVideoCard, useOpenableVideo } from '../kb/video/video-help';
 import { useVideo } from '../kb/video/video-window';
 import { useT } from '../l10n/provider';
+import { useFeatureGo } from '../org/feature-go';
 import { isModuleId, MODULES } from '../shell/modules';
 import { fetchWhatsNew, markNewsRead } from './news-data';
-import { NewsMarkdown, type NewsInnerLink } from './news-md';
+import { NewsMarkdown, NewsVideoButton, type NewsInnerLink } from './news-md';
 import { NewsFreshPill, newsMeta, NewsTypePill } from './news-parts';
 import { takeSignedIn } from './signed-in';
 
@@ -136,12 +137,14 @@ export function useNewsLinks({ preview = false }: { preview?: boolean } = {}) {
   const news = useNews();
   const video = useVideo();
   const { leave, inside } = useWindow();
+  const goFeature = useFeatureGo(news.hrefOf);
 
   const follow = useCallback(
     (link: NewsInnerLink) => {
       // Кнопка видео открывает окно и в предпросмотре редактора (прототип: `data-vopen` без `.md-edit`).
       if (link.kind === 'video') return video.open(link.id);
       if (preview) return toast(t('news.link.in_editor'), { icon: 'info' });
+      if (link.kind === 'feat') return goFeature(link.id);
       if (link.kind === 'mod') {
         const href = news.hrefOf(link.module, link.tab);
         if (!href) return toast(t('news.link.module_denied'), { icon: 'lock' });
@@ -161,7 +164,7 @@ export function useNewsLinks({ preview = false }: { preview?: boolean } = {}) {
         )
         .catch(() => toast(t('news.link.article_denied'), { icon: 'lock' }));
     },
-    [preview, toast, t, news, video, leave, inside, router, client],
+    [preview, toast, t, news, video, leave, inside, router, client, goFeature],
   );
   return follow;
 }
@@ -181,7 +184,8 @@ function useMoreLink(link: NewsLinkSchema | null) {
   if (!link) return null;
   // «▶ Смотреть видео» — у видео, доступного пользователю (прототип v79 newsLinkBtn, newsLinkOk).
   if (link.kind === 'video') {
-    if (!videos?.items.some((v) => v.id === link.id)) return null;
+    if (![...(videos?.items ?? []), ...(videos?.off ?? [])].some((v) => v.id === link.id))
+      return null;
     return { title: '', video: true, go: () => video.open(link.id) };
   }
   if (link.kind === 'art') {
@@ -267,6 +271,7 @@ export function NewsRow({
         <span className="flex flex-[1_1_100%] flex-wrap items-center gap-2 pl-[26px] text-[12.5px] md:flex-none md:flex-nowrap md:pl-0 md:whitespace-nowrap">
           {fresh ? <NewsFreshPill t={t} /> : null}
           {item.pinned ? <Tag icon="star">{t('news.pinned')}</Tag> : null}
+          {open ? null : <NewsVideoTag source={item.md} />}
           <NewsTypePill type={item.type} t={t} />
           <span className="text-muted">{newsMeta(t, { date: item.date, release })}</span>
         </span>
@@ -287,10 +292,32 @@ export function NewsRow({
   );
 }
 
-/** Подробное описание со ссылками внутри окна. */
+/** «Видео» у свёрнутой новости, в которой есть доступный ролик (прототип v229 `newsHasVid`). */
+function NewsVideoTag({ source }: { source: string }) {
+  const t = useT();
+  const { videos } = useMemo(() => newsMdVideos(source), [source]);
+  return useOpenableVideo(videos) ? <Tag icon="film">{t('shell.help_video')}</Tag> : null;
+}
+
+/**
+ * Подробное описание со ссылками внутри окна. Кнопки видео, стоявшие отдельной строкой, — над текстом
+ * (прототип v229 `newsHtml`).
+ */
 export function NewsBody({ source, preview = false }: { source: string; preview?: boolean }) {
   const follow = useNewsLinks({ preview });
-  return <NewsMarkdown source={source} onLink={follow} />;
+  const { videos, text } = useMemo(() => newsMdVideos(source), [source]);
+  return (
+    <>
+      {videos.length ? (
+        <div data-news-videos="" className="mb-2 flex flex-wrap gap-2 empty:hidden">
+          {videos.map((id) => (
+            <NewsVideoButton key={id} id={id} onOpen={() => follow({ kind: 'video', id })} />
+          ))}
+        </div>
+      ) : null}
+      <NewsMarkdown source={text} onLink={follow} />
+    </>
+  );
 }
 
 /**

@@ -206,3 +206,6 @@ input:disabled.sw{cursor:default}
 /* Замечания 29.11.2026 к v177 (v178): таблица до низа рабочей области (высоту считает gridFill в shell.js) */
 @media(min-width:768px){.page.pg-fill{padding-bottom:16px}}
 @media(min-width:768px){.kan[data-fill] .kan-col{max-height:100%}}
+
+/* «Закрыть прошлые отчёты» (v229) */
+.rp-bar{gap:8px;flex-wrap:wrap;margin:0 0 10px}#rp-seg{margin-bottom:10px}#rp-l{display:grid;gap:8px;margin-bottom:10px}#rp-l>.btn{justify-self:start}#rp-l .list{max-height:none}

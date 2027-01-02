@@ -24,10 +24,10 @@ const newsLinkTxt=l=>!l?'':l.k==='art'?((KB_ARTS.find(a=>a.id===l.id)||{}).t||''
 const newsLinkBtn=l=>l.k==='video'?`${ic('pl','sm')}Смотреть видео`:`${ic('right','sm')}Подробнее: ${esc(newsLinkTxt(l))}`;
 const newsLinkGo=l=>l.k==='art'?kbArtDlg(KB_ARTS.find(a=>a.id===l.id)):l.k==='video'?vidOpen(l.id):go(l.id);
 /* Markdown подробного описания (ТЗ, «База знаний (содержимое)» → «Новости»): заголовки двух уровней, жирный и курсив, списки,
-   ссылки (в том числе на модуль #mod:id, его вкладку #mod:id.вкладка и статью #art:id), картинки, цитата, разделитель, простая таблица; HTML не выполняется */
+   ссылки (в том числе на модуль #mod:id, его вкладку #mod:id.вкладка, статью #art:id и настройку функции #feat:id), картинки, цитата, разделитель, простая таблица; HTML не выполняется */
 function mdInline(t){return esc(t).replace(/`([^`]+)`/g,'<code>$1</code>')
   .replace(/!\[([^\]]*)\]\(((?:https?:|data:image\/)[^)\s]+)\)/g,'<img src="$2" alt="$1">')
-  .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(x,a,h)=>{const m=/^#(mod|art|video):([\w-]+(?:\.[\w-]+)?)$/.exec(h);if(m&&m[1]==='video')return vidMdBtn(m[2],a.replace(/^▶\s*/,''));if(m)return `<a href="#" data-md${m[1]}="${m[2]}">${a}</a>`;return /^https?:/.test(h)?`<a href="${h}" target="_blank" rel="noopener">${a}</a>`:a})
+  .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,(x,a,h)=>{const m=/^#(mod|art|video|feat):([\w-]+(?:\.[\w-]+)?)$/.exec(h);if(m&&m[1]==='video')return vidMdBtn(m[2],a.replace(/^▶\s*/,''));if(m)return `<a href="#" data-md${m[1]}="${m[2]}">${a}</a>`;return /^https?:/.test(h)?`<a href="${h}" target="_blank" rel="noopener">${a}</a>`:a})
   .replace(/\*\*([^*]+)\*\*/g,'<b>$1</b>').replace(/(^|[\s(«])[*_]([^*_\s][^*_]*?)[*_](?=[\s.,;:!?)»]|$)/g,'$1<i>$2</i>')}
 function mdHtml(src){const L=String(src||'').replace(/\r/g,'').split('\n');let h='',i=0;
   const cells=l=>l.trim().replace(/^\||\|$/g,'').split('|').map(c=>c.trim());
@@ -46,12 +46,16 @@ function mdHtml(src){const L=String(src||'').replace(/\r/g,'').split('\n');let h
     if(!p.length)p.push(L[i++].trim());h+=`<p>${mdInline(p.join(' '))}</p>`}
   return h}
 const mdText=src=>String(src||'').replace(/!\[[^\]]*\]\([^)]*\)/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/[#>*_`|]/g,'').replace(/\s+/g,' ').trim();
+// Кнопки видео стоят над текстом новости: в конце длинного текста их не видно (замечание заказчика 02.01.2027)
+const NEWS_VID=/^[ \t]*\[[^\]]*\]\(#video:([\w-]+)\)[ \t]*$/gm;
+function newsHtml(n){const md=String(n.md||''),V=[...md.matchAll(NEWS_VID)].map(m=>vidMdBtn(m[1])).filter(Boolean);return (V.length?`<p class="nw-vid">${V.join(' ')}</p>`:'')+mdHtml(md.replace(NEWS_VID,''))}
+const newsHasVid=n=>[...String(n.md||'').matchAll(NEWS_VID)].some(m=>vidMdBtn(m[1]));
 const newsShort=n=>n.short||mdText(n.md||stripTags(n.html||'')).slice(0,200);
 // Ссылки на модули и статьи из markdown (в ленте, окне «Что нового», предпросмотре)
 document.addEventListener('click',e=>{const a=e.target.closest('[data-mdmod],[data-mdart]');if(!a)return;e.preventDefault();
   if(a.closest('.md-edit'))return toast('Ссылка сработает у пользователя после публикации','info');
   if(a.dataset.mdmod){const [id,tab]=a.dataset.mdmod.split('.');if(!mods().some(m=>m.id===id))return toast('Этот модуль вам недоступен','lock');MODALS.slice().forEach(m=>m.close());go(id,tab||null);return}
-  const art=kbArts().find(x=>x.id===a.dataset.mdart);if(!art)return toast('Статья недоступна','lock');kbArtDlg(art)});
+  const art=artSee(a.dataset.mdart);if(!art)return toast('Статья недоступна','lock');kbArtDlg(art)});
 /* Новости, сохранённые в браузере до версии 33 (текст в html, без markdown), берут подробное описание из refDB.json; недостающие новости добавляются */
 function newsSync(){const fresh=(DBSRC.ref.db.news||[]);
   // Черновик «Версия N: план», который администратор не менял, заменяется вышедшей записью из refDB.json
@@ -61,7 +65,7 @@ function newsSync(){const fresh=(DBSRC.ref.db.news||[]);
   fresh.forEach(f=>{if(!NEWS.some(n=>n.id===f.id))NEWS.push(structuredClone(f))})}
 newsSync();
 function newsOpen(n){newsRead().add(n.id);renderSide();renderSheetDot();
-  openModal({size:'wide',render:()=>({title:esc(n.t),sub:`${fmtD(n.date)}${n.ver?' · версия '+esc(n.ver):''}${n.edited?' · изменено '+fmtD(n.edited):''}`,body:`<div class="row" style="gap:8px">${newsPill(n.type)}${n.pin?'<span class="tag">Закреплено</span>':''}</div><div class="kb-art md">${mdHtml(n.md)}</div>${newsAdmHtml(n)}`,
+  openModal({size:'wide',render:()=>({title:esc(n.t),sub:`${fmtD(n.date)}${n.ver?' · версия '+esc(n.ver):''}${n.edited?' · изменено '+fmtD(n.edited):''}`,body:`<div class="row" style="gap:8px">${newsPill(n.type)}${n.pin?'<span class="tag">Закреплено</span>':''}</div><div class="kb-art md">${newsHtml(n)}</div>${newsAdmHtml(n)}`,
     foot:`<div class="grow"></div>${n.link&&newsLinkOk(n.link)?`<button class="btn" id="nw-more">${newsLinkBtn(n.link)}</button>`:''}<button class="btn cta" data-close>Закрыть</button>`,
     mount(el,m){const b=$('#nw-more',el);if(b)b.onclick=()=>{m.close();newsLinkGo(n.link)}}}),onClose:()=>{if(S.mod==='kb')renderPage()}});if(S.mod==='kb')setTimeout(renderPage,0)}
 /* Окно «Что нового» (ТЗ, «Новости» → «Окно «Что нового» при входе»): при входе в систему, только если есть непрочитанные новости
@@ -79,7 +83,7 @@ function newsOrder(l){const v=l.filter(n=>n.ver).sort((a,b)=>newsVerCmp(a,b)||ne
    (решение заказчика 13.11.2026). Раскрыта сама только самая новая; «версия N» в строке — только если номера нет в самом заголовке */
 // Номер версии в заголовке — отдельным числом (не частью другого числа); без регулярного выражения из данных (замечание CodeQL, 20.11.2026)
 const newsVerInT=n=>{const v=String(n.ver),t=String(n.t||''),dg=c=>c>='0'&&c<='9';if(!v)return false;for(let i=t.indexOf(v);i>=0;i=t.indexOf(v,i+1)){if(!dg(t[i-1]||'')&&!dg(t[i+v.length]||''))return true}return false};
-const newsRow=(n,open,fresh)=>`<div class="nw-it${open?' open':''}${fresh?' unread':''}" data-nwit="${n.id}"><button type="button" class="nw-h" data-news="${n.id}" aria-expanded="${!!open}">${ic(open?'down':'right','sm')}<b class="nw-t">${esc(n.t)}</b><span class="nw-m">${fresh?'<span class="pill sm red">Новое</span>':''}${n.pin?`<span class="tag">${ic('star','sm')}Закреплено</span>`:''}${newsPill(n.type)}<span class="muted">${fmtD(n.date)}${n.ver&&!newsVerInT(n)?' · версия '+esc(n.ver):''}</span></span></button>${open?`<div class="nw-b"><div class="kb-art md">${mdHtml(n.md)}</div>${newsAdmHtml(n)}${n.link&&newsLinkOk(n.link)?`<button class="btn sm" data-nwmore="${n.id}">${newsLinkBtn(n.link)}</button>`:''}</div>`:''}</div>`;
+const newsRow=(n,open,fresh)=>`<div class="nw-it${open?' open':''}${fresh?' unread':''}" data-nwit="${n.id}"><button type="button" class="nw-h" data-news="${n.id}" aria-expanded="${!!open}">${ic(open?'down':'right','sm')}<b class="nw-t">${esc(n.t)}</b><span class="nw-m">${fresh?'<span class="pill sm red">Новое</span>':''}${n.pin?`<span class="tag">${ic('star','sm')}Закреплено</span>`:''}${!open&&newsHasVid(n)?`<span class="tag">${ic('film','sm')}Видео</span>`:''}${newsPill(n.type)}<span class="muted">${fmtD(n.date)}${n.ver&&!newsVerInT(n)?' · версия '+esc(n.ver):''}</span></span></button>${open?`<div class="nw-b"><div class="kb-art md">${newsHtml(n)}</div>${newsAdmHtml(n)}${n.link&&newsLinkOk(n.link)?`<button class="btn sm" data-nwmore="${n.id}">${newsLinkBtn(n.link)}</button>`:''}</div>`:''}</div>`;
 function whatsNew(how){if(navigator.webdriver&&!store.get('wntest',false))return;if(DEMO.on)return;// в демо-версии окно не открывается само: новости — во вкладке «Новости»
   if(how==='open'){let seen=null;try{seen=sessionStorage.getItem(BU_P+'wn.'+S.me)}catch(e){}if(seen)return}
   try{sessionStorage.setItem(BU_P+'wn.'+S.me,'1')}catch(e){}

@@ -30,6 +30,7 @@ import {
   kbStepArticle,
   kbStepIsNew,
   kbStepRule,
+  type Feature,
   type KbAccess,
   type KbArticleDef,
   type KbCatalog,
@@ -61,6 +62,12 @@ export interface KbLearner {
   userId: string;
   orgId: string | null;
   access: KbAccess;
+  /**
+   * Доступ владельца, как если бы были включены все функции учётной политики: видео и статьи модуля,
+   * который скрыт только выключенной функцией, он открывает по ссылке и из «?» — без них не понять, зачем
+   * включать (прототип v229 `modOffOwn`, `vidSee`, `artSee`). В списки они не попадают. Остальным — null.
+   */
+  offAccess: KbAccess | null;
 }
 
 /** Программа пользователя в транзакции: каталог, доступ, его шаги и отметки. */
@@ -72,6 +79,8 @@ export interface KbProgramContext {
   marks: KbMarks;
   reached: KbReachedLevel[];
 }
+
+const ALL_FEATURES = Object.fromEntries(FEATURES.map((f) => [f, true])) as Record<Feature, true>;
 
 /** Сколько минут действие считается «только что сделанным»: способ «действием», а не «раньше». */
 export const KB_RECENT_MINUTES = 10;
@@ -94,13 +103,21 @@ export function asLearner<T>(
   }
   return asSessionUser(deps, session, async (tx) => {
     if (!session.orgId || !access) {
-      return fn(tx, { userId: session.userId, orgId: null, access: kbAdminAccess() });
+      return fn(tx, {
+        userId: session.userId,
+        orgId: null,
+        access: kbAdminAccess(),
+        offAccess: null,
+      });
     }
     const { features, policy } = await kbOrgSettings(tx, session.orgId);
     return fn(tx, {
       userId: session.userId,
       orgId: session.orgId,
       access: kbBusinessAccess(access.subject, features, policy),
+      offAccess: access.subject.isOwner
+        ? kbBusinessAccess(access.subject, ALL_FEATURES, policy)
+        : null,
     });
   });
 }
@@ -152,6 +169,18 @@ export function progressBody(
 /** Статьи, видные пользователю (прототип kbArts). */
 export async function visibleArticles(tx: Tx, access: KbAccess): Promise<KbArticleDef[]> {
   return (await kbArticles(tx)).filter((a) => kbArticleVisible(a, access));
+}
+
+/**
+ * Статьи, скрытые от владельца только выключенной функцией (прототип v229 `artSee`): открываются по
+ * ссылке и из «?», в список «Базы знаний» не входят.
+ */
+export async function offArticles(tx: Tx, learner: KbLearner): Promise<KbArticleDef[]> {
+  const { access, offAccess } = learner;
+  if (!offAccess) return [];
+  return (await kbArticles(tx)).filter(
+    (a) => !kbArticleVisible(a, access) && kbArticleVisible(a, offAccess),
+  );
 }
 
 /**

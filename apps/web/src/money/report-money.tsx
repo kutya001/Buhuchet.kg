@@ -266,7 +266,11 @@ export function SumsBox({
     >
       <Cell label={t('money.pay.due')} data="sum">
         <b className="text-[18px] font-bold tabular-nums">
-          {sum === null ? <span className="text-faint">{t('report.amount.none')}</span> : amount}
+          {sum === null && !(r.closedPay && amount) ? (
+            <span className="text-faint">{t('report.amount.none')}</span>
+          ) : (
+            amount
+          )}
         </b>
         {r.amountAuto ? (
           <span>
@@ -279,12 +283,16 @@ export function SumsBox({
         <b
           className={`text-[18px] font-bold tabular-nums ${(sum ?? 0) > 0 && r.received >= sum! ? 'text-ok' : ''}`}
         >
-          {received}
+          {r.closedPay && !r.received ? t('report.past.got_none') : received}
         </b>
         {steps.got}
       </Cell>
       <Cell label={t('report.sums.paid')} data="pay">
-        <b className="text-[18px] font-bold tabular-nums">{paid}</b>
+        {r.closedPay && !r.paid ? (
+          <b className="text-[18px] font-bold text-ok">{statusName(t, 'payment', 'paid')}</b>
+        ) : (
+          <b className="text-[18px] font-bold tabular-nums">{paid}</b>
+        )}
         {r.selfPaid ? (
           <Sub>{t('report.money.self_paid', { amount: formatSomWithUnit(r.selfPaid) })}</Sub>
         ) : null}
@@ -384,6 +392,17 @@ export function paymentEvents(t: Translate, r: ReportCard): StatusEvent[] {
     });
     cur = next;
   }
+  // Закрыл владелец без операции (версия 229).
+  if (r.closing && r.closedPay)
+    out.push({
+      at: new Date(r.closing.at),
+      from: cur,
+      to: 'paid',
+      rollback: false,
+      reason: t('report.past.pay_event', { why: r.closing.why }),
+      actor: r.closing.by,
+      file: null,
+    });
   return out;
 }
 

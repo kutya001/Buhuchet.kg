@@ -16,6 +16,11 @@ import { KB_READY_MODULES } from './ready';
 export interface KbInline {
   text: string;
   bold?: true;
+  /**
+   * Ссылка внутри платформы: статья `#art:id`, модуль `#mod:id` (вкладка — через точку) или настройка
+   * функции `#feat:id` (прототип v229). Другие адреса пропускаются — остаётся текст.
+   */
+  link?: string;
 }
 
 /**
@@ -56,6 +61,9 @@ export type KbBlock =
    */
   | { type: 'learn'; module: string };
 
+/** Ссылка внутри платформы в тексте статьи. */
+export const KB_LINK = /^#(?:art:[\w-]+|feat:[\w-]+|mod:[\w-]+(?:\.[\w-]+)?)$/;
+
 /** Код видео в `kb-video`: как код записи справочника. */
 const VIDEO_ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
@@ -87,7 +95,7 @@ function decode(text: string): string {
 }
 
 type Token =
-  | { open: string; mod?: string; src?: string; alt?: string; id?: string }
+  | { open: string; mod?: string; src?: string; alt?: string; id?: string; href?: string }
   | { close: string }
   | { text: string };
 
@@ -114,6 +122,8 @@ function tokenize(html: string): Token[] {
         src: attr(m[3] ?? '', 'src') ?? '',
         alt: attr(m[3] ?? '', 'alt') ?? '',
       });
+    } else if (tag === 'a') {
+      out.push({ open: tag, href: attr(m[3] ?? '', 'href') ?? '' });
     } else if (tag === 'kb-video') {
       out.push({ open: tag, id: attr(m[3] ?? '', 'data-id') ?? '' });
     } else {
@@ -137,7 +147,7 @@ function tidy(inline: KbInline[]): KbInline[] {
   for (const part of inline) {
     if (!part.text) continue;
     const last = out[out.length - 1];
-    if (last && !!last.bold === !!part.bold) last.text += part.text;
+    if (last && !!last.bold === !!part.bold && last.link === part.link) last.text += part.text;
     else out.push({ ...part });
   }
   if (out.length) {
@@ -149,7 +159,7 @@ function tidy(inline: KbInline[]): KbInline[] {
 
 /**
  * Статья по блокам: заголовки `h4`/`h5`, абзацы, цитаты, списки `ul`/`ol` (со вложенными списками),
- * жирный `b`/`strong`, описание экрана `kb-screen`, картинки `img` из хранилища и видео `kb-video`. Прочие теги не
+ * жирный `b`/`strong`, ссылки внутри платформы (`KB_LINK`), описание экрана `kb-screen`, картинки `img` из хранилища и видео `kb-video`. Прочие теги не
  * попадают в ответ — только их текст.
  */
 export function kbArticleBlocks(html: string): KbBlock[] {
@@ -160,6 +170,7 @@ export function kbArticleBlocks(html: string): KbBlock[] {
   let inline: KbInline[] | null = null;
   let textBlock: 'h4' | 'h5' | 'p' | 'quote' | null = null;
   let bold = 0;
+  let link: string | null = null;
 
   const flushText = () => {
     if (inline && textBlock) {
@@ -191,12 +202,17 @@ export function kbArticleBlocks(html: string): KbBlock[] {
         if (!lists.length) textBlock = 'p';
         inline = [];
       }
-      inline.push(bold > 0 ? { text: token.text, bold: true } : { text: token.text });
+      inline.push({
+        text: token.text,
+        ...(bold > 0 ? { bold: true as const } : {}),
+        ...(link ? { link } : {}),
+      });
       continue;
     }
     if ('open' in token) {
       const tag = token.open;
       if (tag === 'b' || tag === 'strong') bold++;
+      else if (tag === 'a') link = token.href && KB_LINK.test(token.href) ? token.href : null;
       else if (tag === 'ul' || tag === 'ol') {
         flushText();
         flushItem();
@@ -247,6 +263,7 @@ export function kbArticleBlocks(html: string): KbBlock[] {
     }
     const tag = token.close;
     if (tag === 'b' || tag === 'strong') bold = Math.max(0, bold - 1);
+    else if (tag === 'a') link = null;
     else if (tag === 'li') flushItem();
     else if ((tag === 'ul' || tag === 'ol') && lists.length) {
       flushItem();

@@ -35,6 +35,7 @@ const SHARED_TARGETS: Readonly<Record<string, string>> = {
   '#clock': '[data-clock]',
   '#burger': '[data-menu-button]',
   '.pop': '[data-popover]',
+  '#mbody [data-rp]': 'main [data-report-past]',
   '#mbody [data-a=cols]': 'main [data-grid-columns-button]',
   '#mbody [data-a=grp]': 'main [data-grid-group-button]',
   '#mbody [data-a=xls]': 'main [data-grid-export]',
@@ -156,6 +157,7 @@ export const KB_SHOW_TARGETS: Readonly<Record<string, string>> = {
   '#ts-stop': '[data-series-stop]',
   // Проекты контрагентов: «Записать оплату» в карточке проекта — в блоке «Оплаты» или, на вкладке
   // «Главное» (карточка открывается на ней, прототип v136), главной кнопкой внизу.
+  '#pj-pay2': '[data-window-foot] [data-pj-main="pay"] || [data-pj-pay]',
   '#pj-pay': '[data-pj-pay] || [data-window-foot] [data-pj-main="pay"]',
   // Показатели контрагентов: месяц и период, таблица ввода (на телефоне — плитки), настройка.
   '#mbody .kpi-bar': 'main [role=group]:has([data-kpi-month-pick]) || main [data-kpi-period]',

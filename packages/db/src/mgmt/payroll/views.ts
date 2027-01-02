@@ -89,8 +89,11 @@ export interface PayRowView {
   advance: Tyiyn;
   due: Tyiyn;
   paid: Tyiyn;
+  withheld: Tyiyn;
   left: Tyiyn;
   over: Tyiyn;
+  firm: Tyiyn;
+  top: Tyiyn;
   cost: Tyiyn;
   noContract: boolean;
 }
@@ -112,8 +115,11 @@ export function payRowView(book: PayBook, month: YearMonth, r: PayRow, t: PayTex
     advance: b.paid(r.personId, month, 'adv') + b.withheld(r.personId, month),
     due: b.due(r, month),
     paid: b.paid(r.personId, month),
+    withheld: b.withheld(r.personId, month),
     left: b.left(r, month),
     over: b.excess(r.personId, month),
+    firm: r.firm,
+    top: r.top,
     cost: r.cost,
     noContract: r.noContract,
   };

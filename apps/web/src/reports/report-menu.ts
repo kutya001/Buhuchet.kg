@@ -33,7 +33,8 @@ export type ReportAction =
   | 'revision'
   | 'rollback'
   | 'cancel_pay'
-  | 'not_required';
+  | 'not_required'
+  | 'past_undo';
 
 /** Что делают пункты меню отчёта: открывают окно или спрашивают. */
 export type ReportMenuRun = Record<ReportAction, (r: ReportRow) => void>;
@@ -91,6 +92,8 @@ export const reportFacts = (r: ReportMenuRow): ReportFacts => ({
   superseded: r.superseded ?? false,
   confirmed: r.confirmedAt !== null,
   submittedBy: r.submittedBy?.id ?? null,
+  closedSubmit: r.closedSubmit ?? false,
+  closedPay: r.closedPay ?? false,
 });
 
 /** Почему нельзя «Подтвердить» и «На исправление» (прототип repConfWhy); null — можно. */
@@ -118,6 +121,7 @@ const SHUT_ACTIONS: ReadonlySet<string> = new Set<ReportAction>([
   'amount',
   'rollback',
   'not_required',
+  'past_undo',
 ]);
 
 /** Куда откатить на шаг (прототип scBack): шаг, отказ «сначала уточнённую версию» или null. */
@@ -286,6 +290,15 @@ export function reportMenuEntries({
           ...locked(cs, no),
         }),
       );
+    // Только владелец (версия 229, Р4; прототип `rc-more`): вернуть закрытое окном «Закрыть прошлые отчёты».
+    if (r.closed && actor.isOwner)
+      tail.push(
+        item('past_undo', {
+          label: t('report.past.undo'),
+          icon: 'history',
+          sub: t('report.past.undo_sub'),
+        }),
+      );
     const all = (tail.length ? [...items, SEP, ...tail] : items).map((x): ActionEntry => {
       const why = 'separator' in x ? '' : shutActionWhy(x.id, r, actor);
       return why ? { ...x, disabled: true, reason: why } : x;
@@ -330,6 +343,7 @@ function cancelPayItem(
 ): ActionItem | null {
   if (!actor.taxpay || !reportHasAmount(r.act) || !(r.paid > 0)) return null;
   const closed = r.money?.cancelClosed ?? null;
+  if (r.closedPay) return null;
   const reason = !actor.can.rollback
     ? t('status.need_rollback_right')
     : !actor.can.money

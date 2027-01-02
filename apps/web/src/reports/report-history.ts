@@ -151,6 +151,16 @@ function changeLines(t: Translate, c: Change, revision: number): string[] {
         to: formatDateRu(typeof c.to.end === 'string' ? c.to.end : c.to.start),
       }),
     ];
+  // «Закрыть прошлые отчёты» и отмена (версия 229): причина — в скобках после текста.
+  const status = (scale: 'report' | 'payment', v: unknown) => statusName(t, scale, String(v));
+  if (c.field === 'closeSubmit')
+    return [t('report.past.hist.submit', { from: status('report', c.from) })];
+  if (c.field === 'closePay')
+    return [t('report.past.hist.pay', { from: status('payment', c.from) })];
+  if (c.field === 'closeUndoSubmit')
+    return [t('report.past.hist.undo_submit', { to: status('report', c.to) })];
+  if (c.field === 'closeUndoPay')
+    return [t('report.past.hist.undo_pay', { to: status('payment', c.to) })];
   // «Напомнить в WhatsApp» по отчёту (прототип `waDlg({r})`).
   if (c.field === 'taxReminder') return [t('fin.hist.tax_reminder')];
   // Сумма без «было» — сохранена окном «Сдан» без оплаты (прототип: «Сумма к уплате: 5 000 сом»).

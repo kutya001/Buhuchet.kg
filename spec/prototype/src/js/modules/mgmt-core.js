@@ -92,7 +92,8 @@ function maAvgDay(id,m){const L=[1,2,3].map(k=>addMonths(m,-k)).map(k=>{const s=
 function maVacLeft(id,till){const ts=maTermsOf(id);if(!ts.length||maTerm(id).kind==='st'||maTerm(id).kind==='ip')return null;const from=ts[0].hired>maStart()?ts[0].hired:maStart(),n=Math.max(0,diffDays(till||TODAY,from)+1),used=MA.abs.filter(a=>a.emp===id&&a.kind==='vac'&&!a.del).reduce((s,a)=>s+diffDays(a.to,a.from)+1,0);return Math.max(0,Math.round(((MA.vac[id]||{}).left||0)+n*28/365-used))}
 
 /* ── Расчёт одного человека за месяц. lines — «Как посчитано»: каждая строка объясняет себя словами ── */
-const maSubDay=r=>String(repConfOn()?r.confAt||'':r.subAt||r.subDate||'').slice(0,10);
+// Прошлые отчёты, закрытые владельцем, в зарплату за отчёты не входят: когда их сдали, платформа не знает
+const maSubDay=r=>clS(r)?'':String(repConfOn()?r.confAt||'':r.subAt||r.subDate||'').slice(0,10);
 const maRepWho=r=>r.subBy||r.resp;
 // Отчёты, за которые уже заплатили в утверждённых ведомостях прошлых месяцев: за один отчёт платим один раз
 function maRepPaid(id,m){const o=new Map();MA.sheets.filter(s=>s.st==='ok'&&s.m<m).sort((a,b)=>a.m<b.m?-1:1).forEach(s=>s.rows.forEach(r=>(r.reps||[]).forEach(x=>{if(x.back)o.delete(x.r+':'+r.emp);else o.set(x.r+':'+r.emp,{r:x.r,emp:r.emp,v:x.v})})));return [...o.values()].filter(x=>!id||x.emp===id)}

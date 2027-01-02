@@ -278,7 +278,7 @@ export async function editOperation(
     const next = Math.max(0, paid - a0 + input.amount);
     // Частичная оплата выключена: уменьшить оплату так, чтобы отчёт стал оплачен частично, нельзя;
     // исключение — график из нескольких платежей (прототип v195 opEditDlg `pp`).
-    if (!ctx.partPay && input.amount < a0) {
+    if (!ctx.partPay && !r.closedPay && input.amount < a0) {
       const sum = r.amount === null ? 0 : Number(r.amount);
       if (sum > 0 && next > 0 && next < sum) {
         const parts = await reportSchedule(tx, { ...r, amount: sum, paid });

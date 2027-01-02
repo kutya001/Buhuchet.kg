@@ -49,10 +49,10 @@ export function KbArticlesTab() {
   });
   if (query.isError) return <Note tone="bad">{t('kb.load_error')}</Note>;
   if (!query.data) return null;
+  // Статьи выключенных функций владелец открывает по ссылке и из «?», в списке их нет.
+  const shown = query.data.filter((a) => !a.off);
   const q = search.trim().toLowerCase();
-  const found = q
-    ? query.data.filter((a) => `${a.title} ${a.text}`.toLowerCase().includes(q))
-    : query.data;
+  const found = q ? shown.filter((a) => `${a.title} ${a.text}`.toLowerCase().includes(q)) : shown;
   const sections = [...new Set(found.map((a) => a.section))];
   return (
     <div className="flex flex-col gap-3.5">

@@ -158,9 +158,7 @@ function commandReport(
     contractor: r.contractorName,
     report: reportCell(r, o.today, o.tr),
     status: o.tr(`status.report.${r.status}` as UiTextKey),
-    payStatus: o.tr(
-      `status.payment.${paymentStatus({ act: r.act, status: r.status, sum: r.amount, paid: r.paid })}` as UiTextKey,
-    ),
+    payStatus: o.tr(`status.payment.${paymentStatus({ ...r, sum: r.amount })}` as UiTextKey),
     subDue: OPEN_REPORT_STATUSES.has(r.status) && r.act !== 'pay' ? r.dueDate : null,
     // Оплата налогов — только при включённом «Учёте оплаты налогов» и сумме к уплате больше нуля.
     payDue:

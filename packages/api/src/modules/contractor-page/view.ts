@@ -161,9 +161,8 @@ export async function contractorPageBody(
       got: money?.money.reports.get(r.id)?.received ?? 0,
       recv: recvOf.get(r.id) ?? 0,
       payStatus:
-        taxpay && hasTaxSum(r.act) && (sum ?? 0) > 0
-          ? (paymentStatus({ act: r.act, status: r.status, sum, paid: r.paid }) as
-              'unpaid' | 'partial' | 'paid')
+        taxpay && hasTaxSum(r.act) && ((sum ?? 0) > 0 || (sum === null && r.closedPay))
+          ? (paymentStatus({ ...r, sum }) as 'unpaid' | 'partial' | 'paid')
           : null,
       period: lowerFirst(periodText(r, type?.eventLabel ?? '', t)),
       month: reportMonth(r),
