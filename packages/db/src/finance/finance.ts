@@ -634,7 +634,9 @@ export async function revisionRefund(
       ),
     )
     .orderBy(asc(moneyOperations.createdAt), asc(moneyOperations.id));
-  const self = pays.filter((o) => o.self).reduce((a, o) => a + Number(o.amount), 0);
+  // «Закрыть прошлые отчёты»: оплаченное без операции возвращать не с чего (прототип revBack: `r.clPaid`).
+  const closed = Number(r.closedPaid);
+  const self = pays.filter((o) => o.self).reduce((a, o) => a + Number(o.amount), closed);
   const back = Math.min(diff, Math.max(0, paid - self));
   const over = diff - back;
   if (back > 0) {
@@ -656,7 +658,7 @@ export async function revisionRefund(
   }
   const [updated] = await tx
     .update(reports)
-    .set({ paid: sum })
+    .set({ paid: sum, closedPaid: Math.min(closed, sum) })
     .where(eq(reports.id, r.id))
     .returning();
   await syncPaymentState(tx, r.id);

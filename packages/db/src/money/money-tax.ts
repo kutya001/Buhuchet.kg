@@ -179,7 +179,7 @@ export const NO_REPORT_MONEY = sql`(select null::uuid as id, 0::bigint as self_p
 export const rmField = (name: string) => sql.raw(`"rm"."${name}"`);
 
 /** «Получено от контрагента» строки списка: его деньги, оплаченные по отчёту, и отложенные под него. */
-export const RECEIVED = sql<number>`case when ${reports.act} = 'sub' then 0 else greatest(0, ${reports.paid} - coalesce(${rmField('self_paid')}, 0)) + coalesce(${rmField('reserved')}, 0) + coalesce(${rmField('extra')}, 0) end`;
+export const RECEIVED = sql<number>`case when ${reports.act} = 'sub' then 0 else greatest(0, ${reports.paid} - ${reports.closedPaid} - coalesce(${rmField('self_paid')}, 0)) + coalesce(${rmField('reserved')}, 0) + coalesce(${rmField('extra')}, 0) end`;
 
 /** Сверка по отчёту (столбец «Деньги»): только у отчёта, который ждёт денег. */
 export const FUNDS_STATE = sql<
@@ -189,7 +189,7 @@ export const FUNDS_STATE = sql<
 /** Статус оплаты (прототип derive, payStatus) — шкала `payment`. */
 export const PAYMENT_STATUS = sql<PaymentStatus>`case
   when ${reports.act} = 'sub' or ${reports.status} = 'not_required' then 'not_required'
-  when ${reports.amount} is null then 'unpaid'
+  when ${reports.amount} is null then case when ${reports.closedPay} then 'paid' else 'unpaid' end
   when ${reports.amount} = 0 then 'not_required'
   when ${reports.paid} >= ${reports.amount} then 'paid'
   when ${reports.paid} > 0 then 'partial'
@@ -281,6 +281,8 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     status: string;
     amount: string | null;
     paid: string;
+    closed_pay: boolean;
+    closed_paid: string;
     self_paid: string;
     recv: string;
     pay_due: IsoDate | null;
@@ -292,7 +294,7 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     term_days: number | null;
     event_date: IsoDate | null;
     area: string | null;
-  }>(sql`select r.id, r.contractor_id, r.act, r.status, r.amount, r.paid, r.pay_due, r.due_date,
+  }>(sql`select r.id, r.contractor_id, r.act, r.status, r.amount, r.paid, r.closed_pay, r.closed_paid, r.pay_due, r.due_date,
       r.report_type_code, t.short_name, r.period, r.period_start, r.term_days, r.event_date,
       ${placeAreaOf(sql`r.place_id`)} as area,
       coalesce((select sum(o.amount) from ${moneyOperations} o where o.report_id = r.id and o.kind = 'pay' and o.self and o.cancelled_at is null), 0) as self_paid,
@@ -307,6 +309,8 @@ export async function moneyReportsOf(tx: Tx, contractorId: string): Promise<Mone
     status: r.status,
     sum: r.amount === null ? null : Number(r.amount),
     paid: Number(r.paid),
+    closedPay: r.closed_pay,
+    closedPaid: Number(r.closed_paid),
     selfPaid: Number(r.self_paid),
     received: Number(r.recv),
     superseded: false,
@@ -852,6 +856,7 @@ export async function syncPaymentState(tx: Tx, reportId: string): Promise<void> 
       status: r.status,
       sum: r.amount === null ? null : Number(r.amount),
       paid: Number(r.paid),
+      closedPay: r.closedPay,
     });
     if (status !== r.status) {
       set.status = status as typeof r.status;
@@ -1098,6 +1103,8 @@ export async function cancelPayment(
   if (r.version !== input.version) throw new ReportChangedError(id, r.version);
   // ОТКЛОНЕНИЕ: docs/deviations.md#В-16 — у прежней версии оплату не отменяют: её оплаченное уже перешло в уточнённую.
   if (r.superseded) throw new MoneyRefusedError('payment_superseded');
+  // «Закрыть прошлые отчёты»: обычного отката нет (прототип scBack('pay'), CL_BACK).
+  if (r.closedPay) throw new MoneyRefusedError('payment_closed');
   const op = await lastPayment(tx, id);
   if (!op) throw new MoneyRefusedError('payment_none');
   await assertMonthOpen(tx, { section: 'fin', dates: [op.opDate] });
@@ -1509,7 +1516,8 @@ export function revisionChainOf(r: {
 /**
  * «Переплата контрагента в бюджет» (аудит 06.12, Н-1; прототип v196 r.overSelf): по цепочке версий
  * отчёта всё оплаченное (со счетов и «сам») минус возвраты по уточнённому (с их обратными записями) минус
- * «Оплачено в бюджет» текущей версии. Хранить не нужно: считается по операциям.
+ * «Оплачено в бюджет» текущей версии. Оплаченное без операции («Закрыть прошлые отчёты», прототип `r.clPaid`) —
+ * как уплаченное контрагентом. Хранить не нужно: считается по операциям.
  */
 export async function overSelfOf(
   tx: Tx,
@@ -1529,7 +1537,8 @@ export async function overSelfOf(
          - coalesce((select sum(k.amount) from money_operations k
               where k.kind = 'corr' and k.cancelled_at is null and k.ref_operation_id in (
                 select b.id from money_operations b where b.kind = 'back' and b.cancelled_at is null
-                  and b.report_id in (${chain}))), 0) as net
+                  and b.report_id in (${chain}))), 0)
+         + coalesce((select max(cl.closed_paid) from reports cl where cl.id in (${chain})), 0) as net
       from money_operations o
      where o.kind in ('pay', 'back') and o.cancelled_at is null and o.report_id in (${chain})`);
   return Math.max(0, Number(row?.net ?? 0) - r.paid);
@@ -1549,6 +1558,8 @@ export async function reportMoneyCard(
     dueDate: IsoDate;
     amount: number | null;
     paid: number;
+    closedPay: boolean;
+    closedPaid: number;
     act: ReportAct;
     status: string;
     superseded: boolean;
@@ -1587,11 +1598,11 @@ export async function reportMoneyCard(
     );
   return {
     funds: own?.funds ?? null,
-    received: own?.received ?? Math.max(0, r.paid - selfPaid),
+    received: own?.received ?? Math.max(0, r.paid - r.closedPaid - selfPaid),
     selfPaid,
     available: money.available,
     schedule,
-    status: paymentStatus({ act: r.act, status: r.status, sum: r.amount, paid: r.paid }),
+    status: paymentStatus({ ...r, sum: r.amount }),
     needPayFile: cp?.needPayFile ?? false,
     free: money.free,
     accounts,

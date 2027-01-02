@@ -16,6 +16,7 @@ import {
   type MonthPlanQuick,
   type MonthReceiveOffer,
 } from '@buhuchet/domain';
+import { PastReportsButton } from './past-button';
 import { reportReceivable } from '../money/report-money';
 import { ContractorMonthPaySent, ListValues, ReportList, type ReportRow } from '@buhuchet/shared';
 import {
@@ -862,6 +863,7 @@ export function ReportMonthsTab() {
             {t('report.months.now')}
           </button>
         )}
+        <PastReportsButton month={month.slice(0, 7)} />
         <div className="flex-1 max-md:hidden" />
         <span className="text-[12px] leading-[1.4] text-muted max-md:hidden">
           {t('report.months.head_hint')}

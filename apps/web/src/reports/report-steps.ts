@@ -86,16 +86,18 @@ export function reportSteps(
   const sum = r.amount ?? 0;
   const zero = r.amount === 0;
   const has = reportHasAmount(r.act);
+  // Оплату закрыл владелец (версия 229, Р3): сумма, деньги и оплата больше не нужны.
+  const closed = !!r.closedPay;
   const noSum = t('report.pay_first.no_sum');
   const moneyNo = t('report.act.money_no');
   const steps: ReportStep[] = [];
   if (has)
     steps.push({
       key: 'sum',
-      done: !nos,
+      done: !nos || closed,
       fix: false,
       button:
-        nos && !off
+        nos && !off && !closed
           ? {
               action: 'amount',
               label: t('report.act.amount'),
@@ -114,10 +116,10 @@ export function reportSteps(
     const canReceive = receiveRight && reportReceivable(r) && !off;
     steps.push({
       key: 'got',
-      done: got && !nos,
+      done: (got && !nos) || closed,
       fix: false,
       button:
-        !off && !got && !(sum > 0 && r.paid >= sum)
+        !off && !closed && !got && !(sum > 0 && r.paid >= sum)
           ? {
               action: 'receive',
               label: t('report.receive.short'),
@@ -137,10 +139,10 @@ export function reportSteps(
     const payRight = money ? money.canPay : listMoney(actor, r);
     steps.push({
       key: 'pay',
-      done: paid && !nos,
+      done: (paid && !nos) || closed,
       fix: false,
       button:
-        !off && !paid
+        !off && !closed && !paid
           ? {
               action: 'pay',
               label: t('report.step.pay'),

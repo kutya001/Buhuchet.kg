@@ -1,0 +1,28 @@
+-- «Закрыть прошлые отчёты» (версия 229, Р1–Р5): владелец отмечает просроченные отчёты сданными и оплаченными без
+-- суммы, оплаты и проверки. Отметка — в самой строке отчёта; прежние строки не меняются (все столбцы — с пустым
+-- значением по умолчанию, таблица не переписывается).
+-- closed_paid — часть «Оплачено» без операции с деньгами. Пока closed_pay, её ведёт триггер: меняется сумма или
+-- свои оплаты — отчёт остаётся оплаченным полностью (прототип report-past.js, clTop).
+-- Откат — новой миграцией: paid = paid - closed_paid у закрытых, снять триггер с функцией и столбцы.
+SET LOCAL lock_timeout = '10s';--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_by" uuid;--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_why" text DEFAULT '' NOT NULL;--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_submit" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_pay" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_from" text;--> statement-breakpoint
+ALTER TABLE "reports" ADD COLUMN "closed_paid" bigint DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_closed_by_users_id_fk" FOREIGN KEY ("closed_by") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "reports_closed_idx" ON "reports" USING btree ("org_id") WHERE "reports"."closed_at" is not null;--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_closed_paid_check" CHECK ("reports"."closed_paid" >= 0 and "reports"."closed_paid" <= "reports"."paid");--> statement-breakpoint
+ALTER TABLE "reports" ADD CONSTRAINT "reports_closed_check" CHECK (case when "reports"."closed_at" is null then not "reports"."closed_submit" and not "reports"."closed_pay" and "reports"."closed_from" is null else "reports"."closed_submit" or "reports"."closed_pay" end);--> statement-breakpoint
+CREATE FUNCTION app.reports_closed_paid() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE
+  own bigint := greatest(0, NEW.paid - NEW.closed_paid);
+BEGIN
+  NEW.closed_paid := greatest(0, coalesce(NEW.amount, 0) - own);
+  NEW.paid := own + NEW.closed_paid;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+CREATE TRIGGER reports_closed_paid BEFORE UPDATE OF amount, paid, closed_pay ON public.reports
+  FOR EACH ROW WHEN (NEW.closed_pay) EXECUTE FUNCTION app.reports_closed_paid();

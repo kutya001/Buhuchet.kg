@@ -80,6 +80,7 @@ import { dateLiteral, dictLiteral, monthLiteral, textLiteral } from '../sql-text
 import type { AuditRecord } from '../staff/staff';
 import { readStatusHistory, type StatusHistoryItem } from '../status';
 import { actingId, actingName, mineSql } from '../staff/substitutions';
+import { pastCandidate } from './report-past';
 
 /*
  * Список «Отчеты для сдачи» на сервере (ТЗ «Отчеты для сдачи» → список; прототип modules/reports.js,
@@ -129,6 +130,7 @@ const TEXT_FIELDS = [
   'mark_waiting',
   'mark_confirmed',
   'mark_confirmed_by',
+  'mark_closed',
 ] as const;
 
 /**
@@ -206,6 +208,7 @@ async function listTexts(tx: Tx, t: ListTexts, today: IsoDate): Promise<SQL> {
     mark_waiting: t('status.report.waiting'),
     mark_confirmed: t('status.report.confirmed'),
     mark_confirmed_by: t('status.mark_confirmed_by'),
+    mark_closed: t('report.past.mark'),
     months: Array.from({ length: 12 }, (_, i) => t(`report.month.${i + 1}`)),
     en,
     enp,
@@ -302,7 +305,7 @@ const UNPAID = sql`(${reports.act} <> 'sub' and ${reports.status} <> 'not_requir
  * «Уплата» без суммы (извещение по налогу ещё не пришло): после срока оплаты — тоже «Оплата
  * просрочена» (аудит 06.12, Н-9; ТЗ «Доработки 06.12.2026», П5; прототип v196 `derive`).
  */
-const NO_SUM = sql`(${reports.act} = 'pay' and ${reports.status} <> 'not_required' and ${reports.amount} is null)`;
+const NO_SUM = sql`(${reports.act} = 'pay' and ${reports.status} <> 'not_required' and ${reports.amount} is null and not ${reports.closedPay})`;
 
 /**
  * Просрочена оплата (прототип derive: r.payOverdue): при «Учёте оплаты налогов» — налог не оплачен
@@ -338,7 +341,7 @@ export type ReportQuick = (typeof REPORT_QUICK)[number];
 function quickOf(q: ReportQuick): SQL | undefined {
   if (q === 'sub') return sql`(${reports.act} <> 'pay' and ${OPEN})`;
   if (q === 'pay') {
-    return sql`(${reports.act} <> 'sub' and ${reports.status} <> 'not_required' and (${reports.amount} is null or (${reports.amount} > 0 and ${reports.paid} < ${reports.amount})))`;
+    return sql`(${reports.act} <> 'sub' and ${reports.status} <> 'not_required' and not ${reports.closedPay} and (${reports.amount} is null or (${reports.amount} > 0 and ${reports.paid} < ${reports.amount})))`;
   }
   return undefined;
 }
@@ -433,7 +436,7 @@ const CREATED_HOW = sql<string>`case when ${reports.assignmentId} is null then '
  */
 const FIX_REASON = sql<
   string | null
->`case when ${reports.status} = 'needs_fix' then (select nullif(${statusHistory.reason}, ${sql.raw(`'${CLOSED_MONTH_MARK}'`)}) from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
+>`case when ${reports.status} = 'needs_fix' then (select nullif(${statusHistory.reason}, ${sql.raw(`'${CLOSED_MONTH_MARK}'`)}) from ${statusHistory} where ${statusHistory.orgId} = ${reports.orgId} and ${statusHistory.scale} = 'report' and ${statusHistory.entityId} = ${reports.id} and ${statusHistory.toStatus} = 'needs_fix' and not ${statusHistory.isRollback} order by ${statusHistory.at} desc, ${statusHistory.id} desc limit 1) end`;
 
 const STATUS_ORDER = sql`case ${reports.status} when 'todo' then 0 when 'in_progress' then 1 when 'needs_fix' then 2 when 'submitted' then 3 else 4 end`;
 const CREATED_BY = auditActorValue(reports.createdBy, creator.shortName);
@@ -633,8 +636,8 @@ export function reportListColumns(
       type: 'enum',
       label: 'report.col.confirm',
       // «Ждёт подтверждения» или «Подтвердил <кто>» (прототип repConfTxt): у каждого подтвердившего — своё значение.
-      value: sql`case when ${marked} then case when ${reports.confirmedAt} is null then 'waiting' else coalesce(${confirmer.id}::text, 'confirmed') end end`,
-      display: sql`case when ${marked} then case when ${reports.confirmedAt} is null then ${lt('mark_waiting')} when ${confirmer.id} is null then ${lt('mark_confirmed')} else replace(${lt('mark_confirmed_by')}, '{who}', ${confirmer.shortName}) end end`,
+      value: sql`case when ${marked} then case when ${reports.closedSubmit} then 'closed' when ${reports.confirmedAt} is null then 'waiting' else coalesce(${confirmer.id}::text, 'confirmed') end end`,
+      display: sql`case when ${marked} then case when ${reports.closedSubmit} then ${lt('mark_closed')} when ${reports.confirmedAt} is null then ${lt('mark_waiting')} when ${confirmer.id} is null then ${lt('mark_confirmed')} else replace(${lt('mark_confirmed_by')}, '{who}', ${confirmer.shortName}) end end`,
     },
     confirmedOn: {
       type: 'date',
@@ -1103,6 +1106,13 @@ export interface ReportRow {
   /** Подтверждение сдачи старшим бухгалтером (отметка на шаге «Сдан», задача 2.14). */
   confirmedAt: Date | null;
   confirmedBy: { id: string; shortName: string } | null;
+  /**
+   * «Закрыть прошлые отчёты» (версия 229): `closed` — владелец закрыл отчёт (можно «Отменить закрытие»),
+   * `closedSubmit` — «Сдан» поставлен так, `closedPay` — «Оплачено». Поля есть только у закрытых.
+   */
+  closed?: boolean;
+  closedSubmit?: boolean;
+  closedPay?: boolean;
   /** Последняя смена статуса из «Истории статусов»: под шкалой в строке — когда и кем. */
   lastStatus: { at: Date; by: string | null } | null;
   amount: number | null;
@@ -1207,6 +1217,9 @@ function rowFields(today: IsoDate, taxpay: boolean) {
     confirmedAt: reports.confirmedAt,
     confirmerId: confirmer.id,
     confirmerName: confirmer.shortName,
+    closed: sql<boolean>`${reports.closedAt} is not null`,
+    closedSubmit: sql<boolean>`(${reports.closedSubmit} and ${reports.status} = 'submitted')`,
+    closedPay: reports.closedPay,
     statusAt: LAST_STATUS_AT,
     statusUser: LAST_STATUS_USER,
     statusName: LAST_STATUS_NAME,
@@ -1316,6 +1329,9 @@ function toRow(r: RowData): ReportRow {
     waitDays: r.waitDays == null ? null : Number(r.waitDays),
     confirmedAt: momentOf(r.confirmedAt),
     confirmedBy: personOf(r.confirmerId, r.confirmerName),
+    ...(r.closed ? { closed: true } : {}),
+    ...(r.closedSubmit ? { closedSubmit: true } : {}),
+    ...(r.closedPay ? { closedPay: true } : {}),
     lastStatus: r.statusAt
       ? {
           at: momentOf(r.statusAt)!,
@@ -1548,6 +1564,8 @@ export interface ReportSummary {
   quick: Record<ReportSummaryTab, ReportQuickCounts>;
   /** В организации ещё нет ни одного отчёта (прототип ui/empty.js, `firstEmpty`). */
   empty: boolean;
+  /** Владельцу есть что закрыть или отменить в окне «Закрыть прошлые отчёты» (прототип `rpBtn`). */
+  past: boolean;
 }
 
 /**
@@ -1557,7 +1575,14 @@ export interface ReportSummary {
  */
 export async function reportSummary(
   tx: Tx,
-  o: { scope: SQL | undefined; today: IsoDate; waiting: ReportWaitingView; taxpay: boolean },
+  o: {
+    scope: SQL | undefined;
+    today: IsoDate;
+    waiting: ReportWaitingView;
+    taxpay: boolean;
+    /** Владелец: есть ли что закрыть или отменить в окне «Закрыть прошлые отчёты». */
+    past?: boolean;
+  },
 ): Promise<ReportSummary> {
   const month = o.today.slice(0, 7);
   const from = dateLiteral(`${month}-01`);
@@ -1593,6 +1618,9 @@ export async function reportSummary(
           Number,
         ),
       empty: sql<boolean>`not exists (select 1 from ${reports})`,
+      past: o.past
+        ? sql<boolean>`coalesce(bool_or(${reports.closedAt} is not null or ${pastCandidate(o.today, o.taxpay)}), false)`
+        : sql<boolean>`false`,
     })
     .from(reports)
     .innerJoin(contractors, eq(contractors.id, reports.contractorId))
@@ -1616,6 +1644,7 @@ export async function reportSummary(
     paidMonth: n('paidMonth'),
     quick,
     empty: Boolean(r.empty),
+    past: Boolean(r.past),
   };
 }
 
@@ -1654,6 +1683,7 @@ export async function reportMonthPlanRows(
       payDue: reports.payDue,
       amount: reports.amount,
       paid: reports.paid,
+      closedPay: reports.closedPay,
       overdue: sql<boolean>`${overdueOf(o.today)}`,
       payOverdue: sql<boolean>`${payOverdueOf(o.today, o.taxpay)}`,
       typeShort: reportTypes.shortName,
@@ -1696,6 +1726,7 @@ export async function reportMonthOverviewRows(
       payDue: reports.payDue,
       amount: reports.amount,
       paid: reports.paid,
+      closedPay: reports.closedPay,
       overdue: sql<boolean>`${overdueOf(o.today)}`,
       payOverdue: sql<boolean>`${payOverdueOf(o.today, o.taxpay)}`,
       typeCode: reportTypes.code,
@@ -1979,6 +2010,10 @@ export interface ReportCard extends ReportRow {
    * она после оплаты прошлой (прошлая строка кончается накануне и оплачена полностью); null — календарный.
    */
   term: { end: IsoDate; afterPaid: boolean } | null;
+  /** «Оплачено» без операции с деньгами: в «Получено» не входит. */
+  closedPaid: number;
+  /** «Закрыл владелец без проверки» (версия 229): когда, кто, почему. */
+  closing: { at: Date; by: string | null; why: string } | null;
   /** Почему «Не требуется» (прототип v211 naWhy): ИП на ставке ЕН 0 % — «ЕН 0 %: …»; '' — пояснения нет. */
   naWhy: string;
 }
@@ -2029,6 +2064,13 @@ export async function getReportCard(
     {
       ...rowFields(o.today, o.taxpay ?? false),
       superseded: reports.superseded,
+      closedPaid: reports.closedPaid,
+      closedAt: reports.closedAt,
+      closedWhy: reports.closedWhy,
+      closedBy: reports.closedBy,
+      closedName: sql<
+        string | null
+      >`(select e.short_name from ${employees} e where e.user_id = ${reports.closedBy})`,
       assignmentId: assignments.id,
       assignmentType: assignments.reportTypeCode,
       assignmentRate: assignments.rate,
@@ -2124,6 +2166,14 @@ export async function getReportCard(
   return {
     ...base,
     superseded: Boolean(r.superseded),
+    closedPaid: Number(r.closedPaid),
+    closing: r.closedAt
+      ? {
+          at: momentOf(r.closedAt)!,
+          by: auditActorName(r.closedBy as string | null, r.closedName as string | null),
+          why: r.closedWhy as string,
+        }
+      : null,
     term,
     naWhy,
     assignment: assignmentId

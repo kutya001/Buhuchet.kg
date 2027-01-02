@@ -52,6 +52,8 @@ export type MonthPlanReport = {
   payOverdue: boolean;
   /** Прежняя версия после «Создать уточнённый»: в план не входит. */
   superseded?: boolean;
+  /** «Оплачено» поставил владелец («Закрыть прошлые отчёты»): оплачен и без суммы. */
+  closedPay?: boolean;
 };
 
 /** Строка плана (прототип `rmItem`): что по отчёту нужно сделать и что уже сделано. */
@@ -94,7 +96,7 @@ export function monthPlanItem<R extends MonthPlanReport>(
   const hasAmount = pay && r.amount !== null && r.amount > 0;
   const amount = hasAmount ? (r.amount as number) : 0;
   const paid = hasAmount ? Math.min(r.paid, amount) : 0;
-  const payDone = !pay || !options.taxpay || (hasAmount && r.paid >= amount);
+  const payDone = !pay || !options.taxpay || !!r.closedPay || (hasAmount && r.paid >= amount);
   const open = [submit && !submitDone ? r.dueDate : null, pay && !payDone ? r.payDue : null]
     .filter((d): d is IsoDate => d !== null)
     .sort();
@@ -104,7 +106,7 @@ export function monthPlanItem<R extends MonthPlanReport>(
     pay,
     submitDone,
     payDone,
-    noAmount: pay && r.amount === null,
+    noAmount: pay && r.amount === null && !r.closedPay,
     amount,
     paid,
     left: amount - paid,

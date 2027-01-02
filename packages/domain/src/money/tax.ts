@@ -41,6 +41,10 @@ export interface TaxReport {
   superseded: boolean;
   /** Срок оплаты — первого неоплаченного платежа графика (`schedulePayDue`). */
   payDue: IsoDate;
+  /** «Оплачено» поставил владелец окном «Закрыть прошлые отчёты» (версия 229, Р3): без суммы тоже оплачен. */
+  closedPay?: boolean;
+  /** Часть `paid` без операции с деньгами: в «Получено от контрагента» не входит (прототип `r.clPaid`). */
+  closedPaid?: Tyiyn;
 }
 
 /** У отчёта есть сумма к уплате: «Уплата» и «Сдача + уплата». */
@@ -51,18 +55,21 @@ export const hasTaxSum = (act: ReportAct): boolean => act !== 'sub';
  * сумме 0 — «Не требуется»; суммы ещё нет — «Не оплачено».
  */
 export function paymentStatus(
-  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid'>,
+  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'closedPay'>,
 ): PaymentStatus {
   if (!hasTaxSum(r.act) || r.status === 'not_required') return 'not_required';
-  if (r.sum === null) return 'unpaid';
+  if (r.sum === null) return r.closedPay ? 'paid' : 'unpaid';
   if (r.sum === 0) return 'not_required';
   if (r.paid >= r.sum) return 'paid';
   return r.paid > 0 ? 'partial' : 'unpaid';
 }
 
 /** У «Уплата» статус сдачи считается сам: оплачено полностью — «Сдан», иначе «К сдаче». */
-export function payOnlyReportStatus(r: Pick<TaxReport, 'status' | 'sum' | 'paid'>): string {
+export function payOnlyReportStatus(
+  r: Pick<TaxReport, 'status' | 'sum' | 'paid' | 'closedPay'>,
+): string {
   if (r.status === 'not_required') return r.status;
+  if (r.closedPay) return 'submitted';
   return r.sum !== null && r.sum > 0 && r.paid >= r.sum ? 'submitted' : 'todo';
 }
 
@@ -144,7 +151,7 @@ export function installmentPayDue(
  * Н-9; ТЗ «Доработки 06.12.2026», П5; прототип v196 `derive`).
  */
 export function paymentOverdue(
-  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'payDue'>,
+  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'payDue' | 'closedPay'>,
   today: IsoDate,
   contractorPaused: boolean,
 ): boolean {
@@ -227,7 +234,8 @@ export interface ContractorMoney {
 export function contractorMoney(available: Tyiyn, reports: readonly TaxReport[]): ContractorMoney {
   const out = new Map<string, ReportMoney>();
   for (const r of reports) {
-    out.set(r.id, { funds: null, received: Math.max(0, r.paid - r.selfPaid), reserved: 0 });
+    const received = Math.max(0, r.paid - r.selfPaid - (r.closedPaid ?? 0));
+    out.set(r.id, { funds: null, received, reserved: 0 });
   }
   const pending = reports
     .map((r, i) => ({ r, i }))
@@ -277,11 +285,12 @@ export const leftToPay = (r: Pick<TaxReport, 'sum' | 'paid'>): Tyiyn =>
  * уточнённой версии. `sum` — сумма из окна «Сдан», если её там ввели.
  */
 export function submitNeedsPayment(
-  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded'>,
+  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'closedPay'>,
   payFirst: boolean,
   sum: Tyiyn | null = r.sum,
 ): boolean {
-  if (!payFirst || r.superseded || r.status === 'not_required' || r.act !== 'both') return false;
+  if (r.closedPay || !payFirst || r.superseded || r.status === 'not_required' || r.act !== 'both')
+    return false;
   return (sum ?? 0) > 0 && !(r.paid > 0);
 }
 
@@ -292,17 +301,18 @@ export function submitNeedsPayment(
  * сданными — правило проверяется только при отметке «Сдан».
  */
 export function submitNeedsSum(
-  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'superseded'>,
+  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'superseded' | 'closedPay'>,
   payFirst: boolean,
   sum: Tyiyn | null = r.sum,
 ): boolean {
-  if (!payFirst || r.superseded || r.status === 'not_required' || r.act !== 'both') return false;
+  if (r.closedPay || !payFirst || r.superseded || r.status === 'not_required' || r.act !== 'both')
+    return false;
   return sum === null;
 }
 
 /** Причина «Сначала оплатите налог: к уплате 5 000 сом, оплачено 0 сом» (прототип `subPayWhy`). */
 export function submitPaymentReason(
-  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded'>,
+  r: Pick<TaxReport, 'act' | 'status' | 'sum' | 'paid' | 'superseded' | 'closedPay'>,
   payFirst: boolean,
   sum: Tyiyn | null = r.sum,
 ): string {
@@ -501,6 +511,7 @@ export const MONEY_MESSAGES = {
   payment_account_invalid: 'Выберите счёт, на котором лежат деньги этого контрагента',
   payment_account_short: 'На этом счёте денег контрагента {amount}: выберите другой счёт',
   payment_none: 'Оплат по отчёту нет: отменять нечего',
+  payment_closed: 'Закрыт владельцем: вернуть можно через «Отменить закрытие»',
   payment_superseded: 'Сначала откатите уточнённую версию отчёта',
   payment_bonus_after: 'Сначала отмените списание остатка от {date}: оно сделано после этой оплаты',
   // Окно операции, списания, переводы, обратные записи, закрытие месяца, разовые услуги (2.20, 2.22).

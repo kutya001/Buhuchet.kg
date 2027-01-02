@@ -90,6 +90,7 @@ import {
   ContractorCardHost,
   OrgProfileWindow,
   ProfileWindow,
+  PastReportsHost,
   ProjectCardHost,
   useWindowsAhead,
 } from './lazy-windows';
@@ -924,6 +925,7 @@ function ShellPage({
           {me.organization ? <SiteAppealsHost /> : null}
           {me.organization ? <MemFullHost access={access} /> : null}
           {me.organization ? <ProjectCardHost /> : null}
+          {me.organization ? <PastReportsHost /> : null}
           {/* «?» без статьи о модуле — описание модуля (прототип kb.js kbHelp). */}
           <Modal
             open={helpOpen}

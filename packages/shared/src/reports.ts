@@ -4,6 +4,7 @@ import {
   MONTH_PAY_REFUSALS,
   MONTH_PAY_SEND_REFUSALS,
   PAYMENT_STATUSES,
+  PAST_REPORTS_MAX,
   REPORT_ACTS,
   REPORT_LINE_KINDS,
   REPORT_PERIODS,
@@ -331,6 +332,10 @@ export const ReportRow = z.object({
   /** Подтверждение сдачи: когда и кто (отметка на шаге «Сдан»). */
   confirmedAt: z.iso.datetime().nullable(),
   confirmedBy: Person.nullable(),
+  /** Закрыт владельцем без проверки (версия 229): весь отчёт, «Сдан», «Оплачено»; у остальных полей нет. */
+  closed: z.boolean().optional(),
+  closedSubmit: z.boolean().optional(),
+  closedPay: z.boolean().optional(),
   /** Последняя смена статуса: когда и кем (под шкалой в строке). */
   lastStatus: z.object({ at: z.iso.datetime(), by: z.string().nullable() }).nullable(),
   amount: Tyiyn.nullable(),
@@ -542,6 +547,8 @@ export const ReportTabCounts = z.object({
   weekTo: IsoDate,
   waitDays: z.number().int().nonnegative(),
   empty: z.boolean(),
+  /** Владельцу есть что закрыть или отменить в окне «Закрыть прошлые отчёты» (версия 229); другим — false. */
+  past: z.boolean(),
 });
 export type ReportTabCounts = z.infer<typeof ReportTabCounts>;
 
@@ -665,6 +672,10 @@ export const ReportCard = ReportRow.extend({
   mark: z.enum(['waiting', 'confirmed']).nullable(),
   /** Комментарий подтверждения. */
   confirmNote: z.string(),
+  /** «Закрыл владелец без проверки»: когда, кто и почему; null — обычный отчёт. */
+  closing: z
+    .object({ at: z.iso.datetime(), by: z.string().nullable(), why: z.string() })
+    .nullable(),
   /** Строки суммы и строки окна «Сдан» (по ставкам и по платежам). */
   lines: z.array(ReportLine),
   lineDefs: z.array(ReportLineDef),
@@ -965,6 +976,48 @@ export type ReportBulkResponsibleRequest = z.infer<typeof ReportBulkResponsibleR
 /** Итог массового «Не требуется» и «Сменить ответственного»: сделано и пропущено. */
 export const ReportBulkResult = z.object({ done: Count, skipped: Count });
 export type ReportBulkResult = z.infer<typeof ReportBulkResult>;
+
+/** Отчёт окна «Закрыть прошлые отчёты» (версия 229): что закроет действие, у закрытого — когда закрыт. */
+export const PastReportRow = z.object({
+  id: Uuid,
+  version: RecordVersion,
+  contractor: z.object({ id: Uuid, name: z.string(), inn: z.string() }),
+  type: z.string(),
+  period: z.string(),
+  /** Месяц, которым заканчивается период, ГГГГ-ММ. */
+  month: z.string(),
+  due: IsoDate,
+  shownDue: IsoDate,
+  submit: z.boolean(),
+  pay: z.boolean(),
+  received: z.boolean(),
+  closedAt: z.iso.datetime().nullable(),
+});
+export type PastReportRow = z.infer<typeof PastReportRow>;
+
+/** Что можно закрыть и что отменить; `Shut` — скрыто: месяц срока закрыт в «Учёте», `Rest` — не поместилось. */
+export const PastReports = z.object({
+  close: z.array(PastReportRow),
+  undo: z.array(PastReportRow),
+  closeShut: Count,
+  undoShut: Count,
+  closeRest: Count,
+  undoRest: Count,
+});
+export type PastReports = z.infer<typeof PastReports>;
+
+/** Причина — как в прототипе: обязательна, до 200 знаков. */
+export const PAST_REPORTS_REASON_MAX = 200;
+
+/** «Закрыть» и «Отменить закрытие»: выбранные отчёты с их версиями и причина. */
+export const PastReportsRequest = z.strictObject({
+  reason: z.string().trim().min(1).max(PAST_REPORTS_REASON_MAX),
+  items: z
+    .array(z.strictObject({ id: Uuid, version: RecordVersion }))
+    .min(1)
+    .max(PAST_REPORTS_MAX),
+});
+export type PastReportsRequest = z.infer<typeof PastReportsRequest>;
 
 /** Шаг без окна: «Взять в работу», «Требует исправления», «Не требуется» — по версии отчёта. */
 export const ReportStepRequest = z.strictObject({ version: RecordVersion });

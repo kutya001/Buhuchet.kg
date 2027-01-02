@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useAiProposalSlot } from '../ai/proposal-store';
 import { useContractorCardRequest } from '../contractors/card-store';
+import { usePastReportsRequest } from '../reports/past-store';
 import { useProjectCardRequest } from '../projects/project-card-store';
 import { useT } from '../l10n/provider';
 import { useRequestsState } from '../requests/requests-store';
@@ -108,6 +109,12 @@ export function ContractorCardHost() {
 export function ProjectCardHost() {
   const W = useWindowsCode(useProjectCardRequest() !== null);
   return W ? <W.ProjectCardHost /> : null;
+}
+
+/** «Закрыть прошлые отчёты» — только владельцу. */
+export function PastReportsHost() {
+  const W = useWindowsCode(usePastReportsRequest() !== null);
+  return W ? <W.PastReportsHost /> : null;
 }
 
 export function ProposalWindowHost() {

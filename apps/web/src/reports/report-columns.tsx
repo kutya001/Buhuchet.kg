@@ -110,6 +110,8 @@ export function reportMarkText(t: Translate, r: ReportRow, confirm: boolean): st
   const mark = reportMark(r, confirm);
   if (!mark) return '';
   const name = statusName(t, 'report', mark);
+  // Сдачу закрыл владелец (версия 229): никто её не проверял.
+  if (r.closedSubmit) return t('report.past.mark');
   if (mark === 'waiting') return t('status.mark_waiting_days', { name, n: r.waitDays ?? 0 });
   return r.confirmedBy ? t('status.mark_confirmed_by', { who: r.confirmedBy.shortName }) : name;
 }

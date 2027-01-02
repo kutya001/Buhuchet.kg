@@ -203,6 +203,23 @@ export const reports = pgTable(
      * (прототип createRevision). Меняется в той же транзакции, что и операция (задача 2.19).
      */
     paid: money('paid').notNull().default(0),
+    /**
+     * «Закрыть прошлые отчёты» (версия 229, Р1–Р5; прототип `r.cl`): владелец отметил просроченный отчёт сданным
+     * и (или) оплаченным без суммы, оплаты и проверки. Пусто — не закрывал. `closedSubmit` — поставлен «Сдан»
+     * (дата сдачи пустая), `closedPay` — поставлено «Оплачено», `closedFrom` — прежний статус сдачи.
+     */
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    closedBy: uuid('closed_by').references(() => users.id),
+    closedWhy: text('closed_why').notNull().default(''),
+    closedSubmit: boolean('closed_submit').notNull().default(false),
+    closedPay: boolean('closed_pay').notNull().default(false),
+    closedFrom: text('closed_from', { enum: REPORT_STATUSES }),
+    /**
+     * Часть `paid`, за которой нет операции с деньгами (прототип `r.clPaid`), тыйыны. Пока `closedPay`, её ведёт
+     * триггер `reports_closed_paid`: сумму вписали или изменили — она сразу оплаченная. Уточнённая версия получает
+     * её вместе с `paid`: вернуть такие деньги нельзя.
+     */
+    closedPaid: money('closed_paid').notNull().default(0),
     responsibleEmployeeId: uuid('responsible_employee_id'),
     /**
      * Место учёта (доработки 11.12.2026, места учёта, П3): отчёт дополнительного места; пусто — основное место
@@ -270,6 +287,15 @@ export const reports = pgTable(
     check('reports_status_check', oneOf(t.status, REPORT_STATUSES)),
     check('reports_amount_check', sql`${t.amount} is null or ${t.amount} >= 0`),
     check('reports_paid_check', sql`${t.paid} >= 0`),
+    check('reports_closed_paid_check', sql`${t.closedPaid} >= 0 and ${t.closedPaid} <= ${t.paid}`),
+    check(
+      'reports_closed_check',
+      sql`case when ${t.closedAt} is null then not ${t.closedSubmit} and not ${t.closedPay} and ${t.closedFrom} is null else ${t.closedSubmit} or ${t.closedPay} end`,
+    ),
+    // «Отменить закрытие»: закрытых отчётов мало.
+    index('reports_closed_idx')
+      .on(t.orgId)
+      .where(sql`${t.closedAt} is not null`),
     orgIsolation('reports_isolation', t.orgId),
   ],
 ).enableRLS();

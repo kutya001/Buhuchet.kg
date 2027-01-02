@@ -191,13 +191,8 @@ function reportDoneRefusal(
   const amount = r.amount === null ? null : Number(r.amount);
   const paid = Number(r.paid);
   // Сначала сумма, потом оплата (прототип v190 `tgRepDoneWhy`, ТЗ ред. 283).
-  if (reportHasAmount(r.act) && amount === null) return 'tgActRepSum';
-  if (
-    submitNeedsPayment(
-      { act: r.act, status: r.status, sum: amount, paid, superseded: r.superseded },
-      rc.payFirst,
-    )
-  ) {
+  if (reportHasAmount(r.act) && amount === null && !r.closedPay) return 'tgActRepSum';
+  if (submitNeedsPayment({ ...r, sum: amount, paid }, rc.payFirst)) {
     return 'tgActRepPay';
   }
   if (r.revision > 0 && paid > (amount ?? 0)) return 'tgActRepSite';

@@ -270,6 +270,7 @@ export function getReportHandler(deps: ApiDeps): RouteHandler<typeof getReportRo
     const history = view.history.map((h) => ({ ...h, at: h.at.toISOString() }));
     const body: ReportCard = {
       ...reportRowBody(card),
+      closing: card.closing && { ...card.closing, at: card.closing.at.toISOString() },
       dueChanges: card.dueChanges.map((d) => ({ ...d, at: d.at.toISOString() })),
       statusHistory: card.statusHistory.map((h) => ({
         ...h,

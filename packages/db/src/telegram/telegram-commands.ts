@@ -88,6 +88,8 @@ export interface CommandReportRow {
   payDue: IsoDate | null;
   amount: number | null;
   paid: number;
+  /** «Оплачено» поставил владелец («Закрыть прошлые отчёты»). */
+  closedPay: boolean;
 }
 
 const REPORT_COLUMNS = {
@@ -106,6 +108,7 @@ const REPORT_COLUMNS = {
   payDue: reports.payDue,
   amount: reports.amount,
   paid: reports.paid,
+  closedPay: reports.closedPay,
 };
 
 /**

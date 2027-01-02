@@ -594,6 +594,7 @@ export async function reportCardMoney(
       contractorId: card.contractor.id,
       reportTypeCode: card.type.code,
       placeId: card.place?.id ?? null,
+      closedPay: card.closedPay ?? false,
     }),
     reportPayments(tx, card.id, { feeFiles: feeSeen }),
     opsOpen ? reportReceipts(tx, card.id) : [],

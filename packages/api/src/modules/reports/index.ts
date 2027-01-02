@@ -54,6 +54,14 @@ import {
   reportValuesRoute,
 } from './list';
 import {
+  closePastReportsHandler,
+  closePastReportsRoute,
+  pastReportsHandler,
+  pastReportsRoute,
+  undoPastReportsHandler,
+  undoPastReportsRoute,
+} from './past';
+import {
   confirmReportHandler,
   confirmReportRoute,
   confirmReportsHandler,
@@ -128,7 +136,7 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(contractorMonthPaySendRoute, contractorMonthPaySendHandler(deps))
       .openapi(listReportsRoute, listReportsHandler(deps))
       // Раньше `/reports/{id}`: иначе «values», «export», «tab-counts», «manual-options», «manual-due»,
-      // «due-shift», «matrix» и «calendar» разбирались бы как номер отчёта.
+      // «due-shift», «matrix», «calendar» и «past» разбирались бы как номер отчёта.
       .openapi(reportValuesRoute, reportValuesHandler(deps))
       .openapi(reportTabCountsRoute, reportTabCountsHandler(deps))
       .openapi(reportMonthSummaryRoute, reportMonthSummaryHandler(deps))
@@ -139,6 +147,9 @@ export function reportsModule(deps: ApiDeps) {
       .openapi(reportDueShiftRoute, reportDueShiftHandler(deps))
       .openapi(reportMatrixRoute, reportMatrixHandler(deps))
       .openapi(reportCalendarRoute, reportCalendarHandler(deps))
+      .openapi(pastReportsRoute, pastReportsHandler(deps))
+      .openapi(closePastReportsRoute, closePastReportsHandler(deps))
+      .openapi(undoPastReportsRoute, undoPastReportsHandler(deps))
       .openapi(getReportRoute, getReportHandler(deps))
       .openapi(reportIpSelfRoute, reportIpSelfHandler(deps))
       .openapi(createManualReportRoute, createManualReportHandler(deps))

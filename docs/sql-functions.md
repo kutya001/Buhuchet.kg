@@ -2,7 +2,7 @@
 
 Собран `node scripts/sql-functions.mjs --write` из `packages/db/migrations` (аудит 06.12, Н-77; `docs/decisions.md` п. Ф-16) — руками не правится; проверка, что реестр не отстал, — `pnpm check:acceptance` и `pnpm test:scripts`. Модуль — по началу имени (`MODULE_RULES` скрипта). Новую логику класть в `packages/domain`; в SQL — только узкий обход RLS. Новая функция с повышенными правами сверяет параметр с контекстом входа (скилл `db-migration`, п. 3а; Н-58).
 
-Функций: 290; с повышенными правами (SECURITY DEFINER): 263, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 123 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 177 (их проверяют тесты методов API, которые функцию используют).
+Функций: 291; с повышенными правами (SECURITY DEFINER): 263, из них без обращения к контексту входа (`app.current_org_id()` / `app.current_user_id()` / `app.is_platform_admin()`): 123 — вход, бот, расписание или справочники платформы, где сверять не с чем, либо проверка в коде сайта; без теста, который зовёт функцию по имени: 178 (их проверяют тесты методов API, которые функцию используют).
 
 «Обращается к контексту: да» значит, что в теле функции есть такой вызов; закрывает ли он доступ, видно только в теле функции (проверка — скилл `db-migration`, п. 3а).
 
@@ -243,6 +243,7 @@
 | `app.law_links_record_gone` | platform-dicts | 0184_law_links_admin | definer | нет | нет |
 | `app.law_record_exists` | platform-dicts | 0184_law_links_admin | invoker | — | нет |
 | `app.projects_plan_zero_null` | projects | 0188_audit_0612 | invoker | — | нет |
+| `app.reports_closed_paid` | reports | 0226_close_past_reports | invoker | — | нет |
 | `app.request_admin_notice` | requests | 0181_requests_admin | definer | да | `packages/db/src/requests/requests.test.ts` |
 | `app.request_messages_n` | requests | 0179_tasks_series_requests_guards | definer | нет | нет |
 | `app.org_slug_history_keep` | site | 0208_site_stage2 | definer | нет — триггер смены адреса организации: держит прежний адрес 90 дней | `packages/db/src/site/appeals.test.ts` |

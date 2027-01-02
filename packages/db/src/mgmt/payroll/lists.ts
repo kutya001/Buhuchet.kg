@@ -424,7 +424,7 @@ async function submittedBy(tx: Tx, from: IsoDate, to: IsoDate): Promise<Map<stri
     })
     .from(reports)
     .where(
-      sql`${reports.status} = 'submitted' and not ${reports.superseded} and ${day} between ${from}::date and ${to}::date`,
+      sql`${reports.status} = 'submitted' and not ${reports.superseded} and not ${reports.closedSubmit} and ${day} between ${from}::date and ${to}::date`,
     )
     .groupBy(sql`1`);
   return new Map(rows.flatMap((r) => (r.who ? [[r.who, r.n] as const] : [])));
