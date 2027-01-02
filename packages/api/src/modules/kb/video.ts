@@ -79,16 +79,20 @@ const common = {
   403: { description: 'Сотрудник организации или администратор платформы', content: error },
 } as const;
 
-/** Видео, доступные пользователю, по порядку групп модулей и «Порядку», со своими просмотрами. */
+/**
+ * Видео, доступные пользователю, по порядку групп модулей и «Порядку», со своими просмотрами; `off` —
+ * вместо них те, что скрыты от владельца только выключенной функцией (`KbLearner.offAccess`).
+ */
 export async function learnerVideos(
   tx: Tx,
   learner: KbLearner,
   t: (key: string) => string,
+  off = false,
 ): Promise<LearnerVideoRow[]> {
-  const access = { admin: learner.access.admin, modules: learner.access.modules };
+  if (off && !learner.offAccess) return [];
   const menu = [...learner.access.modules];
   const list = (await videoRecords(tx))
-    .filter((v) => videoVisible(videoVisibilityOf(v), access))
+    .filter((v) => (off ? videoOff : videoSeen)(v, learner))
     .sort((a, b) => compareVideos(a, b, menu));
   const tracked = !learner.access.admin;
   const views = tracked
@@ -108,6 +112,15 @@ export async function learnerVideos(
   }));
 }
 
+const videoSeen = (v: VideoRecord, learner: KbLearner) =>
+  videoVisible(videoVisibilityOf(v), learner.access);
+
+/** Скрыто от владельца только потому, что функция модуля выключена (прототип v229 `vidSee`). */
+const videoOff = (v: VideoRecord, learner: KbLearner) =>
+  !videoSeen(v, learner) &&
+  !!learner.offAccess &&
+  videoVisible(videoVisibilityOf(v), learner.offAccess);
+
 /** Видео для ответа (прототип `vidCardHtml`, `vidProg`, `vidNew`). */
 export function videoItem(row: LearnerVideoRow): VideoItem {
   const v = row.video;
@@ -119,6 +132,7 @@ export function videoItem(row: LearnerVideoRow): VideoItem {
     ytId: v.ytId,
     duration: v.duration,
     module: v.module,
+    tab: v.tab,
     moduleTitle: row.moduleTitle,
     article: v.article,
     ord: v.ord,
@@ -177,6 +191,7 @@ export function kbVideoCatalogHandler(
       const first = videoFirstRole(learner.access);
       return {
         items: rows.map(videoItem),
+        off: (await learnerVideos(tx, learner, t, true)).map(videoItem),
         tracked: !learner.access.admin,
         firstVideoId: (first && rows.find((r) => r.video.firstLogin === first)?.id) || null,
       };
@@ -316,7 +331,7 @@ async function openable(tx: Tx, learner: KbLearner, id: string): Promise<VideoRe
   if (!videoLive(videoVisibilityOf(v)) || v.audience === 'client') {
     apiFail(404, 'video_off', VIDEO_MESSAGES.video_off);
   }
-  if (!videoVisible(videoVisibilityOf(v), learner.access)) {
+  if (!videoSeen(v, learner) && !videoOff(v, learner)) {
     apiFail(403, 'video_denied', VIDEO_MESSAGES.video_denied);
   }
   return v;
@@ -561,7 +576,7 @@ export function kbVideoCoverHandler(deps: ApiDeps): RouteHandler<typeof kbVideoC
     const key = await asLearner(deps, c, async (tx, learner) => {
       const v = await videoRecord(tx, id);
       if (!v || v.deletedAt || !v.coverKey) return null;
-      if (!learner.access.admin && !videoVisible(videoVisibilityOf(v), learner.access)) return null;
+      if (!learner.access.admin && !videoSeen(v, learner) && !videoOff(v, learner)) return null;
       return v.coverKey;
     });
     if (!key) apiFail(404, 'not_found', 'Обложки нет');

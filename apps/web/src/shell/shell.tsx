@@ -1,6 +1,6 @@
 'use client';
 
-import { initials, type MenuModuleId } from '@buhuchet/domain';
+import { initials, videosByTab, type MenuModuleId } from '@buhuchet/domain';
 import { MeResponse } from '@buhuchet/shared';
 import {
   AppFrame,
@@ -41,6 +41,7 @@ import { api } from '../api-client';
 import { forgetConsoleTabs } from '../dm/console-store';
 import { kbStateQuery } from '../kb/kb-data';
 import { KbContext, useKb, useKbRuntime, type KbControls } from '../kb/kb-provider';
+import { openModuleVideos } from '../kb/video/module-videos-store';
 import { useModuleVideos, VideoHelpBlock } from '../kb/video/video-help';
 import { VideoContext, useVideoRuntime, type VideoControls } from '../kb/video/video-window';
 import { useT } from '../l10n/provider';
@@ -88,6 +89,7 @@ import {
 import {
   AiMineDialog,
   ContractorCardHost,
+  ModuleVideosHost,
   OrgProfileWindow,
   ProfileWindow,
   PastReportsHost,
@@ -613,7 +615,17 @@ function ShellPage({
     videoTabHref: tabHrefOf('kb', 'video'),
     goTo: (href) => router.replace(href),
   });
-  const topVideo = useModuleVideos(moduleId)[0] ?? null;
+  const moduleVideos = useModuleVideos(moduleId);
+  // «Видео» в «?»: один ролик или ролики без вкладок — сразу окно видео, иначе список (прототип v229 `vidModGo`).
+  const openModuleVideo = () => {
+    const tabs = (current?.tabs ?? []).map(({ id, label }) => ({ id, label }));
+    const list = videosByTab(moduleVideos, tabs, tabId);
+    if (moduleId && list.length > 1 && moduleVideos.some((v) => v.tab)) {
+      return openModuleVideos({ module: moduleId, title, tabs, tab: tabId });
+    }
+    const first = list[0]?.video ?? moduleVideos[0];
+    if (first) video.controls.open(first.id);
+  };
   const openHelp = () => {
     if (!moduleId || !isModuleId(moduleId)) return setHelpOpen(true);
     void kb.controls.help(moduleId).then((found) => {
@@ -736,10 +748,10 @@ function ShellPage({
                           kb.controls.showScreen();
                         }}
                         onVideo={
-                          topVideo
+                          moduleVideos.length
                             ? () => {
                                 close();
-                                video.controls.open(topVideo.id);
+                                openModuleVideo();
                               }
                             : null
                         }
@@ -918,6 +930,7 @@ function ShellPage({
           {kb.overlays}
           {news.overlays}
           {welcome.overlays}
+          <ModuleVideosHost />
           {video.overlays}
           {me.organization ? <ContractorCardHost /> : null}
           <RequestsHost />

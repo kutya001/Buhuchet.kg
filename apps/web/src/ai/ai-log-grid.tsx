@@ -3,6 +3,7 @@
 import { formatCount, formatMomentRu, type ListSort } from '@buhuchet/domain';
 import type { AiLogRow } from '@buhuchet/shared';
 import { DataGrid, EmptyState, Note, Pill, type ActionEntry, type GridColumn } from '@buhuchet/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useCallback, useMemo, useState } from 'react';
 import { useT } from '../l10n/provider';
 import type { Translate } from '../l10n/translate';
@@ -11,6 +12,8 @@ import { useGridLabels } from '../lists/grid-labels';
 import { usePresetFilters } from '../lists/preset';
 import { useListPage } from '../lists/use-list-page';
 import { useViewSettings } from '../lists/view-settings';
+import { FeatureHelp } from '../org/feature-help';
+import { policyQuery } from '../org/org-data';
 import { useShell } from '../shell/context';
 import {
   AI_LOG_GRID,
@@ -20,7 +23,6 @@ import {
   type AiLogScope,
 } from './ai-log-data';
 import { AI_RESULT_PILL, AiLogDialog } from './ai-log-dialog';
-import { AiVideoLinks } from './ai-video';
 
 const DEFAULT_SORT: ListSort = { key: 'at', dir: 'desc' };
 
@@ -168,10 +170,12 @@ export function AiLogGrid({ scope }: { scope: AiLogScope }) {
 /** «Моя организация» → «Журнал ИИ»: только владельцу (прототип `renderOrgAiLog`). */
 export function OrgAiLogTab() {
   const t = useT();
+  const ai = useQuery(policyQuery).data?.aiEnabled ?? false;
   return (
     <div data-ai-org-log="" className="flex flex-col gap-3.5">
-      <Note icon="info">{t('ai.log.org_note')}</Note>
-      <AiVideoLinks />
+      <Note icon="info">
+        {t('ai.log.org_note')} <FeatureHelp feature="ai" on={ai} place={t('tab.org.ailog')} />
+      </Note>
       <AiLogGrid scope="org" />
     </div>
   );

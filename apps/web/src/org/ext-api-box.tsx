@@ -1,10 +1,11 @@
 'use client';
 
 import type { OrgPolicy } from '@buhuchet/shared';
-import { Box, CheckRow, ConfirmDialog, HelpTip, Hint } from '@buhuchet/ui';
+import { Box, CheckRow, ConfirmDialog, Hint } from '@buhuchet/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useT } from '../l10n/provider';
+import { FeatureHelp } from './feature-help';
 import { extApiQuery } from './org-data';
 
 /**
@@ -58,7 +59,7 @@ export function ExtApiBox({
           disabled={off}
           onChange={(on) => void toggle(on)}
           label={t('dm.api.label')}
-          tip={<HelpTip label={t('dm.api.title')} text={t('dm.api.tip')} />}
+          tip={<FeatureHelp feature="api" on={policy.extApi} />}
         >
           <Hint>
             {t(demo ? 'dm.api.demo' : own ? 'dm.api.own' : 'dm.api.other')}

@@ -20,11 +20,11 @@ import { useId, useMemo, useState } from 'react';
 import { api, callApi } from '../api-client';
 import { useCopyText } from '../kb/video/video-copy';
 import { useErrorText, useT } from '../l10n/provider';
+import { FeatureHelp } from '../org/feature-help';
 import { AiAddress, AiConnectionList } from './ai-org-box';
 import { AiActTag } from './ai-acts';
 import { aiMineQuery } from './ai-data';
 import { AiLogGrid } from './ai-log-grid';
-import { AiVideoLinks } from './ai-video';
 import { AI_KIND_ICON, AI_KIND_TEXT } from './ai-look';
 import { AI_CELL, AI_ROW, AiTable } from './ai-table';
 import { openAiProposal } from './proposal-store';
@@ -129,8 +129,13 @@ function Connect({ mine }: { mine: AiMine }) {
       </Box>
       {mine.waiting.length ? <Waiting items={mine.waiting} /> : null}
       <div data-ai-how="">
-        <Box title={t('ai.my.how')}>
-          <AiVideoLinks />
+        <Box
+          title={
+            <>
+              {t('ai.my.how')} <FeatureHelp feature="ai" on={mine.stop === null} />
+            </>
+          }
+        >
           <Segments
             label={t('ai.my.how_pick')}
             value={ai}

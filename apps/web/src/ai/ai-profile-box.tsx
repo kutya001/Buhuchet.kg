@@ -4,8 +4,8 @@ import { formatMomentRu } from '@buhuchet/domain';
 import { Box, buttonClass, Hint, Icon, Pill } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '../l10n/provider';
+import { FeatureHelp } from '../org/feature-help';
 import { aiMineQuery } from './ai-data';
-import { AiVideoLinks } from './ai-video';
 
 /**
  * «Мой ИИ» в «Мой профиль» (доработки 25.12.2026, П3; прототип v224 `aiMyBox`): подключён ли Claude и сколько
@@ -15,12 +15,17 @@ export function AiProfileBox({ onOpen }: { onOpen: () => void }) {
   const t = useT();
   const mine = useQuery(aiMineQuery).data;
   if (!mine) return null;
+  const title = (
+    <>
+      {t('ai.my.title')}{' '}
+      <FeatureHelp feature="ai" on={mine.stop === null} place={t('ai.my.title')} />
+    </>
+  );
   if (mine.stop) {
     return (
       <div data-profile-ai="off">
-        <Box title={t('ai.my.title')}>
+        <Box title={title}>
           <Hint>{mine.stop}</Hint>
-          <AiVideoLinks />
         </Box>
       </div>
     );
@@ -29,7 +34,7 @@ export function AiProfileBox({ onOpen }: { onOpen: () => void }) {
   const waits = mine.waiting.length;
   return (
     <div data-profile-ai="on">
-      <Box title={t('ai.my.title')}>
+      <Box title={title}>
         <div className="flex flex-wrap items-center gap-2.5">
           <span className="flex min-w-[200px] flex-1 flex-wrap items-center gap-2">
             {live ? (
@@ -63,7 +68,6 @@ export function AiProfileBox({ onOpen }: { onOpen: () => void }) {
             {t(live ? 'ai.my.open' : 'ai.my.connect')}
           </button>
         </div>
-        <AiVideoLinks />
       </Box>
     </div>
   );

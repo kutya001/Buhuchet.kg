@@ -413,3 +413,14 @@ describe('правила ТЗ на коротких примерах', () => {
     );
   });
 });
+
+describe('оплата, закрытая владельцем (версия 229, Р3)', () => {
+  const closed = { act: 'both', status: 'submitted', sum: null, paid: 0, closedPay: true } as const;
+
+  it('без суммы — «Оплачено»; сумма меньше закрытого или 0 — по обычному правилу', () => {
+    expect(paymentStatus(closed)).toBe('paid');
+    expect(paymentStatus({ ...closed, closedPay: false })).toBe('unpaid');
+    expect(paymentStatus({ ...closed, sum: 0 })).toBe('not_required');
+    expect(payOnlyReportStatus({ ...closed, status: 'todo' })).toBe('submitted');
+  });
+});

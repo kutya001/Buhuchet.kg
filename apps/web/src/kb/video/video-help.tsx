@@ -1,7 +1,7 @@
 'use client';
 
 import { videoTime } from '@buhuchet/domain';
-import type { VideoItem } from '@buhuchet/shared';
+import type { VideoCatalog, VideoItem } from '@buhuchet/shared';
 import { Icon, linkButtonClass, useWindow } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
@@ -25,10 +25,26 @@ export function useModuleVideos(module: string | null | undefined): readonly Vid
   );
 }
 
-/** Видео из каталога по коду; нет (снято, удалено, недоступно) — null. */
+/**
+ * Видео из каталога по коду; нет (снято, удалено, недоступно) — null. Владельцу — и видео модуля, который
+ * скрыт только выключенной функцией (прототип v229 `vidSee`).
+ */
 export function useCatalogVideo(id: string | null | undefined): VideoItem | null {
   const query = useQuery(videoCatalogQuery);
-  return id ? (query.data?.items.find((v) => v.id === id) ?? null) : null;
+  return id ? findVideo(query.data, id) : null;
+}
+
+const findVideo = (catalog: VideoCatalog | undefined, id: string): VideoItem | null =>
+  catalog?.items.find((v) => v.id === id) ?? catalog?.off.find((v) => v.id === id) ?? null;
+
+/** Первое доступное видео из списка кодов; нет ни одного — null. */
+export function useOpenableVideo(ids: readonly string[]): VideoItem | null {
+  const catalog = useQuery(videoCatalogQuery).data;
+  for (const id of ids) {
+    const found = findVideo(catalog, id);
+    if (found) return found;
+  }
+  return null;
 }
 
 /**

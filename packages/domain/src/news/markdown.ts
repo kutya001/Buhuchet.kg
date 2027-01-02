@@ -2,7 +2,8 @@
  * Markdown подробного описания новости (ТЗ «База знаний (содержимое)» → «Новости»; прототип
  * modules/kb-news.js: mdHtml, mdInline, mdText; admin/news.js: mdTrim). Поддерживается: заголовки двух
  * уровней, жирный и курсив, код, маркированные и нумерованные списки, ссылки (в том числе на модуль
- * `#mod:id`, его вкладку `#mod:id.вкладка`, статью `#art:id` и видео платформы `#video:id`), картинки, цитата-примечание, разделитель,
+ * `#mod:id`, его вкладку `#mod:id.вкладка`, статью `#art:id`, настройку функции `#feat:id` и
+ * видео платформы `#video:id`), картинки, цитата-примечание, разделитель,
  * простая таблица. На экран текст уходит не HTML, а блоками и кусками (`NewsMdBlock`, `NewsSpan`) —
  * HTML и скрипты из текста не выполняются: экран показывает их как обычный текст.
  */
@@ -15,7 +16,9 @@ export type NewsLink =
   | { kind: 'url'; href: string }
   | { kind: 'mod'; module: string; tab: string | null }
   | { kind: 'art'; id: string }
-  | { kind: 'video'; id: string };
+  | { kind: 'video'; id: string }
+  /** Настройка функции (прототип v229 `featGo`): «Учётная политика» или «Настройки» с подсветкой строки. */
+  | { kind: 'feat'; id: string };
 
 /** Кусок текста с оформлением; у картинки — адрес и подпись. */
 export type NewsSpan =
@@ -47,7 +50,7 @@ export type NewsMdBlock =
  */
 export const NEWS_IMAGE_PATH = '/api/news/images/';
 const IMAGE_SRC = /^(?:https:\/\/[^\s"'<>]+|\/api\/news\/images\/[0-9a-f-]{36})$/;
-const LINK_REF = /^#(mod|art|video):([\w-]+)(?:\.([\w-]+))?$/;
+const LINK_REF = /^#(mod|art|video|feat):([\w-]+)(?:\.([\w-]+))?$/;
 
 type Marks = { bold?: true; italic?: true; link?: NewsLink };
 
@@ -56,6 +59,7 @@ function linkOf(href: string): NewsLink | null {
   if (m) {
     if (m[1] === 'art') return m[3] ? null : { kind: 'art', id: m[2]! };
     if (m[1] === 'video') return m[3] ? null : { kind: 'video', id: m[2]! };
+    if (m[1] === 'feat') return m[3] ? null : { kind: 'feat', id: m[2]! };
     return { kind: 'mod', module: m[2]!, tab: m[3] ?? null };
   }
   return /^https?:\/\/[^\s"'<>]+$/.test(href) ? { kind: 'url', href } : null;
@@ -256,4 +260,16 @@ export function newsMdImageIds(source: string): string[] {
   return [...String(source ?? '').matchAll(/\/api\/news\/images\/([0-9a-f-]{36})/g)].map(
     (m) => m[1]!,
   );
+}
+
+/** Строка, в которой только ссылка на видео: «[▶ Учёт: обзор за минуту](#video:vd-b-mgmt)». */
+const VIDEO_LINE = /^[ \t]*\[[^\]]*\]\(#video:([\w-]+)\)[ \t]*$/gm;
+
+/**
+ * Видео новости и текст без строк, где кроме ссылки на видео ничего нет (прототип v229 `newsHtml`):
+ * кнопки видео стоят над текстом — в конце длинной новости их не видно.
+ */
+export function newsMdVideos(source: string): { videos: string[]; text: string } {
+  const videos = [...new Set([...source.matchAll(VIDEO_LINE)].map((m) => m[1]!))];
+  return { videos, text: videos.length ? source.replace(VIDEO_LINE, '') : source };
 }

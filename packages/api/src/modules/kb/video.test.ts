@@ -8,6 +8,7 @@ import {
   VideoAdminList,
   VideoAdminSaved,
   VideoCatalog,
+  KbArticleList,
   VideoList,
   VideoOpened,
   VideoOptions,
@@ -87,6 +88,7 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
     cover: 'none',
     description: 'Пошагово',
     module: 'reports',
+    tab: null,
     article: null,
     ord: 1,
     audience: 'all',
@@ -223,6 +225,43 @@ describe.skipIf(!databaseAvailable())('Видео платформы: API', () =
     const senior = await signIn(f.app, 'senior-a', TEST_PASSWORD);
     expect((await call('GET', '/api/kb/videos/export?cols=title', senior)).status).toBe(403);
     expect((await call('GET', '/api/kb/videos/export?cols=secret', owner)).status).toBe(400);
+  });
+
+  it('(Ф2, Ф6) видео и статья выключенной функции — только владельцу: в `off`, открываются по ссылке, в списках их нет; вкладка ролика', async () => {
+    const v = await create({ title: 'Учёт: зарплата', module: 'ma', tab: 'pay' });
+    expect(v.tab).toBe('pay');
+    const mine = await catalog(owner);
+    expect(mine.items.map((x) => x.id)).not.toContain(v.id);
+    expect(mine.off.find((x) => x.id === v.id)).toMatchObject({ tab: 'pay', module: 'ma' });
+    await open(owner, v.id);
+    const tab = VideoList.parse(await ok(await call('GET', '/api/kb/videos?size=50', owner)));
+    expect(tab.items.map((x) => x.id)).not.toContain(v.id);
+    // Сотруднику — ни в каталоге, ни по ссылке; черновик не виден и владельцу.
+    expect((await catalog(acc)).off).toEqual([]);
+    expect((await call('POST', `/api/kb/videos/${v.id}/open`, acc)).status).toBe(403);
+    const draft = await create({ title: 'Учёт: черновик', module: 'ma', tab: 'main' }, false);
+    expect((await catalog(owner)).off.map((x) => x.id)).not.toContain(draft.id);
+
+    const articles = async (cookie: string) =>
+      KbArticleList.parse(await ok(await call('GET', '/api/kb/articles', cookie))).items;
+    expect((await articles(owner)).find((a) => a.id === 'a_ma')).toMatchObject({
+      off: true,
+      text: '',
+    });
+    expect((await call('GET', '/api/kb/articles/a_ma', owner)).status).toBe(200);
+    expect((await call('POST', '/api/kb/articles/a_ma/read', owner, {})).status).toBe(200);
+    expect((await articles(acc)).some((a) => a.off)).toBe(false);
+    expect((await call('GET', '/api/kb/articles/a_ma', acc)).status).toBe(404);
+    // Статья администратора платформы владельцу не открывается и так.
+    expect((await call('GET', '/api/kb/articles/a_kbadm', owner)).status).toBe(404);
+
+    // Без модуля вкладки нет; негодный код — 400.
+    expect((await create({ kind: 'pres', module: null, tab: 'pay' })).tab).toBeNull();
+    const bad = await call('POST', '/api/admin/videos', admin, {
+      ...fields({ tab: '<b>' }),
+      publish: false,
+    });
+    expect(bad.status).toBe(400);
   });
 
   it('просмотр: открытия, секунды не больше, чем могло проиграться, «Просмотрено» при 90 % засчитывает шаг урока', async () => {

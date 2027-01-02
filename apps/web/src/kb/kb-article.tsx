@@ -1,11 +1,13 @@
 'use client';
 
+import { newsMdSpans } from '@buhuchet/domain';
 import type { KbArticle } from '@buhuchet/shared';
 import { buttonClass, Icon, Modal, useWindow } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Fragment, useEffect, useRef, type ReactNode } from 'react';
 import { useT } from '../l10n/provider';
+import { useNewsLinks } from '../news/news-provider';
 import { kbArticleQuery } from './kb-data';
 import { useKb } from './kb-provider';
 import { useLinkedVideo, useModuleVideos, VideoHelpBlock } from './video/video-help';
@@ -278,9 +280,35 @@ function Text({ inline }: { inline: Inline }) {
   return (
     <>
       {inline.map((x, i) =>
-        x.bold ? <b key={i}>{x.text}</b> : <Fragment key={i}>{x.text}</Fragment>,
+        x.link ? (
+          <ArticleLink key={i} part={{ ...x, link: x.link }} />
+        ) : x.bold ? (
+          <b key={i}>{x.text}</b>
+        ) : (
+          <Fragment key={i}>{x.text}</Fragment>
+        ),
       )}
     </>
+  );
+}
+
+/** Ссылка на статью, модуль или настройку функции — те же переходы, что у ссылок новости. */
+function ArticleLink({ part }: { part: Inline[number] & { link: string } }) {
+  const follow = useNewsLinks();
+  const link = newsMdSpans(`[x](${part.link})`).map((s) => ('link' in s ? s.link : undefined))[0];
+  if (!link || link.kind === 'url') return <>{part.text}</>;
+  return (
+    <a
+      href="#"
+      data-kb-link={part.link.slice(1)}
+      onClick={(e) => {
+        e.preventDefault();
+        follow(link);
+      }}
+      className={`text-link underline underline-offset-2 ${part.bold ? 'font-bold' : ''}`}
+    >
+      {part.text}
+    </a>
   );
 }
 

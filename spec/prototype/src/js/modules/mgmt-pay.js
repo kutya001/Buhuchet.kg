@@ -1,7 +1,7 @@
 'use strict';
 // Управленческий учёт: вкладка «Зарплата», условия оплаты, стажёры, авансы, выплаты, листок (доработки 01.01.2027, П5–П11)
 /* ═════════════ Вкладка «Зарплата»: шесть подвкладок (v229, И3) ═════════════ */
-const MA_PAYV=[['over','Обзор'],['docs','Документы начисления'],['pays','Выплаты'],['time','Табель'],['reps','Отчёты'],['ppl','Сотрудники']];
+const MA_PAYV=[['over','Обзор'],['docs','Начисление'],['pays','Выплаты'],['time','Табель'],['reps','Отчёты'],['ppl','Сотрудники']];
 const maPayM=()=>{const m=S.maM;return m&&m>=ym(maStart())&&m<=ym(TODAY)?m:maWorkM()};
 // Крупное число с подписью; с run — кнопка
 const maKp=(id,l,v,sub,run)=>`<${run?'button type="button"':'div'} class="ma-k" data-mkp="${id}"><span>${l}</span><b class="tnum">${fmtM(v,false)}</b><small>${sub}</small></${run?'button':'div'}>`;

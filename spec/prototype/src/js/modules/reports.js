@@ -99,7 +99,7 @@ function repGrid(host,id,rows,extra={}){
 }
 // «Сдать» — not yet submitted reports that need submitting; «Уплатить» — not yet paid reports that need paying.
 function actQ(r,q){if(q==='all')return true;const t=tR(r);if(r.status==='Не требуется'||r.superseded)return false;
-  if(q==='sub')return !t.payOnly&&OPEN.has(r.status);return t.sum&&(r.sum==null||r.sum>0&&r.paid<r.sum)}
+  if(q==='sub')return !t.payOnly&&OPEN.has(r.status);return t.sum&&!clP(r)&&(r.sum==null||r.sum>0&&r.paid<r.sum)}
 // Переключатель «Все / Сдать / Уплатить» со счётчиками — для панели над списком (cfg.lead); нажатие ловится на самом списке
 function actqHtml(base,q){const rs=base();return `<div class="chipsel actq" id="actq" role="group" aria-label="Что нужно сделать">${[['all','Все'],['sub','Сдать'],['pay','Уплатить']].map(([k,l])=>`<button type="button" data-aq="${k}" class="${q===k?'on':''}" aria-pressed="${q===k}">${l}<span class="n">${rs.filter(r=>actQ(r,k)).length}</span></button>`).join('')}</div>`}
 function actqBind(host){if(!host||host.dataset.aqb)return;host.dataset.aqb='1';host.addEventListener('click',e=>{const b=e.target.closest('[data-aq]');if(!b)return;e.stopPropagation();S.repAct=b.dataset.aq;renderPage()})}
@@ -116,7 +116,7 @@ function renderReports(body,tab,fresh){
       ${plate({id:'subm',icon:'ok',color:'green',label:'Сдано в этом месяце',value:subm,sub:ymLabel(month)})}
       ${plate({id:'sum',icon:'coins',color:'purple',label:'К уплате за '+MONTHS[+month.slice(5)-1],value:fmtM(toPay.reduce((a,r)=>a+r.sum,0),false),unit:'сом',sub:`оплачено ${fmtM(toPay.reduce((a,r)=>a+r.paid,0),false)}`})}
       ${depWho(S.me).length?plate({id:'dep',icon:'users',color:'blue',label:'Замещаю',value:vr.filter(r=>depRep(r)&&OPEN.has(r.status)).length,sub:'отчёты к сдаче',on:tab==='all'&&!!(GS['rep-all']&&GS['rep-all'].filters&&GS['rep-all'].filters.dep)}):''}
-    </div><div id="rg"></div>`;
+    </div>${tab==='overdue'&&rpBtn()?`<div class="row rp-bar"><span class="hint grow">Отчёты уже сданы и оплачены, но в платформе не отмечены?</span>${rpBtn()}</div>`:''}<div id="rg"></div>`;
     body.querySelector('.plates').onclick=e=>{const b=e.target.closest('[data-plate]');if(!b)return;const id=b.dataset.plate;
       // Плашка «На этой неделе» — фильтр вкладки «В этом месяце» по сроку сдачи или оплаты на этой неделе; повторное нажатие снимает его
       if(id==='dep'){const w=depWho(S.me).map(x=>empName(x)),g=GS['rep-all']&&GS['rep-all'].filters;go('reports','all',tab==='all'&&g&&g.dep?{}:{dep:{type:'enum',vals:w},status:{type:'enum',vals:[...OPEN]}});return}
@@ -192,7 +192,8 @@ function reportActions(r){
   // Доработки 05.12.2026, П2: полной шкалы в карточке нет — откаты в «Действиях»: сдача (любой статус с шагом назад) и последняя оплата
   if(!t.payOnly&&scBack('rep',r.status,r))it.push(repBackItem(r,r.status));
   if(feat('taxpay')&&t.sum){const pb=scBack('pay',r.payStatus,r);if(pb)it.push({label:'Отменить последнюю оплату',icon:'history',sub:'Откат оплаты; или «Удалить» в окне оплаты',disabled:!can('rollback')||!!pb.no,reason:!can('rollback')?'Нужно право «Откат статусов»':pb.no||'',run:()=>rollbackDlg('pay',r.id,pb)})}
-  if(r.status!=='Не требуется'&&!repFin(r))it.push({label:'Не требуется',icon:'ban',disabled:!cs,run:()=>repNaOne(r)});
+  if(r.cl&&maOwner())it.push({label:'Отменить закрытие',icon:'history',sub:'Вернуть прежние статусы сдачи и оплаты',disabled:!!mcRep(r),reason:mcRep(r),run:()=>rpDlg({undo:true,ids:[r.id]})});
+  if(r.status!=='Не требуется'&&!repFin(r)&&!clP(r))it.push({label:'Не требуется',icon:'ban',disabled:!cs,run:()=>repNaOne(r)});
   return it;
 }
 function repBackItem(r,st){const bk=scBack('rep',st,r);return {label:bk===REP_MK.wait?'Снять подтверждение':st==='Не требуется'?'Снять «Не требуется»':`Откатить в «${bk&&!bk.no?bk:'—'}»`,icon:'history',disabled:!can('rollback')||!bk||!!bk.no,reason:!can('rollback')?'Нужно право «Откат статусов»':bk&&bk.no?bk.no:'',run:()=>rollbackDlg('rep',r.id,bk)}}

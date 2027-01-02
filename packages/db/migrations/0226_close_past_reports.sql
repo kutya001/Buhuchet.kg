@@ -26,3 +26,7 @@ BEGIN
 END $$;--> statement-breakpoint
 CREATE TRIGGER reports_closed_paid BEFORE UPDATE OF amount, paid, closed_pay ON public.reports
   FOR EACH ROW WHEN (NEW.closed_pay) EXECUTE FUNCTION app.reports_closed_paid();
+--> statement-breakpoint
+-- «Витрина данных»: у таблицы права по столбцам (секретные закрыты), новые столбцы открываются явно.
+GRANT SELECT (closed_at, closed_by, closed_why, closed_submit, closed_pay, closed_from, closed_paid)
+  ON TABLE public.reports TO buhuchet_dm_admin, buhuchet_dm_org;

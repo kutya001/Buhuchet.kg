@@ -27,7 +27,6 @@ import {
   Hint,
   Icon,
   inputClass,
-  linkButtonClass,
   Note,
   Pill,
   RecordChangedNotice,
@@ -42,6 +41,7 @@ import { MgmtOnDialog, MgmtPolicyBox, MgmtPreDialog } from '../mgmt/setup/policy
 import { onboardingQuery } from '../onboarding/onboarding-data';
 import { useWelcome } from '../onboarding/welcome-provider';
 import { useShell } from '../shell/context';
+import { FeatureHelp } from './feature-help';
 import { FeatureOnDialog } from './feature-on-dialog';
 import { policyHistoryQuery, policyQuery, useOrgRefresh } from './org-data';
 import {
@@ -316,9 +316,12 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
                   onChange={(on) => toggleFeature(f, on)}
                   label={feature(f)}
                   tip={
-                    <HelpTip
-                      label={t('org.feature.more', { name: feature(f) })}
-                      text={`${t('org.feature.benefit_line', { text: t(`org.feature.${f}.benefit`) })}${needs ? ` ${t('org.feature.needs_tip', { name: feature(needs) })}` : ''}`}
+                    <FeatureHelp
+                      feature={f}
+                      on={policy.features[f]}
+                      features={policy.features}
+                      editing={draft !== null}
+                      onExample={f === 'mgmt' ? () => setMgmtPre(true) : undefined}
                     />
                   }
                 >
@@ -327,16 +330,6 @@ function PolicyEdit({ policy: saved, readOnly }: { policy: OrgPolicy; readOnly: 
                     {needs ? ` · ${t('org.feature.needs', { name: feature(needs) })}` : null}
                   </Hint>
                 </CheckRow>
-                {f === 'mgmt' && !policy.features.mgmt ? (
-                  <button
-                    type="button"
-                    data-ma-pre=""
-                    className={`${linkButtonClass()} -mt-1 mb-2 ml-[52px] self-start justify-self-start`}
-                    onClick={() => setMgmtPre(true)}
-                  >
-                    {t('ma.on.example')}
-                  </button>
-                ) : null}
                 {f === 'cppage' && policy.features.cppage ? (
                   <PageSections
                     policy={policy}

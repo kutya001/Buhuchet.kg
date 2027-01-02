@@ -55,7 +55,7 @@ function packKv(kv){
    Панель действий .acts стоит одной строкой: если кнопки не помещаются, второстепенные кнопки остаются значками. */
 const MC_LONG=22;
 function mCardsTable(t){const mt=+(t.dataset.mt||0);
-  const hs=[];[...(t.tHead?t.tHead.rows[0].cells:[])].forEach(th=>{for(let k=0;k<(th.colSpan||1);k++)hs.push(th.textContent.trim())});
+  const hs=t.dataset.hs?t.dataset.hs.split('|'):[];/* data-hs — готовые подписи: шапка в две строки */if(!hs.length)[...(t.tHead?t.tHead.rows[0].cells:[])].forEach(th=>{for(let k=0;k<(th.colSpan||1);k++)hs.push(th.textContent.trim())});
   [...t.tBodies].forEach(tb=>[...tb.rows].forEach(tr=>{let col=0;[...tr.cells].forEach((td,i)=>{const l=hs[col]||'';col+=td.colSpan||1;
     const txt=td.textContent.replace(/\s+/g,' ').trim();const ctl=td.querySelector('button,input,select,a');
     td.classList.toggle('m-t',i===mt);td.dataset.l=l;

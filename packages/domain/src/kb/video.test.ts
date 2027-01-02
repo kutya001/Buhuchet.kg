@@ -23,6 +23,7 @@ import {
   videoViewStatus,
   videoVisible,
   videoYtId,
+  videosByTab,
   type VideoStepSource,
   type VideoVisibility,
 } from './video';
@@ -471,4 +472,38 @@ it('у каждой кнопки видео в новостях и статья�
   ].map((m) => m[1]!);
   expect(used.length).toBeGreaterThan(20);
   expect(used.filter((id) => !known.has(id))).toEqual([]);
+});
+
+describe('видео модуля по вкладкам (прототип v229 vidTabs)', () => {
+  const v = (id: string, tab: string | null, ord = 1) => ({ id, tab, ord });
+  const tabs = [
+    { id: 'main', label: 'Главное' },
+    { id: 'pay', label: 'Зарплата' },
+  ];
+  const list = [
+    v('p2', 'pay', 3),
+    v('p1', 'pay', 2),
+    v('m', 'main'),
+    v('on', 'on'),
+    v('all', null),
+  ];
+  const ids = (tab: string | null) => videosByTab(list, tabs, tab).map((x) => x.video.id);
+
+  it('открытая вкладка — первой, затем весь модуль, включение и остальные по порядку вкладок', () => {
+    expect(ids('pay')).toEqual(['p1', 'p2', 'all', 'on', 'm']);
+    expect(ids('main')).toEqual(['m', 'all', 'on', 'p1', 'p2']);
+    expect(ids(null)).toEqual(['all', 'on', 'm', 'p1', 'p2']);
+    expect(videosByTab(list, tabs, 'pay')[0]).toMatchObject({
+      place: { kind: 'tab', label: 'Зарплата' },
+      here: true,
+    });
+  });
+
+  it('ролика вкладки, которой у пользователя нет, в списке нет', () => {
+    expect(videosByTab(list, [tabs[0]!], 'main').map((x) => x.video.id)).toEqual([
+      'm',
+      'all',
+      'on',
+    ]);
+  });
 });

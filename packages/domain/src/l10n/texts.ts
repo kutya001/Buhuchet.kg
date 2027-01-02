@@ -63,6 +63,7 @@ import { MGMT_CLOSING_TEXTS } from './mgmt-closing-texts';
 import { MGMT_MONEY_TEXTS } from './mgmt-money-texts';
 import { MGMT_PAYROLL_TEXTS } from './mgmt-payroll-texts';
 import { MGMT_REPORTS_TEXTS } from './mgmt-reports-texts';
+import { FEATURE_HELP_TEXTS } from './feature-help-texts';
 import { MGMT_SETUP_TEXTS } from './mgmt-setup-texts';
 import { MONEY_TEXTS, TAX_MONEY_TEXTS } from './money-texts';
 import { NEWS_TEXTS } from './news-texts';
@@ -190,6 +191,7 @@ export const UI_TEXTS = {
   ...MGMT_CLOSING_TEXTS,
   ...MGMT_AI_TEXTS,
   ...MGMT_REPORTS_TEXTS,
+  ...FEATURE_HELP_TEXTS,
   ...MGMT_SETUP_TEXTS,
   ...KPI_TEXTS,
   ...IP_SELF_TEXTS,

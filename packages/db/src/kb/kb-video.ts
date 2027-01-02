@@ -689,6 +689,7 @@ export interface VideoValues {
   cover: { key: string; kind: 'own' | 'frame' } | null | 'keep';
   description: string;
   module: string | null;
+  tab: string | null;
   article: string | null;
   ord: number;
   audience: VideoAudience;
@@ -748,6 +749,7 @@ export async function createVideo(
       coverKind: cover?.kind ?? null,
       description: values.description,
       module: values.module,
+      tab: values.tab,
       article: values.article,
       ord: values.ord,
       audience: values.audience,
@@ -855,6 +857,7 @@ export async function saveVideo(
       coverKind: coverFinal?.kind ?? null,
       description: values.description,
       module: values.module,
+      tab: values.tab,
       article: values.article,
       ord: values.ord,
       audience: values.audience,

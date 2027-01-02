@@ -27,7 +27,7 @@ function renderSide(){
   h+=demoBox()+`</div>`;
   $('#side').innerHTML=h;
 }
-const PROTO_VER='v229 · 01.01.2027';
+const PROTO_VER='v229 · 02.01.2027';
 // В демо-режиме — только «Войти как» (без администратора платформы) и «Очистить рабочие данные»
 function demoBox(){if(DEMO.on)return `<div class="demo"><div class="row" style="gap:6px"><b>${LE('land.demo.box')}</b></div><label for="demo-user">Войти как:</label>${sel('demo-user',EMP.filter(e=>e.active).map(e=>[e.id,`${e.short} — ${ROLES.find(r=>r.id===e.role).name}`]),S.me)}<div class="demo-db"><button type="button" class="linkbtn" data-db="clear">Очистить рабочие данные</button></div><span>${LE('land.demo.box.sub')}</span></div>`;
   return `<div class="demo"><div class="row" style="gap:6px"><b>Прототип ${PROTO_VER}</b></div><label>Данные:</label>${sel('demo-data-x',[['demo','Демо-данные'],['empty','Пустая организация']],DATA_MODE,'data-demo-data aria-label="Данные макета"')}<label for="demo-user">Войти как:</label>${sel('demo-user',[...EMP.filter(e=>e.active).map(e=>[e.id,`${e.short} — ${ROLES.find(r=>r.id===e.role).name}`]),['admin','Администратор платформы']],S.me)}<button type="button" class="linkbtn" data-demo-fail style="align-self:flex-start">Показать ошибку загрузки списка</button><label>Данные прототипа:</label><div class="demo-db"><button type="button" class="linkbtn" data-db="export">Экспорт TemDB.json</button><button type="button" class="linkbtn" data-db="load">Загрузить TemDB.json</button><button type="button" class="linkbtn" data-db="clear">Очистить рабочие данные</button><button type="button" class="linkbtn" data-db="ref">Экспорт refDB.json</button><button type="button" class="linkbtn" data-db="gked">Экспорт gkedDB.json</button></div><span>${DATA_MODE==='empty'?'Организация как сразу после регистрации.':'Демо-данные из demoDB.json.'} Все изменения сохраняются в этом браузере (TemDB). Файлы данных: ${DBSRC.demo.from}.</span></div>`}
@@ -93,7 +93,7 @@ function modHelpPop(ti,m,adds){const v=typeof vidOfMod==='function'?vidOfMod(m.i
   openPop(ti,`<h4>${esc(m.title)}</h4><div class="mh-d">${esc(m.desc)}</div>${acts.length?`<div class="mh-a">${acts.map((a,i)=>`<button type="button" class="linkbtn" data-mha="${i}">${ic(a.icon||'plus','sm')}${esc(a.label)}</button>`).join('')}</div>`:''}
     <div class="mh-l"><button type="button" class="btn sm" data-mh="scr">${ic('play','sm')}Показать на экране</button>${v.length?`<button type="button" class="btn sm" data-mh="vid">${ic('film','sm')}Видео</button>`:''}<button type="button" class="btn sm" data-mh="kb">${ic('book','sm')}Вся инструкция</button></div>`,
     {cls:'pad mh-pop',mount(el){el.onclick=e=>{const b=e.target.closest('[data-mh],[data-mha]');if(!b)return;closePop();
-      if(b.dataset.mha!=null)return acts[+b.dataset.mha].run();const k=b.dataset.mh;if(k==='scr')tourScreen();else if(k==='vid')vidOpen(v[0].id);else kbHelp()}}})}
+      if(b.dataset.mha!=null)return acts[+b.dataset.mha].run();const k=b.dataset.mh;if(k==='scr')tourScreen();else if(k==='vid')vidModGo(m.id);else kbHelp()}}})}
 // Телефон: плашки модуля — одной строкой из трёх чисел; «Ещё N» раскрывает остальные (выбор запоминается на сеанс)
 const PL_ALL=new Set();
 function plMob(m){if(!isMobile())return;const pl=$('#mbody .plates:not(.static)');if(!pl)return;const n=pl.querySelectorAll('.plate').length;if(n<=4){pl.classList.add('pl-all');return}

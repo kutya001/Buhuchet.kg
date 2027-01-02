@@ -670,3 +670,45 @@ export async function probeVideo(
     declared === 'video/mp4' ? await probeMp4(read, size, head) : await probeWebm(read, size, head);
   return probe && probe.type === declared ? probe : null;
 }
+
+/* ───────────── Видео модуля по вкладкам ───────────── */
+
+/** Вкладка ролика «Включение и настройка» — у модуля, который включают в учётной политике. */
+export const VIDEO_TAB_ON = 'on';
+
+/** О чём ролик модуля: весь модуль, включение и настройка или вкладка. */
+export type VideoPlace = { kind: 'all' } | { kind: 'on' } | { kind: 'tab'; label: string };
+
+/**
+ * Видео модуля для «?» (прототип v229 `vidTabs`): первым — ролик открытой вкладки, затем «Весь модуль»,
+ * «Включение и настройка» и остальные по порядку вкладок; внутри — по «Порядку». Ролика вкладки, которой
+ * у пользователя нет, в списке нет.
+ */
+export function videosByTab<V extends { tab: string | null; ord: number }>(
+  list: readonly V[],
+  tabs: readonly { id: string; label: string }[],
+  current: string | null,
+): { video: V; place: VideoPlace; here: boolean }[] {
+  const index = new Map(tabs.map((t, i) => [t.id, i]));
+  const rank = (v: V): number =>
+    v.tab === null
+      ? 0
+      : v.tab === VIDEO_TAB_ON
+        ? 0.5
+        : v.tab === current
+          ? -1
+          : 1 + index.get(v.tab)!;
+  return list
+    .filter((v) => v.tab === null || v.tab === VIDEO_TAB_ON || index.has(v.tab))
+    .sort((a, b) => rank(a) - rank(b) || a.ord - b.ord)
+    .map((video) => ({
+      video,
+      place:
+        video.tab === null
+          ? { kind: 'all' }
+          : video.tab === VIDEO_TAB_ON
+            ? { kind: 'on' }
+            : { kind: 'tab', label: tabs[index.get(video.tab)!]!.label },
+      here: video.tab !== null && video.tab === current,
+    }));
+}

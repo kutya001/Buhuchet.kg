@@ -42,6 +42,15 @@ export const RETIRED = {
     'tgBtnCpReqFee',
   ],
   uiTexts: [
+    // Версия 229 (Ф4, Ф5): подсказку, видео и статью у функций заменил «?» `FeatureHelp`.
+    'ai.vid.open',
+    'ai.vid.article',
+    'ai.org.tip',
+    'dm.dl.tip',
+    'dm.api.tip',
+    'org.feature.benefit_line',
+    'org.feature.needs_tip',
+    'org.feature.more',
     // Версия 229 (С5): под кнопкой «Настроить по шагам» — сами шаги.
     'ma.on.steps_x',
     // Версия 229, «Учёт»: счета фирмы выбирают из справочника счетов, общих названий больше нет.

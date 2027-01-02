@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { useAiProposalSlot } from '../ai/proposal-store';
 import { useContractorCardRequest } from '../contractors/card-store';
+import { useModuleVideosRequest } from '../kb/video/module-videos-store';
 import { usePastReportsRequest } from '../reports/past-store';
 import { useProjectCardRequest } from '../projects/project-card-store';
 import { useT } from '../l10n/provider';
@@ -109,6 +110,12 @@ export function ContractorCardHost() {
 export function ProjectCardHost() {
   const W = useWindowsCode(useProjectCardRequest() !== null);
   return W ? <W.ProjectCardHost /> : null;
+}
+
+/** «Видео: <модуль>» — ролики по вкладкам. */
+export function ModuleVideosHost() {
+  const W = useWindowsCode(useModuleVideosRequest() !== null);
+  return W ? <W.ModuleVideosDialog /> : null;
 }
 
 /** «Закрыть прошлые отчёты» — только владельцу. */
