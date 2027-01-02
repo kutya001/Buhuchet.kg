@@ -257,8 +257,11 @@ export const SHELL_TEXTS = {
   'add.ma.employee.sub': { ru: 'С входом в программу', section: 'Добавление' },
   'add.ma.worker': { ru: 'Работник без входа', section: 'Добавление' },
   'add.ma.worker.sub': { ru: 'Например, уборка или курьер', section: 'Добавление' },
-  'add.ma.plan': { ru: 'Платёж в календарь', section: 'Добавление' },
-  'add.ma.plan.sub': { ru: 'Один раз или с повтором', section: 'Добавление' },
+  'add.ma.plan': { ru: 'Запланировать', section: 'Добавление' },
+  'add.ma.plan.sub': {
+    ru: 'Платёж или поступление: один раз или с повтором',
+    section: 'Добавление',
+  },
   'add.ma.bill': { ru: 'Счёт поставщика', section: 'Добавление' },
   'add.ma.bill.sub': { ru: 'Ещё не оплачен', section: 'Добавление' },
   'add.ma.loan': { ru: 'Получен займ', section: 'Добавление' },

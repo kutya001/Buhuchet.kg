@@ -7,7 +7,15 @@ import { useT } from '../../l10n/provider';
 import { QueryGate, som } from '../look';
 import { periodQuery, profitQuery, type Period } from './data';
 import type { ShowEntries } from './index';
-import { Formula, MonthTable, NoPayNote, Shares, TotalLine, TwoColumns } from './parts';
+import {
+  Formula,
+  MonthTable,
+  NoPayNote,
+  Shares,
+  TotalLine,
+  TwoColumns,
+  type MonthLine,
+} from './parts';
 
 /** Суммы выбранных месяцев: колонки ответа — месяцы года. */
 export const pickSum =
@@ -51,10 +59,12 @@ export function ProfitReport({
             name,
           );
         const rows = (lines: typeof data.income) =>
-          lines.map((x) => ({ key: x.key, name: x.name, sum: pick(x.values) }));
+          lines.map((x) => ({ key: x.key, icon: x.icon, name: x.name, sum: pick(x.values) }));
         const lines = (side: 'in' | 'out', from: typeof data.income) =>
-          from.map((x) => ({
+          from.map((x): MonthLine => ({
             key: `${side}:${x.key}`,
+            icon: x.icon,
+            dir: side === 'in' ? 1 : -1,
             name: x.name,
             values: x.values,
             onPick: (i: number) => open(side, x.key, x.name, data.months[i]),

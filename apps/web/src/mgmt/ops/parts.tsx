@@ -9,6 +9,7 @@ import {
   formatSom,
   formatSomWithUnit,
   monthLabel,
+  pluralForm,
   type FirmMoveKind,
   type UiTextKey,
 } from '@buhuchet/domain';
@@ -29,6 +30,7 @@ import { ApiFailure } from '../../api-client';
 import { fileHistoryText } from '../../files/file-history';
 import { useErrorText, useT } from '../../l10n/provider';
 import type { ApiErrorLike, Translate } from '../../l10n/translate';
+import { KindDot, type MoneyDir } from '../icons';
 
 /* Общие части окон денег фирмы: форма, выбор счёта, сумма, строка операции, история (прототип v229 maForm). */
 
@@ -192,6 +194,7 @@ export function SelectField({
   onChange,
   required,
   hint,
+  tip,
   error,
   full,
 }: {
@@ -203,6 +206,7 @@ export function SelectField({
   onChange: (value: string) => void;
   required?: boolean;
   hint?: ReactNode;
+  tip?: ReactNode;
   error?: string;
   full?: boolean;
 }) {
@@ -212,6 +216,7 @@ export function SelectField({
       label={label}
       required={required}
       hint={hint}
+      tip={tip}
       error={error}
       full={full}
     >
@@ -279,8 +284,9 @@ export function Dot({ icon, color }: { icon: IconName; color: DotColor }) {
   );
 }
 
-const opColor = (x: FirmOp): DotColor =>
-  x.kind === 'tr' ? 'gray' : x.kind === 'in' ? 'green' : 'red';
+/** Цвет значка: пришли, ушли или перевод. */
+export const opDir = (x: Pick<FirmOp, 'kind'>): MoneyDir =>
+  x.kind === 'tr' ? 0 : x.kind === 'in' ? 1 : -1;
 export const OP_ICON = { in: 'dn', out: 'up', tr: 'repeat' } as const;
 
 /** Сумма операции: приход с «+», расход с «−», перевод без знака. */
@@ -308,7 +314,7 @@ export function OpLine({ op, onOpen }: { op: FirmOp; onOpen: () => void }) {
       onClick={onOpen}
       className="flex w-full min-w-0 cursor-pointer items-center gap-2.5 border-0 border-b border-line bg-transparent py-2 text-left text-ink last:border-b-0 hover:bg-row-hover focus-visible:bg-row-hover"
     >
-      <Dot icon={OP_ICON[op.kind]} color={opColor(op)} />
+      <KindDot icon={op.icon} dir={opDir(op)} />
       <span className="min-w-0 grow">
         <span className="block truncate text-[13.5px] font-semibold max-md:whitespace-normal">
           {op.title}
@@ -409,7 +415,9 @@ function valueText(t: Translate, field: string, v: unknown): string {
   if (field === 'month') return monthLabel(str(v).slice(0, 7));
   if (field === 'dueDate' || field === 'paidOn' || field === 'date') return formatDateRu(str(v));
   if (field === 'spread')
-    return num(v) > 1 ? t('ma.exp.spread_n', { n: num(v) }) : t('ma.exp.spread_no');
+    return num(v) > 1
+      ? t(`ma.exp.spread_n.${pluralForm(num(v))}`, { n: num(v) })
+      : t('ma.exp.spread_no');
   if (field === 'kind' && isMoveKind(v)) return t(firmMoveTextKey(v));
   if (v === true) return t('ma.yes');
   return String(v);

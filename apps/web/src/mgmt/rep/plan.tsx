@@ -26,6 +26,7 @@ import { callApi } from '../../api-client';
 import { closeSlot, openSlot, type DialogSlot } from '../../dialog-slot';
 import { useErrorText, useT } from '../../l10n/provider';
 import { mgmtApi } from '../cal/data';
+import { KindLabel } from '../icons';
 import { BlockEmpty, monthName, monthTitle, QueryGate, signed, whole } from '../look';
 import { periodQuery, planReportQuery, type Period } from './data';
 import type { ShowEntries } from './index';
@@ -100,7 +101,11 @@ export function PlanReport({
                         ...rows.map((x) => ({
                           key: x.categoryId,
                           cells: {
-                            name: <PlanName row={x} />,
+                            name: (
+                              <KindLabel icon={x.icon} dir={-1} wrap>
+                                <PlanName row={x} />
+                              </KindLabel>
+                            ),
                             plan: x.plan ? whole(x.plan) : '—',
                             fact: x.fact ? whole(x.fact) : '—',
                             left: leftCell(x.plan, x.fact),

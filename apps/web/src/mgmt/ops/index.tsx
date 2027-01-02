@@ -2,7 +2,9 @@
 
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { usePresetFilters } from '../../lists/preset';
+import type { FirmOpKind } from '@buhuchet/domain';
 import { useShell } from '../../shell/context';
+import { useTabSub, useTabSubParam } from '../../shell/tab-sub';
 import { SetupNote } from '../setup/setup-note';
 import { OpsTable } from './ops-table';
 import { useMoneyWindows } from './windows';
@@ -11,6 +13,8 @@ import { useMoneyWindows } from './windows';
 export function MgmtOps() {
   const { addRequest, clearAddRequest } = useShell();
   const windows = useMoneyWindows();
+  useTabSubParam('ma', 'ops');
+  const sub = (useTabSub('ma', 'ops') ?? 'all') as FirmOpKind | 'all';
   const preset = usePresetFilters('ma', 'ops');
   const request = addRequest?.moduleId === 'ma' ? addRequest : null;
   const start = useEffectEvent((id: string) => {
@@ -28,7 +32,7 @@ export function MgmtOps() {
   return (
     <div className="flex min-w-0 flex-col gap-3.5">
       <SetupNote />
-      <OpsTable windows={windows} initialFilters={preset} />
+      <OpsTable windows={windows} initialFilters={preset} sub={sub} />
       {windows.dialogs}
     </div>
   );

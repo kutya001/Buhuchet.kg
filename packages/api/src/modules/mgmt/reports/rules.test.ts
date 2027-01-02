@@ -2,6 +2,8 @@ import { schema } from '@buhuchet/db';
 import { databaseAvailable, seedAllPlatformDictionaries } from '@buhuchet/db/testing';
 import {
   ApiError,
+  MgmtBalanceRecords,
+  MgmtBalanceReport,
   MgmtCalendar,
   MgmtDebtList,
   MgmtEntries,
@@ -10,6 +12,8 @@ import {
   MgmtRecurringForm,
   MgmtRecurringList,
   MgmtRecurringSaved,
+  MgmtStateList,
+  MgmtStateReport,
 } from '@buhuchet/shared';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -260,6 +264,16 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     '/reports/profit?year=2026',
     '/reports/cash?year=2026',
     '/reports/state',
+    '/reports/state/records?size=100',
+    '/reports/state/records/values?col=sub',
+    '/reports/cash/days?month=2026-10',
+    '/reports/balance?year=2026',
+    ...['pay', 'bonus', 'bon', 'paytax', 'pay_over', 'stadv', 'money', 'cap0', 'own+'].map(
+      (key) => `/reports/balance/records?month=2026-10&key=${encodeURIComponent(key)}`,
+    ),
+    '/reports/entries?report=cash&year=2026&month=10',
+    '/reports/entries?report=cash&year=2026&month=10&date=2026-10-05',
+    '/reports/entries?report=cash&year=2026&month=10&weekday=5',
     '/money/ops?limit=50',
     '/reports/contractors?year=2026',
     '/reports/contractors/summary?year=2026',
@@ -271,6 +285,10 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
     '/plan-fact/export?month=2026-10&cols=date,title,sum',
     '/reports/contractors/export?year=2026&cols=name',
     '/reports/export?report=profit&year=2026',
+    '/reports/export?report=cash_days&year=2026&month=10',
+    '/reports/export?report=state&year=2026',
+    '/reports/state/records/export?cols=side,k,sub,t,sum',
+    '/reports/export?report=balance&year=2026',
   ];
 
   it('каждый метод: без входа — 401, без «Видеть деньги фирмы» — 403, Excel без права — 403', async () => {
@@ -309,12 +327,47 @@ describe.skipIf(!databaseAvailable())('«Учёт»: плановые плате
       const text = await (await call('GET', path, viewer)).text();
       for (const trace of traces) expect(text, path).not.toContain(trace);
     }
+    // Поиск по имени сотрудника тоже ничего не находит: записи обезличены до отбора.
+    const byName = (cookie?: string) =>
+      get(`/reports/state/records?q=${encodeURIComponent(people[0]!)}`, MgmtStateList, cookie);
+    expect((await byName()).total).toBeGreaterThan(0);
+    expect((await byName(viewer)).total).toBe(0);
     for (const path of EXPORT) {
       const res = await call('GET', path, viewer);
       expect(res.status, path).toBe(200);
       const text = Object.values(unzipTexts(new Uint8Array(await res.arrayBuffer()))).join('');
       for (const trace of traces) expect(text, path).not.toContain(trace);
     }
+  });
+
+  it('«Баланс» и «Что есть и что должны»: зарплата — по людям только с правом, суммы и равенство одни', async () => {
+    const at = async (cookie: string) => ({
+      state: await get('/reports/state', MgmtStateReport, cookie),
+      balance: await get('/reports/balance?year=2026', MgmtBalanceReport, cookie),
+      pay: (await get('/reports/balance/records?month=2026-10&key=pay', MgmtBalanceRecords, cookie))
+        .items,
+    });
+    const mine = await at(owner);
+    const seen = await at(viewer);
+    expect(mine.pay.map((x) => x.title)).toEqual(expect.arrayContaining(people));
+    expect(mine.pay.every((x) => x.target?.kind === 'sheet')).toBe(true);
+    expect(seen.pay).toHaveLength(1);
+    expect(seen.pay[0]).toMatchObject({
+      sum: mine.pay.reduce((a, x) => a + x.sum, 0),
+      target: null,
+    });
+    expect(seen.balance).toEqual(mine.balance);
+    expect(seen.state.net).toBe(mine.state.net);
+    expect(mine.balance.diff).toEqual(mine.balance.months.map(() => 0));
+    // «Баланс» на сегодня и «Что есть и что должны» — одни и те же цифры, строка к строке.
+    const now = mine.balance.months.indexOf('2026-10');
+    for (const side of ['has', 'owe'] as const)
+      expect(mine.balance[side].map((x) => [x.key, x.values[now]])).toEqual(
+        mine.state[side].map((x) => [x.key, x.sum]),
+      );
+    expect(mine.balance.hasTotal[now]).toBe(mine.state.hasTotal);
+    // Налог виден весь сразу после утверждения, хотя зарплата выдана наполовину.
+    expect(mine.state.owe.find((x) => x.key === 'paytax')!.sum).toBeGreaterThan(0);
   });
 
   it('выплаты бонусов: с правом — по людям, без него — одной суммой за день и без ссылки', async () => {

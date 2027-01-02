@@ -569,7 +569,13 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     desc: 'nav.desc.ma',
     tabs: [
       { id: 'main', icon: 'home', label: 'tab.ma.main', when: (a) => a.can('maView') },
-      { id: 'ops', icon: 'list', label: 'tab.ma.ops', when: (a) => a.can('maView') },
+      {
+        id: 'ops',
+        icon: 'list',
+        label: 'tab.ma.ops',
+        when: (a) => a.can('maView'),
+        subs: ['all', 'in', 'out', 'tr'],
+      },
       {
         id: 'pay',
         icon: 'users',
@@ -595,7 +601,7 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         icon: 'dn',
         label: 'add.ma.income',
         sub: 'add.ma.income.sub',
-        tabs: ['ops'],
+        tabs: ['ops', 'ops-in'],
         when: (a) => a.can('maEdit') || a.can('payRun'),
       },
       {
@@ -603,14 +609,14 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
         icon: 'up',
         label: 'add.ma.expense',
         sub: 'add.ma.expense.sub',
-        tabs: ['ops'],
+        tabs: ['ops', 'ops-out'],
         when: (a) => a.can('maEdit') || a.can('payRun'),
       },
       {
         id: 'transfer',
         icon: 'repeat',
         label: 'add.ma.transfer',
-        tabs: ['ops'],
+        tabs: ['ops', 'ops-tr'],
         when: (a) => a.can('maEdit'),
       },
       {
@@ -720,6 +726,9 @@ export const MODULES: Record<MenuModuleId, ModuleDef> = {
     ],
     // Разделы вкладок и прежние адреса (прототип `MA_OLD`).
     alias: {
+      'ops-in': { tab: 'ops', sub: 'in' },
+      'ops-out': { tab: 'ops', sub: 'out' },
+      'ops-tr': { tab: 'ops', sub: 'tr' },
       'pay-docs': { tab: 'pay', sub: 'docs' },
       'pay-pays': { tab: 'pay', sub: 'pays' },
       'pay-time': { tab: 'pay', sub: 'time' },

@@ -472,7 +472,12 @@ export interface BonusBalanceRow extends BonusBalance {
  * сотрудники и те, у кого были начисления или списания.
  */
 export async function bonusBalanceRows(tx: Tx): Promise<BonusBalanceRow[]> {
-  const [staff, balances] = await Promise.all([
+  return (await bonusBook(tx)).rows;
+}
+
+/** «Остатки» и записи журнала, из которых они сложились (без контрагентов и оснований), одним чтением. */
+export async function bonusBook(tx: Tx): Promise<{ rows: BonusBalanceRow[]; log: BonusLogRow[] }> {
+  const [staff, log] = await Promise.all([
     tx
       .select({
         id: employees.id,
@@ -484,11 +489,13 @@ export async function bonusBalanceRows(tx: Tx): Promise<BonusBalanceRow[]> {
       .from(employees)
       .innerJoin(roles, eq(roles.id, employees.roleId))
       .orderBy(asc(employees.createdAt), asc(employees.id)),
-    bonusBalances(tx),
+    bonusLogRows(tx, NOBODY),
   ]);
-  return staff
+  const balances = bonusBalancesOf(log);
+  const rows = staff
     .map((e) => ({ ...e, ...(balances.get(e.id) ?? EMPTY_BONUS_BALANCE) }))
     .filter((r) => r.active || r.cp || r.svc || r.out || r.wait);
+  return { rows, log };
 }
 
 /* ───────────── Списки: общий механизм над посчитанными строками ───────────── */

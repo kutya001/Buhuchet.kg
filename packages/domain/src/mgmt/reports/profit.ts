@@ -1,4 +1,4 @@
-import type { IsoDate } from '../../common/dates';
+import { addDays, type IsoDate } from '../../common/dates';
 import type { Tyiyn } from '../../common/money';
 import {
   addMonths,
@@ -18,13 +18,13 @@ import {
   type BookLedgerRow,
   type FirmBook,
 } from './book';
-import { type DebtKind, type DebtRow } from './debts';
 import { categoryName, firmDue, moveName } from './plan';
 
 /*
- * «Отчёты» «Учёта»: прибыль, движение денег, «Почему прибыль не равна деньгам», что есть и что должны,
+ * «Отчёты» «Учёта»: прибыль, движение денег, «Почему прибыль не равна деньгам»,
  * по контрагентам, план расходов и прогноз (доработки 01.01.2027, П12, М1–М7; прототип v229
- * modules/mgmt-core.js — `maProfit`, `maWhy`, `maState`, `maByCp`, `maForecast`; modules/mgmt-rep.js).
+ * modules/mgmt-core.js — `maProfit`, `maWhy`, `maByCp`, `maForecast`; modules/mgmt-rep.js). «Что есть и что
+ * должны» и «Баланс» — в `balance.ts`.
  */
 
 /** Доходы отчёта «Прибыль»: обслуживание, разовые услуги, проекты по оплатам, прочий доход. */
@@ -237,6 +237,47 @@ export function firmCash(
   });
 }
 
+/** День «Движения денег»: деньги на начало и конец дня и суммы групп (прототип `maRepCashD`). */
+export interface CashDay {
+  date: IsoDate;
+  start: Tyiyn;
+  end: Tyiyn;
+  groups: Map<string, Tyiyn>;
+}
+
+/** Движение денег по дням месяца — по сегодня включительно; правила те же, что у `firmCash`. */
+export function firmCashDays(
+  book: Pick<FirmBook, 'ledger' | 'today'>,
+  month: YearMonth,
+  accounts: ReadonlySet<string>,
+  opening: Tyiyn,
+): CashDay[] {
+  const rows = book.ledger.filter((x) => x.account !== null && accounts.has(x.account));
+  const first = `${month}-01`;
+  const last = lastDayOf(month) < book.today ? lastDayOf(month) : book.today;
+  let end =
+    opening +
+    sumOf(
+      rows.filter((x) => x.date < first),
+      (x) => x.sum,
+    );
+  const out: CashDay[] = [];
+  for (let date = first; date <= last; date = addDays(date, 1)) {
+    const own = rows.filter((x) => x.date === date);
+    const groups = new Map<string, Tyiyn>();
+    for (const x of own)
+      if (x.group !== 'tr') groups.set(x.group, (groups.get(x.group) ?? 0) + x.sum);
+    const start = end;
+    end += sumOf(own, (x) => x.sum);
+    out.push({ date, start, end, groups });
+  }
+  return out;
+}
+
+/** Приход по виду записи, а не по знаку: возврат клиенту уменьшает «Пришло» (Ц1). */
+export const incomeGroup = (group: string): boolean =>
+  !group.startsWith('exp:') && !group.endsWith('-');
+
 /**
  * Группа — приход (прототип `inG`): за год по ней хоть раз приходили деньги, и это не расход, не изъятие и
  * не возврат займа.
@@ -246,8 +287,7 @@ export const cashGroupIn = (
   group: string,
   accounts: ReadonlySet<string>,
 ): boolean =>
-  !group.startsWith('exp:') &&
-  !group.endsWith('-') &&
+  incomeGroup(group) &&
   book.ledger.some(
     (x) => x.group === group && x.sum > 0 && x.account !== null && accounts.has(x.account),
   );
@@ -263,31 +303,6 @@ export function ledgerGroupName(
   if (group === 'svc') return t('mar.g.svc');
   if (group === 'proj') return t('mar.g.proj');
   return moveName(t, group as Parameters<typeof moveName>[1]);
-}
-
-/** «Что есть и что должны» (прототип `maState`): деньги и строки «Долгов». */
-export const STATE_HAS = ['money', 'fee', 'svc', 'sup_adv', 'tax_over', 'pay_over'] as const;
-export const STATE_OWE = ['sup', 'pay', 'paytax', 'bonus', 'fee_adv', 'loan'] as const;
-
-export interface FirmState {
-  has: { key: (typeof STATE_HAS)[number]; sum: Tyiyn }[];
-  owe: { key: (typeof STATE_OWE)[number]; sum: Tyiyn }[];
-  hasTotal: Tyiyn;
-  oweTotal: Tyiyn;
-  net: Tyiyn;
-}
-
-export function firmState(debts: readonly DebtRow[], money: Tyiyn): FirmState {
-  const of = (kind: DebtKind) =>
-    sumOf(
-      debts.filter((x) => x.kind === kind),
-      (x) => x.sum,
-    );
-  const has = STATE_HAS.map((key) => ({ key, sum: key === 'money' ? money : of(key) }));
-  const owe = STATE_OWE.map((key) => ({ key, sum: of(key) }));
-  const hasTotal = sumOf(has, (x) => x.sum);
-  const oweTotal = sumOf(owe, (x) => x.sum);
-  return { has, owe, hasTotal, oweTotal, net: hasTotal - oweTotal };
 }
 
 /** Контрагент на обслуживании в месяце и кто за него отвечал в последний день (или сегодня). */

@@ -3,6 +3,9 @@
 import type { YearMonth } from '@buhuchet/domain';
 import {
   ListValues,
+  MgmtBalanceRecords,
+  MgmtBalanceReport,
+  MgmtCashDays,
   MgmtCashReport,
   MgmtContractorList,
   MgmtContractorSummary,
@@ -10,10 +13,13 @@ import {
   MgmtPlanReport,
   MgmtProfitReport,
   MgmtReportInfo,
+  MgmtStateList,
   MgmtStateReport,
+  type MgmtBalanceRecordsQuery,
   type MgmtContractorRow,
   type MgmtEntriesQuery,
   type MgmtPeriodQuery,
+  type MgmtStateRecord,
 } from '@buhuchet/shared';
 import { queryOptions } from '@tanstack/react-query';
 import type { FetchListPage } from '../../lists/use-list-page';
@@ -55,6 +61,28 @@ export const stateQuery = queryOptions({
   queryFn: () => mgmtJson(rep.state.$get(), MgmtStateReport),
   staleTime: 0,
 });
+export const fetchStateRecords: FetchListPage<MgmtStateRecord> = (params) =>
+  mgmtJson(rep.state.records.$get({ query: params }), MgmtStateList);
+export const stateRecordValues = (col: string, q?: string) =>
+  mgmtJson(rep.state.records.values.$get({ query: { col, ...(q ? { q } : {}) } }), ListValues);
+export const cashDaysQuery = (month: YearMonth) =>
+  queryOptions({
+    queryKey: [...KEY, 'cash-days', month],
+    queryFn: () => mgmtJson(rep.cash.days.$get({ query: { month } }), MgmtCashDays),
+    staleTime: 0,
+  });
+export const balanceQuery = (year: string) =>
+  queryOptions({
+    queryKey: [...KEY, 'balance', year],
+    queryFn: () => mgmtJson(rep.balance.$get({ query: { year } }), MgmtBalanceReport),
+    staleTime: 0,
+  });
+export const balanceRecordsQuery = (q: MgmtBalanceRecordsQuery) =>
+  queryOptions({
+    queryKey: [...KEY, 'balance-records', q],
+    queryFn: () => mgmtJson(rep.balance.records.$get({ query: q }), MgmtBalanceRecords),
+    staleTime: 0,
+  });
 export const planReportQuery = (q: MgmtPeriodQuery) =>
   queryOptions({
     queryKey: [...KEY, 'plan', q],

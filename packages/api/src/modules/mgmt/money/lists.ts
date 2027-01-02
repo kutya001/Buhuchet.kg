@@ -1,4 +1,4 @@
-import { createRoute, type RouteHandler } from '@hono/zod-openapi';
+import { createRoute, type RouteHandler, type z } from '@hono/zod-openapi';
 import {
   firmAccountList,
   firmCategoryList,
@@ -81,10 +81,11 @@ function exportList(
 
 /* ───────────── «Операции» ───────────── */
 
-const opFilter = (q: { from?: string; to?: string; flow?: '1' }) => ({
+const opFilter = (q: z.infer<typeof FirmOpFilter>) => ({
   from: q.from,
   to: q.to,
   flowOnly: q.flow === '1',
+  kind: q.kind,
 });
 
 export const opsRoute = createRoute({
@@ -272,6 +273,7 @@ export function categoriesHandler(deps: ApiDeps): RouteHandler<typeof categories
         id: x.id,
         version: x.version,
         name: x.name,
+        icon: x.icon,
         system: x.system,
         hidden: x.hidden,
         used: x.used,

@@ -1,4 +1,5 @@
 import {
+  categoryIcon,
   firmAccountMonth,
   firmBalance,
   firmExpenseLeft,
@@ -305,6 +306,8 @@ export interface FirmCategoryData {
   id: string;
   version: number;
   name: string;
+  /** Значок вида: `exp:<код готовой статьи>`. */
+  icon: string;
   /** Заполняется сама: вручную не выбирается, не переименовывается и не скрывается. */
   system: boolean;
   /** Сюда пишется комиссия за перевод: удалить нельзя. */
@@ -350,6 +353,7 @@ export async function firmCategoryRows(
       id: c.id,
       version: c.version,
       name: c.name,
+      icon: categoryIcon(c),
       system,
       bank: isBank(c.code),
       hidden: c.hidden,

@@ -19,6 +19,7 @@ import { useT } from '../../l10n/provider';
 import { presetHref } from '../../lists/preset';
 import { useShell } from '../../shell/context';
 import { tabHref } from '../../shell/modules';
+import { tabSubStore } from '../../shell/tab-sub';
 import { MonthBars } from '../bars';
 import { mainPlanQuery, MainPlanBars, NearestPayments, useOpenCalendar } from '../cal/main-plan';
 import { CloseStep } from '../close/close-step';
@@ -114,6 +115,11 @@ export function MgmtMain() {
   const query = useQuery({ ...firmMainQuery(months), placeholderData: keepPreviousData });
   const plan = useQuery(mainPlanQuery).data;
   const openCalendar = useOpenCalendar();
+  // «Все операции» и месяц — всегда все виды: прошлая подвкладка спрятала бы часть.
+  const openOps = (href: string) => {
+    tabSubStore.set('ma', 'ops', 'all');
+    router.push(href);
+  };
   const d = query.data;
   if (!d)
     return (
@@ -234,7 +240,7 @@ export function MgmtMain() {
               expense={d.months.map((m) => m.expense)}
               legend={{ in: t('ma.main.income'), out: t('ma.main.expense') }}
               onPick={(m) =>
-                router.push(
+                openOps(
                   presetHref('ma', 'ops', {
                     d: { type: 'date', from: `${m}-01`, to: lastDayOf(m) },
                   }),
@@ -253,7 +259,7 @@ export function MgmtMain() {
               type="button"
               data-ma-all-ops=""
               className={linkButtonClass()}
-              onClick={() => router.push(tabHref('ma', 'ops'))}
+              onClick={() => openOps(tabHref('ma', 'ops'))}
             >
               {t('ma.main.recent_all')}
             </button>

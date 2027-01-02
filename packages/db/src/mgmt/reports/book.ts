@@ -11,6 +11,7 @@ import {
   nextWorkingDay,
   productionCalendar,
   type BookContractor,
+  type BookFeePay,
   type BookFeeMonth,
   type BookRef,
   type BookRecurring,
@@ -25,7 +26,7 @@ import {
 import { and, asc, eq, isNull, type SQL } from 'drizzle-orm';
 import type { Tx } from '../../client';
 import { feeSubjectsWithPayments } from '../../fees/fees';
-import { bonusBalanceRows } from '../../finance/bonuses';
+import { bonusBook } from '../../finance/bonuses';
 import { productionCalendarEntries } from '../../platform-dicts/platform-dicts';
 import {
   closedMonths,
@@ -107,7 +108,11 @@ async function contractorsBook(
   ids: readonly string[],
   today: IsoDate,
   until: YearMonth,
-): Promise<{ list: BookContractor[]; served: (month: YearMonth) => string[] }> {
+): Promise<{
+  list: BookContractor[];
+  pays: BookFeePay[];
+  served: (month: YearMonth) => string[];
+}> {
   const subjects = await feeSubjectsWithPayments(tx, ids);
   const cur = monthOf(today);
   const out: BookContractor[] = [];
@@ -146,6 +151,14 @@ async function contractorsBook(
   }
   return {
     list: out,
+    // И у тех, кого не обслуживали: деньги пришли — фирма их должна.
+    pays: [...subjects.values()].flatMap(({ subject: c, payments }) =>
+      payments.map((p) => ({
+        contractorId: c.id,
+        date: p.date,
+        sum: p.back ? -p.amount : p.amount,
+      })),
+    ),
     served: (month) =>
       [...subjects.values()]
         .filter(
@@ -254,6 +267,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
     tx
       .select({
         owner: firmExpensePayments.expenseId,
+        date: firmExpensePayments.paidOn,
         sum: firmExpensePayments.amount,
         advance: firmExpensePayments.fromAdvance,
       })
@@ -270,7 +284,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       .where(isNull(firmRecurring.deletedAt))
       .orderBy(asc(firmRecurring.createdAt), asc(firmRecurring.id)),
     ledgerRowsOf(tx, { from: books.startsOn, payView: o.payView, t: listTexts(o.t) }),
-    bonusBalanceRows(tx),
+    bonusBook(tx),
   ]);
   // После журнала, не вместе с ним: доступ к строкам зарплаты — настройка транзакции, одна на все запросы.
   const pay = await loadPayBook(tx, {
@@ -324,6 +338,7 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
       date: v.movedOn,
       sum: v.amount,
       fee: v.fee,
+      note: v.note,
       recurringId: v.recurringId,
       recurringKey: v.recurringKey,
       plannedSum: v.recurringAmount,
@@ -343,9 +358,17 @@ export async function loadFirmBook(tx: Tx, o: FirmBookOptions): Promise<FirmBook
     })),
     pay: pay.months,
     payTax: pay.tax,
-    bonuses: bonuses
+    bonuses: bonuses.rows
       .filter((b) => b.bal > 0)
       .map((b) => ({ employeeId: b.id, name: b.fullName, balance: b.bal })),
+    feePays: fees.pays,
+    bonusLog: bonuses.log
+      .filter((x) => x.kind !== 'wait')
+      .map((x) => ({ employeeId: x.employeeId, date: x.date, sum: x.amount })),
+    payroll: pay.flows,
+    people: o.payView
+      ? new Map([...pay.people, ...bonuses.rows.map((b) => [b.id, b.fullName] as const)])
+      : new Map(),
     payView: o.payView,
   };
 }

@@ -1,6 +1,6 @@
-import type { BookPayMonth, BookPayTax, IsoDate, YearMonth } from '@buhuchet/domain';
+import type { BookPayMonth, BookPayroll, BookPayTax, IsoDate, YearMonth } from '@buhuchet/domain';
 import type { Tx } from '../../client';
-import { payMonths, payTaxDue } from '../payroll';
+import { payFirmFacts } from '../payroll';
 
 /*
  * Зарплата для «Календаря», «Долгов» и «Отчётов»: итоги месяцев и налог — из вкладки «Зарплата». Без «Видеть
@@ -9,8 +9,13 @@ import { payMonths, payTaxDue } from '../payroll';
 export async function loadPayBook(
   tx: Tx,
   o: { from: YearMonth; to: YearMonth; today: IsoDate; names: boolean },
-): Promise<{ months: BookPayMonth[]; tax: BookPayTax[] }> {
-  const months = await payMonths(tx, o);
+): Promise<{
+  months: BookPayMonth[];
+  tax: BookPayTax[];
+  flows: BookPayroll;
+  people: ReadonlyMap<string, string>;
+}> {
+  const { months, tax, flows, people } = await payFirmFacts(tx, o);
   return {
     months: months.map((m) => ({
       month: m.month,
@@ -31,6 +36,8 @@ export async function loadPayBook(
           ? m.rows.map(({ personId, ...r }) => ({ id: personId, ...r }))
           : null,
     })),
-    tax: await payTaxDue(tx, o.today),
+    tax,
+    flows,
+    people,
   };
 }

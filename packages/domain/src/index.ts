@@ -155,6 +155,7 @@ export * from './finance/bonus';
 export * from './finance/op-move';
 export * from './projects/projects';
 export * from './mgmt/constants';
+export * from './mgmt/icons';
 export * from './mgmt/contracts';
 export type { PayTotals } from './mgmt/contracts';
 export * from './mgmt/money';

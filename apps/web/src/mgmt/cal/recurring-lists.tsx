@@ -2,9 +2,10 @@
 
 import { formatDateRu } from '@buhuchet/domain';
 import type { MgmtRecurringRow } from '@buhuchet/shared';
-import { Box, buttonClass, Icon, Note } from '@buhuchet/ui';
+import { Box, Note } from '@buhuchet/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '../../l10n/provider';
+import { KindDot } from '../icons';
 import { QueryGate, signed } from '../look';
 import { recurringQuery } from './data';
 import { RowShell } from './plan-rows';
@@ -17,27 +18,14 @@ export function RecurringLists({ win }: { win: MgmtOpen }) {
   return (
     <QueryGate query={query}>
       {(data) => (
-        <div data-recurring="" className="grid grid-cols-2 items-start gap-3.5 max-md:grid-cols-1">
+        <div
+          data-recurring=""
+          className="grid grid-cols-2 items-stretch gap-3.5 max-md:grid-cols-1"
+        >
           {(['out', 'in'] as const).map((dir) => {
             const rows = data.items.filter((r) => r.dir === dir);
             return (
-              <Box
-                key={dir}
-                title={t(`mar.rec.${dir}`)}
-                actions={
-                  data.canEdit ? (
-                    <button
-                      type="button"
-                      data-rec-add={dir}
-                      className={buttonClass('default', 'sm')}
-                      onClick={() => win.recurring({ pre: { dir } })}
-                    >
-                      <Icon name="plus" size="sm" />
-                      {t('mar.rec.add')}
-                    </button>
-                  ) : null
-                }
-              >
+              <Box key={dir} title={t(`mar.rec.${dir}`)}>
                 {rows.length ? (
                   <div>
                     {rows.map((r) => (
@@ -63,18 +51,11 @@ export function RecurringLists({ win }: { win: MgmtOpen }) {
 
 export function RecurringRow({ row: r, onOpen }: { row: MgmtRecurringRow; onOpen?: () => void }) {
   const t = useT();
-  const tone = !r.active
-    ? 'bg-label-bg text-label'
-    : r.dir === 'in'
-      ? 'bg-ok-bg text-ok'
-      : 'bg-info-bg text-info';
   const amount = r.amount ? signed(r.amount, r.dir === 'in' ? 1 : -1) : t('mar.by_fact');
   return (
     <RowShell data-rec-row={r.id} label={r.name} onOpen={onOpen}>
-      <span
-        className={`pointer-events-none relative grid h-7 w-7 flex-none place-items-center rounded-[7px] ${tone}`}
-      >
-        <Icon name={r.once ? 'calendar' : 'repeat'} size="sm" />
+      <span className="pointer-events-none relative flex-none">
+        <KindDot icon={r.icon} dir={!r.active ? 0 : r.dir === 'in' ? 1 : -1} />
       </span>
       <span className="pointer-events-none relative min-w-0 grow max-md:flex-[1_1_calc(100%-64px)]">
         <b className="block truncate text-[13.5px] max-md:whitespace-normal">{r.name}</b>

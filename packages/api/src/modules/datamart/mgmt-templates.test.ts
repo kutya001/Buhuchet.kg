@@ -354,9 +354,9 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
 
   it('«Платежи по датам»: суммы месяца и остаток последнего дня — как в «Платёжном календаре»', async () => {
     const cal = await ma('/calendar?month=2026-10', MgmtCalendar);
-    const october = cal.year.months[9]!;
+    const october = cal.months[9]!;
     const got = await rows('ma-payments', { year: '2026', month: '10' });
-    expect([total(got, 'in'), total(got, 'out')]).toEqual([october.in, october.out]);
+    expect([total(got, 'in'), total(got, 'out')]).toEqual([october.in.sum, october.out.sum]);
     const days = got.filter((r) => r.balance !== null);
     expect(days).toHaveLength(31);
     expect(days.at(-1)).toMatchObject({ date: '2026-10-31', balance: october.end });
@@ -481,12 +481,12 @@ describe.skipIf(!databaseAvailable())('«Витрина»: шаблоны «Уч
     const cal = await get('/calendar?month=2027-02', MgmtCalendar);
     const february = await list('ma-payments', { year: '2027', month: '02' });
     expect([total(february, 'in'), total(february, 'out')]).toEqual([
-      cal.year.months[1]!.in,
-      cal.year.months[1]!.out,
+      cal.months[1]!.in.sum,
+      cal.months[1]!.out.sum,
     ]);
     expect(february.at(-1)).toMatchObject({
       date: '2027-02-28',
-      balance: cal.year.months[1]!.end,
+      balance: cal.months[1]!.end,
     });
     expect((await list('ma-payments', { year: '2029', month: '12' })).length).toBeGreaterThan(0);
     for (const year of ['2030', '2100'])

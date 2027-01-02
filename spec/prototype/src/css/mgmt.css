@@ -361,3 +361,68 @@ button.ma-k:hover{border-color:var(--border-strong)}
 }
 @media(max-width:767px){.ma-wh{display:none}}
 @media(max-width:767px){.ma-wzg{grid-template-columns:minmax(0,1fr)}.ma-wzi{order:-1}.ma-wz{gap:6px}.ma-wz span{display:none}.ma-wz .on span{display:block}}
+/* Замечания 02.01.2027: значки видов операций, компактный платёжный календарь */
+.pl-dot.ma-i{flex:none;width:22px;height:22px;border-radius:6px}
+.pl-dot.ma-i .ic{width:14px;height:14px}
+.ma-gi{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:100%;vertical-align:middle}
+.ma-gi>span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.ma-rt .ma-gi>span:last-child,.ma-l .ma-gi>span:last-child,table.mini .ma-gi>span:last-child{white-space:normal}
+@media(min-width:768px){.ma-top{flex-wrap:nowrap}.ma-top .ma-scr{flex:0 1 auto}.ma-top>:not(.ma-scr):not(.grow){flex:none}.ma-top .ma-nav{gap:4px}.ma-top .ma-nav b{min-width:104px}}
+.ma-spr{grid-column:1/-1;font-size:13px;line-height:1.5}
+.ma-cs{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none;gap:10px}
+.ma-cs>div{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border:1px solid var(--border);border-radius:var(--r-m);background:var(--raised);min-width:0}
+.ma-cs .grow{display:flex;flex-direction:column;min-width:0;color:var(--muted);font-size:12.5px;line-height:1.35}
+.ma-cs b{font-size:18px;color:var(--text);white-space:nowrap}.ma-cs b.red{color:var(--red)}
+.ma-cs small{font-size:12px;font-weight:500;color:var(--muted)}.ma-cs em{font-style:normal}
+.ma-cs .bar,.ma-mc .bar{display:block;margin-top:4px;height:4px}
+.ma-mc{padding:9px 11px;gap:2px}
+.ma-mr{display:flex;justify-content:space-between;align-items:baseline;gap:6px;font-size:12.5px;color:var(--muted)}
+.ma-mr>span{display:inline-flex;align-items:center;gap:4px}
+.ma-mr b{font-size:14px;white-space:nowrap}.ma-mr b:not(.green):not(.red):not(.faint){color:var(--text)}
+.ma-mr .ic{color:var(--green)}
+.ma-dc{min-height:78px;padding:5px 6px}
+.ma-dl{display:flex;align-items:center;gap:4px;font-size:11.5px;line-height:1.45;min-width:0}
+.ma-dl .ic{width:12px;height:12px;flex:none}
+.ma-dl em{font-style:normal;flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.ma-dl b{flex:none;white-space:nowrap}
+.ma-dl.dn,.ma-dl.dn em{color:var(--muted)}.ma-dl.dn b{font-weight:500}
+.ma-dl.late,.ma-lt{background:var(--red-bg);border-radius:4px;padding:0 3px}.ma-dl.late{margin:0 -3px}.ma-lt{color:var(--red)}
+.ma-cll{font-size:12px}.ma-cll>span{display:inline-flex;align-items:center;gap:4px}.ma-cll .red{color:var(--red)}.ma-cll .green{color:var(--green)}
+.ma-cl{display:flex;flex-direction:column;gap:12px}
+.ma-cl>.ma-h3{display:flex;align-items:center;gap:8px;margin:0}
+.ma-past{padding-top:6px;padding-bottom:6px}
+.ma-dnr .t1,.ma-dnr .ma-am{color:var(--muted);font-weight:500}
+@media(max-width:767px){.ma-cs{grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ma-cs>div{padding:8px 10px}.ma-cs>div:nth-child(3){grid-column:1/-1}.ma-cs .pl-dot{display:none}.ma-cs b{font-size:16px}
+  .ma-mc{padding:8px 10px}.ma-dc{min-height:54px;padding:3px}.ma-dl{font-size:10.5px;gap:2px}.ma-dl em{display:none}.ma-dl .ic{width:10px;height:10px}.ma-dl b{letter-spacing:-.04em}.ma-dl.late{margin:0 -2px;padding:0 2px}
+  .ma-due[data-mpl]{align-items:flex-start}.ma-due[data-mpl]>.grow{flex:1 1 calc(100% - 96px)}}
+.ma-fold>summary>.grow{flex:1 1 auto}.ma-fold>summary>.ma-am{margin-left:auto}
+/* Отчёты по дням, «Что есть и что должны» до записи, «Баланс» (Ц1–Ц3) */
+.ma-cb.off,.ma-leg i.off{background:var(--pane-alt)}.ma-cb.hol,.ma-leg i.hol{background:var(--red-bg)}.ma-leg i.off,.ma-leg i.hol{border:1px solid var(--border-strong)}
+.ma-dg{display:grid;gap:12px;align-items:start}@media(min-width:768px){.ma-dg{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr)}}
+.ma-dt2{width:100%}.ma-dt2 td{padding-block:5px}.ma-dt2 td small{margin-left:8px;color:var(--muted);font-size:12px}
+.ma-dt2 tr.off td{background:var(--pane-alt)}
+.ma-dt2 tr.clk{cursor:pointer}.ma-dt2 tr.clk:hover td{background:var(--row-hover)}
+.ma-sx{margin:2px 0}.ma-sl{display:flex;flex-direction:column}
+.ma-sf{border-bottom:1px solid var(--border)}.ma-sf:last-child{border-bottom:0}
+.ma-sf>summary,.ma-sr{display:flex;align-items:center;gap:10px;width:100%;padding:8px 4px;list-style:none;cursor:pointer;border-radius:6px}
+.ma-sf>summary::-webkit-details-marker{display:none}.ma-sf>summary:hover,.ma-sr:not(:disabled):hover{background:var(--row-hover)}
+.ma-sf>summary>.ic:last-child{flex:none;color:var(--muted);transition:transform var(--t-fast)}.ma-sf[open]>summary>.ic:last-child{transform:rotate(180deg)}
+.ma-sf b{font-weight:500}.ma-sf>summary .ma-sm1{font-weight:700}.ma-sf small{display:block;font-size:12px;color:var(--muted)}.ma-sf small.red{color:var(--red)}.ma-sf i{font-style:normal;white-space:nowrap}
+.ma-sf>summary>.grow{flex:1 1 auto;min-width:0}.ma-sb{padding:0 0 8px 14px;margin-left:10px;border-left:2px solid var(--border)}.ma-sb .ma-sf{border:0}
+.ma-sr{border:0;background:none;color:inherit;font:inherit;text-align:left;justify-content:space-between;padding:6px 4px}.ma-sr:disabled{cursor:default}.ma-sr>span{min-width:0}.ma-sb .ma-sr>i{margin-right:24px}
+.ma-wl{text-align:left;margin-top:8px}
+.ma-bal .box{display:flex;flex-direction:column}.ma-bal.ma-c2{align-items:stretch}.ma-bs{margin-bottom:10px}
+.ma-bh,.ma-br,.ma-bt{display:flex;align-items:center;justify-content:space-between;gap:12px}.ma-bh{padding:6px 4px;font-weight:700;border-bottom:1px solid var(--border)}
+.ma-br{width:100%;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:6px 4px;border-radius:6px}.ma-br:hover{background:var(--row-hover)}.ma-br b{font-weight:500;white-space:nowrap}.ma-br .ma-gi>span:last-child{white-space:normal}
+.ma-bt{margin-top:auto;padding:10px 4px 0;border-top:2px solid var(--border-strong);font-weight:700}.ma-bt b{font-size:18px}.ma-bt small{font-size:12px;color:var(--muted)}
+@media(max-width:767px){.ma-dt2 td small{display:block;margin-left:0}.ma-dt2 td{padding-inline:4px}.ma-sf>summary,.ma-sr,.ma-br{min-height:40px}.ma-sb{padding-left:8px;margin-left:4px}}
+/* «Движение денег» по дням: таблица как по месяцам, столбцы — дни */
+.ma-dw1{overflow-x:auto}.ma-dtb{border-collapse:separate;border-spacing:0;font-size:12.5px}
+.ma-dtb th.num,.ma-dtb td.num{padding-inline:6px;min-width:54px}.ma-dtb thead th{vertical-align:bottom}
+.ma-dtb thead button{border:0;background:none;color:inherit;font:inherit;cursor:pointer;padding:2px;text-align:right;line-height:1.2}.ma-dtb thead button b{display:block;font-size:13.5px;color:var(--text)}.ma-dtb thead small{font-size:11px}
+.ma-dtb .off{background:var(--pane-alt)}.ma-dtb .hol{background:var(--red-bg)}.ma-dtb thead .hol b,.ma-dtb thead .hol small{color:var(--red)}
+.ma-dtb thead .now b{background:var(--accent);color:var(--on-accent);border-radius:999px;padding:0 6px}
+.ma-dtb tr>:first-child,.ma-dtb tr>:last-child{position:sticky;z-index:1;background:var(--raised)}.ma-dtb tr>:first-child{left:0;min-width:168px;max-width:190px;border-right:1px solid var(--border-strong)}.ma-dtb tr>:last-child{right:0;border-left:1px solid var(--border-strong)}
+.ma-dtb tr.ma-sub>:first-child,.ma-dtb tr.ma-sub>:last-child{background:var(--pane-alt)}
+.ma-dlg{margin-top:8px}
+@media(max-width:767px){.ma-dtb tr>:first-child{min-width:112px;max-width:112px;overflow-wrap:anywhere}.ma-dtb tr>:last-child{position:static}.ma-dtb .ma-gi .pl-dot{display:none}.ma-dtb thead button{min-height:40px;min-width:40px}}

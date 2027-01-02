@@ -4,6 +4,7 @@ import {
   diffDays,
   FIRM_SYSTEM_CATEGORY_CODES,
   firmAccountKey,
+  firmIcon,
   firmPlan,
   isWorkingDay,
   lastDayOf,
@@ -18,7 +19,6 @@ import {
   recurringName,
   recurTimes,
   recurringWhen,
-  sumOf,
   ledgerGroupName,
   unplannedRows,
   type BookLedgerRow,
@@ -49,6 +49,7 @@ import { loadFirmBook, recurringOf, type FirmBookOptions } from './book';
 export type MgmtTargetView =
   | { kind: 'contractor'; id: string; tab: 'fee' | 'projects' }
   | { kind: 'expense' | 'move' | 'supplier' | 'recurring' | 'person' | 'bonus'; id: string }
+  | { kind: 'account'; id: string }
   | { kind: 'over'; id: string; month: YearMonth }
   | { kind: 'sheet'; month: YearMonth }
   | { kind: 'paytax'; tax: 'soc' | 'tax'; month: YearMonth; left: Tyiyn }
@@ -171,6 +172,7 @@ function planRowView(x: PlanRow, c: RowContext) {
     date: x.date,
     dir: x.dir > 0 ? ('in' as const) : ('out' as const),
     groupKey: x.group,
+    icon: firmIcon(c.book.categories, x.group),
     group: x.groupName,
     title: x.title,
     note: x.note,
@@ -226,18 +228,18 @@ export async function firmCalendar(
     today: o.today,
     since: book.since,
     month: o.month,
-    year: {
-      in: sumOf(months, (m) => m.in),
-      out: sumOf(months, (m) => m.out),
-      months,
-    },
+    months,
     daysOff,
     rows: planOfMonth(plan, o.month).map((x) => planRowView(x, c)),
     unplanned: unplannedRows(book)
       .filter((x) => monthOf(x.date) === o.month)
       .map((x, n) => {
         const e = ledgerEntry(x, n, money.names, o.t);
-        return { ...e, hint: `${ledgerGroupName(book, x.group, o.t)} · ${e.hint}` };
+        return {
+          ...e,
+          icon: firmIcon(book.categories, x.group),
+          group: ledgerGroupName(book, x.group, o.t),
+        };
       }),
   };
 }
@@ -258,7 +260,14 @@ export async function firmPlanFact(
   const unplanned = unplannedRows(book).filter((x) => monthOf(x.date) === o.month);
   const side = (dir: 1 | -1) => {
     const s = planFactSide(rows, unplanned, dir);
-    return { ...s, groups: s.groups.map(({ group, ...g }) => ({ key: group, ...g })) };
+    return {
+      ...s,
+      groups: s.groups.map(({ group, ...g }) => ({
+        key: group,
+        icon: firmIcon(book.categories, group),
+        ...g,
+      })),
+    };
   };
   return { month: o.month, in: side(1), out: side(-1) };
 }
@@ -282,7 +291,7 @@ interface PlanFactRow extends PlanRowView {
 }
 
 const planHidden = (t: Translate): ComputedColumn<PlanFactRow>[] => [
-  { key: 'note', type: 'text', label: 'mar.col.for', val: (x) => x.note },
+  { key: 'note', type: 'text', label: 'mar.col.for_note', val: (x) => x.note },
   { key: 'late', type: 'int', label: 'mar.col.late', val: (x) => x.late },
   { key: 'account', type: 'enum', label: 'mar.col.account', val: (x) => x.account },
   {
@@ -304,7 +313,7 @@ const planColumns = (t: Translate): ComputedColumn<PlanFactRow>[] => [
     text: (x) => t(x.dir === 'in' ? 'mar.in' : 'mar.out'),
   },
   { key: 'title', type: 'text', label: 'mar.col.who', val: (x) => x.title },
-  { key: 'group', type: 'enum', label: 'mar.col.kind', val: (x) => x.group },
+  { key: 'group', type: 'enum', label: 'mar.col.for', val: (x) => x.group },
   {
     key: 'status',
     type: 'enum',
@@ -396,6 +405,7 @@ export async function listRecurring(tx: Tx, o: FirmBookOptions) {
   return book.recurring.map((r) => ({
     id: r.id,
     dir: r.dir,
+    icon: firmIcon(book.categories, r.move ?? `cat:${r.categoryId}`),
     name: recurringName(book, r, o.t),
     when: recurringWhen(r, o.t),
     account: r.account ? (money.names.get(r.account) ?? o.t('mar.account.gone')) : '',

@@ -39,7 +39,7 @@ export function useMgmtFresh(): void {
   useEffect(() => {
     const saved = () => {
       void client.invalidateQueries({ queryKey: KEY });
-      for (const key of ['ma.pf', 'ma.debt', 'ma.cp'])
+      for (const key of ['ma.pf', 'ma.debt', 'ma.cp', 'ma.state'])
         void client.invalidateQueries({ queryKey: ['list', key] });
     };
     window.addEventListener(SAVED_EVENT, saved);

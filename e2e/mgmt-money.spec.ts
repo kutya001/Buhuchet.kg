@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { dialogOf, post, read, som, today } from './everyday';
-import { closeFileViewer, newOrgOwner, pickContractor } from './helpers';
+import { closeFileViewer, newOrgOwner, pickContractor, showStats } from './helpers';
 import { newContractor } from './reports';
 import { tinyPdf } from './view-files';
 
@@ -181,6 +181,76 @@ test.describe('«Учёт»: деньги фирмы', () => {
     await expect(why).toBeHidden();
     await expect(row).toHaveCount(0);
     expect(await mainOf(page.request)).toMatchObject({ money: som(100_000) });
+  });
+
+  test('«Операции»: подвкладки показывают своё, «+ Добавить» на «Переводах» сразу открывает перевод', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    const origin = await firm(page, baseURL, 50_000);
+    const form = await read<{ categories: { id: string }[] }>(page.request, '/api/mgmt/money/form');
+    await post(page.request, origin, '/api/mgmt/money/expenses', {
+      amount: som(900),
+      categoryId: form.categories[0]!.id,
+      month: today().slice(0, 7),
+      note: 'Подвкладка расход',
+      pay: { account: 'cash', date: today() },
+    });
+    await page.goto('/app/ma/ops');
+    await expect(opRow(page, isMobile, 'Подвкладка расход')).toBeVisible();
+    const subs = page.getByRole('group', { name: 'Операции' });
+    await subs.getByRole('button', { name: 'Приходы' }).click();
+    await expect(opRow(page, isMobile, 'Подвкладка расход')).toHaveCount(0);
+    await subs.getByRole('button', { name: 'Расходы' }).click();
+    await expect(opRow(page, isMobile, 'Подвкладка расход')).toBeVisible();
+    await subs.getByRole('button', { name: 'Переводы' }).click();
+    await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: /Перевод/ })).toBeVisible();
+  });
+
+  test('«Разложить по месяцам»: пояснение считает деньги и прибыль, в карточке — «В прибыли»', async ({
+    page,
+    baseURL,
+    isMobile,
+  }) => {
+    await firm(page, baseURL, 50_000);
+    await page.goto('/app/ma/ops');
+    await add(page, 'Расход');
+    await (await dialogOf(page, 'Расход: что это?')).locator('[data-ma-go="exp"]').click();
+    const win = await dialogOf(page, 'Расход');
+    const note = win.locator('[data-ma-spread-note]');
+    await expect(note).toContainText('Заплатили сразу за несколько месяцев');
+    await field(win, 'sum').fill('30000');
+    await field(win, 'spread').selectOption('3');
+    await expect(note).toContainText('30 000 сом уйдёт со счёта сразу');
+    await expect(note).toContainText('по 10 000 сом в каждом из 3 месяцев');
+    await field(win, 'cat').selectOption({ label: 'Аренда' });
+    await field(win, 'acc').selectOption('cash');
+    await field(win, 'note').fill('Квартал вперёд');
+    await win.locator('[data-ma-ok]').click();
+    await expect(win).toBeHidden();
+    await opRow(page, isMobile, 'Квартал вперёд').click();
+    await expect(page.getByRole('dialog').last()).toContainText('по 10 000 сом в месяц');
+  });
+
+  test('карточки «Учёта» открываются кнопкой «Статистика»: «Операции», «Зарплата», «Закрытие месяца»', async ({
+    page,
+    baseURL,
+  }) => {
+    await firm(page, baseURL, 50_000);
+    for (const path of ['ops', 'pay-docs', 'close']) {
+      await page.goto(`/app/ma/${path}`);
+      await showStats(page);
+    }
+    // На подвкладке — свои карточки, кнопка та же.
+    await page.goto('/app/ma/ops');
+    await page
+      .getByRole('group', { name: 'Операции' })
+      .getByRole('button', { name: 'Переводы' })
+      .click();
+    await showStats(page);
+    await expect(page.locator('[data-plates]')).toContainText('Переведено');
   });
 
   test('(П3) счёт поставщика «ещё не оплачен» просрочен и стоит долгом; оплата части — «Оплачен частично», в следующем окне — остаток', async ({

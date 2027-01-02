@@ -10,6 +10,7 @@ import {
   monthLabel,
   monthOf,
   parseSom,
+  pluralForm,
   type IsoDate,
   type YearMonth,
 } from '@buhuchet/domain';
@@ -29,10 +30,12 @@ import {
   FormGrid,
   Hint,
   Icon,
+  HelpTip,
   KeyValues,
   linkButtonClass,
   MiniTable,
   Modal,
+  Note,
   Pill,
   RecordChangedNotice,
   Tag,
@@ -460,11 +463,18 @@ function ExpenseForm({
             ['1', t('ma.exp.spread_no')],
             ...Array.from(
               { length: FIRM_SPREAD_MAX - 1 },
-              (_, i) => [String(i + 2), t('ma.exp.spread_n', { n: i + 2 })] as const,
+              (_, i) =>
+                [String(i + 2), t(`ma.exp.spread_n.${pluralForm(i + 2)}`, { n: i + 2 })] as const,
             ),
           ]}
-          hint={t('ma.exp.spread_hint')}
+          tip={<HelpTip label={t('ma.exp.spread')} text={t('ma.exp.spread_tip')} />}
           onChange={(spread) => set({ spread })}
+        />
+        <SpreadNote
+          amount={parseSom(st.sum)}
+          months={Number(st.spread) || 1}
+          month={st.month as YearMonth}
+          unpaid={st.un}
         />
         <TextField
           id={id}
@@ -511,6 +521,52 @@ function ExpenseForm({
         onConfirm={() => ask?.run()}
       />
     </FirmFormModal>
+  );
+}
+
+/** Что будет с деньгами и с прибылью: меняется вместе с суммой, месяцем и числом месяцев (Х1, прототип `maSprTxt`). */
+function SpreadNote({
+  amount,
+  months,
+  month,
+  unpaid,
+}: {
+  amount: number | null;
+  months: number;
+  month: YearMonth;
+  unpaid: boolean;
+}) {
+  const t = useT();
+  const sum = amount && amount > 0 ? amount : null;
+  return (
+    <div
+      data-ma-spread-note=""
+      aria-live="polite"
+      className="col-span-full text-[13px] leading-normal"
+    >
+      <Note tone="info" icon="calendar">
+        {months < 2 ? (
+          t('ma.exp.spread_ask')
+        ) : (
+          <>
+            <b>{t('ma.exp.spread_money')}</b>{' '}
+            {t(unpaid ? 'ma.exp.spread_bill' : 'ma.exp.spread_now', {
+              amount: sum ? formatSomWithUnit(sum) : t('ma.exp.spread_all'),
+            })}
+            <br />
+            <b>{t('ma.exp.spread_profit')}</b>{' '}
+            {t('ma.exp.spread_each', {
+              part: sum
+                ? t('ma.exp.spread_by', { amount: formatSomWithUnit(Math.round(sum / months)) })
+                : t('ma.exp.spread_equal'),
+              n: months,
+              from: monthLabel(month),
+              to: monthLabel(addMonths(month, months - 1)),
+            })}
+          </>
+        )}
+      </Note>
+    </div>
   );
 }
 
@@ -672,6 +728,19 @@ export function ExpenseCardDialog({
                   ? [{ id: 'due', label: t('ma.exp.due'), value: formatDateRu(e.dueOn) }]
                   : []),
                 { id: 'left', label: t('ma.exp.left'), value: formatSomWithUnit(e.left) },
+                ...(e.spread > 1
+                  ? [
+                      {
+                        id: 'spread',
+                        label: t('ma.exp.in_profit'),
+                        value: t('ma.exp.in_profit_each', {
+                          amount: formatSomWithUnit(Math.round(e.amount / e.spread)),
+                          from: monthLabel(e.month),
+                          to: monthLabel(addMonths(e.month, e.spread - 1)),
+                        }),
+                      },
+                    ]
+                  : []),
                 { id: 'note', label: t('ma.f.note'), value: e.note || '—', wide: true },
               ]}
             />

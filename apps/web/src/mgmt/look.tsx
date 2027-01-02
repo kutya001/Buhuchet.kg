@@ -86,15 +86,25 @@ export function BlockEmpty({ icon, children }: { icon: IconName; children: React
 /** Запрос экрана: пока грузится — место, отказ — причина с «Повторить». */
 export function QueryGate<T>({
   query,
+  compact = false,
   children,
 }: {
   query: { data: T | undefined; error: unknown; refetch: () => unknown };
+  /** На ПК здесь обычно пусто (плашки скрыты): место под загрузку не держим — список не прыгает. */
+  compact?: boolean;
   children: (data: T) => ReactNode;
 }) {
   const t = useT();
   const errorText = useErrorText();
   if (query.data !== undefined) return children(query.data);
-  if (!query.error) return <div aria-busy="true" data-screen-loading="" className="min-h-40" />;
+  if (!query.error)
+    return (
+      <div
+        aria-busy="true"
+        data-screen-loading=""
+        className={compact ? 'max-md:min-h-40' : 'min-h-40'}
+      />
+    );
   return (
     <Note tone="bad" alert>
       {query.error instanceof ApiFailure ? errorText(query.error.error) : t('err.network')}{' '}
@@ -150,66 +160,6 @@ export function StepNav({
     </span>
   );
 }
-
-/** Карточка с числом вверху вкладки (прототип `maPl4`): подпись, сумма, пояснение под ней. */
-export function SumCard({
-  id,
-  icon,
-  tone,
-  label,
-  value,
-  sub,
-  on,
-  onClick,
-}: {
-  id: string;
-  icon: IconName;
-  tone: 'ok' | 'bad' | 'warn' | 'info' | 'violet' | 'plain';
-  label: string;
-  value: number;
-  sub: string;
-  on?: boolean;
-  onClick?: () => void;
-}) {
-  const t = useT();
-  return (
-    <button
-      type="button"
-      data-sum-card={id}
-      disabled={!onClick}
-      aria-pressed={on}
-      className={`flex min-w-0 flex-col items-start gap-[7px] rounded-xl border bg-raised px-3.5 pt-3 pb-[13px] text-left text-ink enabled:cursor-pointer enabled:hover:border-line-strong max-md:gap-1 max-md:px-3 max-md:py-2.5 ${on ? 'border-accent shadow-[inset_0_0_0_1px_var(--bu-accent)]' : 'border-line'}`}
-      onClick={onClick}
-    >
-      <span className="flex items-center gap-2 text-[12.5px] font-semibold text-muted max-md:text-[12px] max-md:leading-[1.25]">
-        <span
-          className={`grid h-6 w-6 flex-none place-items-center rounded-[7px] max-md:hidden ${CARD_TONES[tone]}`}
-        >
-          <Icon name={icon} size="sm" />
-        </span>
-        {label}
-      </span>
-      <b
-        data-sum-value=""
-        className="text-[23px] leading-[1.05] font-[720] tracking-[-0.025em] whitespace-nowrap tabular-nums max-md:text-[18px]"
-      >
-        {whole(value)}{' '}
-        <small className="text-[13px] font-medium tracking-normal text-muted">
-          {t('mar.unit')}
-        </small>
-      </b>
-      <span className="text-[12px] leading-[1.35] text-muted">{sub}</span>
-    </button>
-  );
-}
-const CARD_TONES = {
-  ok: 'bg-ok-bg text-ok',
-  bad: 'bg-danger-bg text-danger-label',
-  warn: 'bg-warn-bg text-warn-label',
-  info: 'bg-info-bg text-info',
-  violet: 'bg-violet-bg text-violet',
-  plain: 'bg-label-bg text-label',
-} as const;
 
 /* Дополнительные столбцы (О7): сначала скрыты; каких нет в ответе — право на них не дано. */
 

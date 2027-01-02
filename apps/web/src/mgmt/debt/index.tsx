@@ -1,12 +1,15 @@
 'use client';
 
-import { formatDateRu, monthLabel, pluralForm } from '@buhuchet/domain';
+import { formatDateRu, monthLabel, pluralForm, STATE_GROUP } from '@buhuchet/domain';
 import type { MgmtDebtItem, MgmtDebtRow } from '@buhuchet/shared';
 import {
   DataGrid,
+  DockSlot,
   EmptyState,
   linkButtonClass,
   Pill,
+  Plate,
+  Plates,
   Segments,
   type GridColumn,
 } from '@buhuchet/ui';
@@ -17,12 +20,14 @@ import { useT } from '../../l10n/provider';
 import type { Translate } from '../../l10n/translate';
 import { useListExport } from '../../lists/export';
 import { useGridLabels } from '../../lists/grid-labels';
+import { useModuleStats } from '../../lists/stats';
 import { useListPage } from '../../lists/use-list-page';
 import { useViewSettings } from '../../lists/view-settings';
 import { useShell } from '../../shell/context';
 import { tabHref } from '../../shell/modules';
 import { mgmtApi, useMgmtFresh } from '../cal/data';
 import { useMgmtOpen, type MgmtOpen } from '../cal/windows';
+import { KindLabel } from '../icons';
 import { ListDialog, SumLines } from '../list-dialog';
 import {
   EXTRA_CONTRACTOR,
@@ -31,7 +36,7 @@ import {
   extraColumns,
   money,
   QueryGate,
-  SumCard,
+  whole,
 } from '../look';
 import { debtSummaryQuery, debtValues, fetchDebts, type DebtSide } from './data';
 
@@ -59,6 +64,7 @@ export function MgmtDebt() {
   const [listOpen, setListOpen] = useState(false);
   useMgmtFresh();
   const query = useQuery(debtSummaryQuery);
+  const stats = useModuleStats('ma');
   const setSide = (next: DebtSide) => {
     rememberSide(next);
     setSideState(next);
@@ -75,7 +81,7 @@ export function MgmtDebt() {
 
   return (
     <div data-mgmt-debt="" className="flex min-w-0 flex-col gap-3.5">
-      <QueryGate query={query}>
+      <QueryGate query={query} compact={!stats.shown}>
         {(data) => {
           const people = data.in.people;
           const toggle = (k: 'in' | 'out') => () => setSide(side === k ? 'all' : k);
@@ -89,19 +95,14 @@ export function MgmtDebt() {
             data[k].oldest ? t('mar.debt.oldest', { days: data[k].oldest }) : t('mar.debt.no_late');
           return (
             <>
-              <span className="text-[13px] text-muted">
-                {t('mar.debt.asof', { date: formatDateRu(data.today) })}
-              </span>
-              <div
-                data-debt-sums=""
-                className="grid grid-cols-4 gap-3 max-[1100px]:grid-cols-2 max-md:gap-2"
-              >
-                <SumCard
+              <Plates shown={stats.shown}>
+                <Plate
                   id="in"
                   icon="dn"
-                  tone="ok"
+                  color="green"
                   label={t('mar.debt.in')}
-                  value={data.in.sum}
+                  value={whole(data.in.sum)}
+                  unit={t('mar.unit')}
                   sub={
                     people
                       ? t(`mar.debt.people.${pluralForm(people)}`, { count: people })
@@ -110,21 +111,23 @@ export function MgmtDebt() {
                   on={side === 'in'}
                   onClick={toggle('in')}
                 />
-                <SumCard
+                <Plate
                   id="in_late"
                   icon="alert"
-                  tone={data.in.late.length ? 'bad' : 'plain'}
+                  color={data.in.late.length ? 'red' : 'gray'}
                   label={t('mar.debt.in_late')}
-                  value={data.in.overdue}
+                  value={whole(data.in.overdue)}
+                  unit={t('mar.unit')}
                   sub={oldest('in')}
                   onClick={data.in.late.length ? late('in') : undefined}
                 />
-                <SumCard
+                <Plate
                   id="out"
                   icon="up"
-                  tone="warn"
+                  color="yellow"
                   label={t('mar.debt.out')}
-                  value={data.out.sum}
+                  value={whole(data.out.sum)}
+                  unit={t('mar.unit')}
                   sub={
                     data.out.people
                       ? t('mar.debt.whom', { count: data.out.people })
@@ -133,16 +136,17 @@ export function MgmtDebt() {
                   on={side === 'out'}
                   onClick={toggle('out')}
                 />
-                <SumCard
+                <Plate
                   id="out_late"
                   icon="alert"
-                  tone={data.out.late.length ? 'bad' : 'plain'}
+                  color={data.out.late.length ? 'red' : 'gray'}
                   label={t('mar.debt.out_late')}
-                  value={data.out.overdue}
+                  value={whole(data.out.overdue)}
+                  unit={t('mar.unit')}
                   sub={oldest('out')}
                   onClick={data.out.late.length ? late('out') : undefined}
                 />
-              </div>
+              </Plates>
               {data.payWaits ? (
                 <span className="text-[12px] text-muted">
                   {t('mar.debt.pay_waits', { month: monthLabel(data.payWaits) })}
@@ -171,6 +175,7 @@ export function MgmtDebt() {
         >
           {t('mar.debt.suppliers')}
         </button>
+        <DockSlot prio={1} />
       </div>
       <DebtGrid key={side} side={side} win={win} onShow={show} />
       <ListDialog
@@ -206,6 +211,12 @@ export function MgmtDebt() {
   );
 }
 
+/** Значок «За что» — тот же, что у строки «Что есть и что должны» (Х4). */
+const debtIcon = (r: MgmtDebtRow) => {
+  const kind = r.items[0]?.kind;
+  return !kind ? '' : kind === 'proj' ? 'proj' : STATE_GROUP[kind];
+};
+
 const AGES = ['a0', 'a1', 'a2', 'a3'] as const;
 function debtColumns(t: Translate, side: DebtSide, payView: boolean): GridColumn<MgmtDebtRow>[] {
   const total = side === 'all' ? undefined : money;
@@ -234,9 +245,9 @@ function debtColumns(t: Translate, side: DebtSide, payView: boolean): GridColumn
       width: 190,
       text: (r) => `${r.kind}, ${r.note}`,
       cell: (r) => (
-        <>
+        <KindLabel icon={debtIcon(r)} dir={r.side === 'in' ? 1 : -1}>
           {r.kind} <span className="text-[12px] text-muted">{r.note}</span>
-        </>
+        </KindLabel>
       ),
     },
     {

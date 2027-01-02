@@ -44,11 +44,13 @@ export const firmOpRows = <T extends FirmMoney>(rows: readonly T[]): T[] =>
 
 /** «Статистика» операций: переводы в суммы не входят. */
 export function firmOpTotals(rows: readonly FirmMoney[]) {
-  const t = { in: 0, out: 0, net: 0, inCount: 0, outCount: 0, moves: 0 };
+  const t = { in: 0, out: 0, net: 0, inCount: 0, outCount: 0, moves: 0, moved: 0 };
   for (const x of rows) {
     const kind = firmOpKind(x);
-    if (kind === 'tr') t.moves += 1;
-    else if (kind === 'in') {
+    if (kind === 'tr') {
+      t.moves += 1;
+      t.moved += Math.abs(x.sum);
+    } else if (kind === 'in') {
       t.in += x.sum;
       t.inCount += 1;
     } else {

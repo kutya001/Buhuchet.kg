@@ -1,6 +1,7 @@
 import {
   payTaxDue as taxDue,
   payTotalsOf,
+  type BookPayroll,
   type IsoDate,
   type PayTaxDue,
   type PaySums,
@@ -80,6 +81,65 @@ export function payMonths(
     for (const m of [...book.months].reverse())
       if (m >= o.from && m <= o.to) out.push(await monthFacts(tx, book, m, o.names));
     return out;
+  });
+}
+
+/** Зарплата целиком для снимка «Календаря», «Долгов» и «Отчётов»: книга читается один раз. */
+export interface PayFirmFacts {
+  months: PayMonthFacts[];
+  tax: PayTaxDue[];
+  flows: BookPayroll;
+  /** Имена по номеру — только с «Видеть зарплату всех»; без права пусто. */
+  people: Map<string, string>;
+}
+
+/**
+ * `flows` — суммы по людям без имён: из них домен складывает «Баланс» на конец месяца. Наружу из расчёта они
+ * выходят только с `names` (`FirmBalances` без права складывает их по месяцам).
+ */
+export function payFirmFacts(
+  tx: Tx,
+  o: { from: YearMonth; to: YearMonth; today: IsoDate; names: boolean },
+): Promise<PayFirmFacts> {
+  return withPayAccess(tx, async () => {
+    const book = await loadPayBook(tx, o.today);
+    const months: PayMonthFacts[] = [];
+    for (const m of [...book.months].reverse())
+      if (m >= o.from && m <= o.to) months.push(await monthFacts(tx, book, m, o.names));
+    const ok = book.sheets.filter((s) => s.status === 'ok');
+    const people = new Map<string, string>();
+    if (o.names) {
+      for (const s of book.sheets) for (const r of s.rows) people.set(r.personId, r.name);
+      for (const p of book.people) people.set(p.id, p.name);
+    }
+    return {
+      months,
+      tax: taxDue(book.facts, book.outs, book.withheld, book.taxPayments, book.calendar),
+      flows: {
+        nets: ok.flatMap((s) =>
+          s.rows.map((r) => ({ personId: r.personId, month: s.month, net: r.net })),
+        ),
+        outs: book.outs.map(({ personId, month, date, sum }) => ({ personId, month, date, sum })),
+        held: book.withheld.map(({ personId, month, fromMonth, sum }) => ({
+          personId,
+          month,
+          fromMonth,
+          sum,
+        })),
+        taxes: ok.map((s) => {
+          const x = payTotalsOf(s.rows);
+          return { month: s.month, soc: x.soc + x.firm, tax: x.tax + x.top };
+        }),
+        taxPayments: book.taxPayments.map(({ kind, month, date, sum }) => ({
+          kind,
+          month,
+          date,
+          sum,
+        })),
+        sheets: new Set(book.sheets.map((s) => s.month)),
+      },
+      people,
+    };
   });
 }
 
